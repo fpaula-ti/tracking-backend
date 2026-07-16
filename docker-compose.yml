@@ -1,0 +1,131 @@
+# Infra local (Postgres, LocalStack SQS, PgAdmin, OSRM Amazonas).
+#   make dev-login   (ou Windows: .\scripts\dev-up.ps1)
+# OSRM (gate D2): primeiro .\scripts\osrm-build-amazonas.ps1, depois docker compose up -d osrm
+# Depois: cd backend && go run ./cmd/api  e  cd web && npm run dev
+
+services:
+  postgres:
+    image: postgis/postgis:16-3.4
+    ports: ["5432:5432"]
+    environment:
+      POSTGRES_DB: tracking
+      POSTGRES_USER: tracking
+      POSTGRES_PASSWORD: tracking
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tracking"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # SQS compatível com AWS SDK (módulo 13 — consolidação financeira). Apenas serviço SQS.
+  localstack:
+    image: localstack/localstack:3.5
+    ports:
+      - "4566:4566"
+    environment:
+      SERVICES: sqs
+      DEBUG: "0"
+      AWS_DEFAULT_REGION: us-east-1
+    volumes:
+      - localstack_data:/var/lib/localstack
+    healthcheck:
+      test: ["CMD-SHELL", "awslocal sqs list-queues >/dev/null 2>&1 || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+      start_period: 20s
+
+  pgadmin:
+    image: dpage/pgadmin4
+    container_name: pgadmin_container
+    restart: always
+    environment:
+      PGADMIN_DEFAULT_EMAIL: tracking@tracking.com
+      PGADMIN_DEFAULT_PASSWORD: tracking
+    ports:
+      - "5050:80"
+    volumes:
+      - pgadmin-data:/var/lib/pgadmin
+    depends_on:
+      - postgres
+
+  # OSRM — Amazonas (Manaus/AM). Requer preprocess: .\scripts\osrm-build-amazonas.ps1
+  osrm:
+    image: ghcr.io/project-osrm/osrm-backend:latest
+    ports: ["5000:5000"]
+    volumes:
+      - ./infra/osrm/data:/data:ro
+    command: ["osrm-routed", "--algorithm", "mld", "/data/amazonas.osrm"]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:5000/health >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+
+  # Observabilidade local (profile opcional): docker compose --profile observability up -d
+  loki:
+    profiles: [observability]
+    image: grafana/loki:3.4.2
+    ports: ["3100:3100"]
+    command: -config.file=/etc/loki/config.yaml
+    volumes:
+      - ./infra/observability/loki-config.yaml:/etc/loki/config.yaml:ro
+      - loki_data:/loki
+
+  tempo:
+    profiles: [observability]
+    image: grafana/tempo:2.7.1
+    ports: ["3200:3200", "4317:4317", "4318:4318"]
+    command: ["-config.file=/etc/tempo/config.yaml"]
+    volumes:
+      - ./infra/observability/tempo-config.yaml:/etc/tempo/config.yaml:ro
+      - tempo_data:/var/tempo
+
+  prometheus:
+    profiles: [observability]
+    image: prom/prometheus:v3.2.1
+    ports: ["9090:9090"]
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./infra/observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+
+  grafana:
+    profiles: [observability]
+    image: grafana/grafana:11.5.2
+    ports: ["3000:3000"]
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+    volumes:
+      - ./infra/observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/observability/grafana/dashboards:/etc/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    depends_on:
+      - loki
+      - tempo
+      - prometheus
+
+  otel-collector:
+    profiles: [observability]
+    image: otel/opentelemetry-collector-contrib:0.120.0
+    command: ["--config=/etc/otel-collector.yaml"]
+    ports: ["4319:4318"]
+    volumes:
+      - ./infra/observability/otel-collector.yaml:/etc/otel-collector.yaml:ro
+    depends_on:
+      - tempo
+
+volumes:
+  postgres_data:
+  pgadmin-data:
+  localstack_data:
+  loki_data:
+  tempo_data:
+  prometheus_data:
+  grafana_data:

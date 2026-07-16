@@ -1,0 +1,31 @@
+{
+  "title": "API Overview",
+  "uid": "tracking-api-overview",
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "panels": [
+    {
+      "type": "timeseries",
+      "title": "HTTP requests (rate)",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
+      "targets": [
+        {
+          "expr": "sum(rate(promhttp_metric_handler_requests_total[5m]))",
+          "legendFormat": "requests"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Go goroutines",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
+      "targets": [
+        {
+          "expr": "go_goroutines{job=\"tracking-api\"}",
+          "legendFormat": "goroutines"
+        }
+      ]
+    }
+  ]
+}

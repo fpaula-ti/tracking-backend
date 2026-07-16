@@ -1,0 +1,18 @@
+[Unit]
+Description=Tracking telemetry archiver (PostgreSQL to S3 Parquet)
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=tracking
+Group=tracking
+EnvironmentFile=/etc/tracking/telemetry-archiver.env
+WorkingDirectory=/opt/tracking
+ExecStart=/opt/tracking/bin/telemetry-archiver
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,57 @@
+# ── Environment ───────────────────────────────────────────────
+.env.local
+.env
+*.local
+
+# ── Go ────────────────────────────────────────────────────────
+backend/bin/
+backend/db/sqlc/
+backend/*.test
+backend/*.exe
+backend/coverage
+backend/coverage-*
+backend/coverage_*
+backend/cover-*
+backend/*.out
+backend/cover-func.txt
+# Perfis go cover acidentais (PowerShell — dev-lessons §32)
+backend/$p*
+backend/$profilePath
+backend/*_cov
+backend/motor_cov*
+backend/.test-logs/
+backend/cov
+
+# ── Node / React ──────────────────────────────────────────────
+web/node_modules/
+web/dist/
+web/coverage/
+web/coverage*.txt
+web/playwright-report/
+web/test-results/
+
+# ── Flutter / Dart ────────────────────────────────────────────
+mobile/.dart_tool/
+mobile/.flutter-plugins
+mobile/.flutter-plugins-dependencies
+mobile/build/
+mobile/**/*.g.dart
+mobile/**/*.freezed.dart
+mobile/pubspec.lock
+mobile/app_driver/android/build/
+mobile/app_driver/ios/build/
+mobile/app_passenger/android/build/
+mobile/app_passenger/ios/build/
+
+# ── IDEs ──────────────────────────────────────────────────────
+.idea/
+*.iml
+.vscode/settings.json
+
+# ── OS ────────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+
+# Smoke HTTP local (gerado por scripts/smoke-routes-api.ps1)
+scripts/smoke-routes-api-last-run.log
+scripts/smoke-passengers-api-last-run.log

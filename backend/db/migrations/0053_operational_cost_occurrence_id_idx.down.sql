@@ -1,0 +1,1 @@
+DROP INDEX IF EXISTS idx_operational_cost_events_occurrence_payload;

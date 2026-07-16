@@ -1,0 +1,15 @@
+# Binaries
+/bin/
+*.exe
+*.test
+
+# Generated code (re-run `make sqlc` to regenerate)
+/db/sqlc/
+
+# Environment
+.env.local
+.env
+
+# Build artifacts
+*.o
+*.a
