@@ -1,1 +1,0 @@
--- Reversão não restaura CNPJs inválidos (quebrariam edição de clientes na web).
