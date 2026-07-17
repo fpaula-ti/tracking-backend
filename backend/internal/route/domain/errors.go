@@ -26,10 +26,10 @@ type DriverInactiveError struct{}
 
 func (e *DriverInactiveError) Error() string { return "driver inactive for route assignment" }
 
-// ClientInactiveError is RN-03.3 when using client as destination.
-type ClientInactiveError struct{}
+// TenantSuspendedError is RN-03.3 when using client as destination.
+type TenantSuspendedError struct{}
 
-func (e *ClientInactiveError) Error() string { return "client inactive for route destination" }
+func (e *TenantSuspendedError) Error() string { return "tenant suspended for route destination" }
 
 // CrossTenantReferenceError when FK targets belong to another tenant.
 type CrossTenantReferenceError struct {
@@ -91,11 +91,6 @@ func (e *RouteCodeRequiredError) Error() string { return "route code is required
 type InternalCodeImmutableError struct{}
 
 func (e *InternalCodeImmutableError) Error() string { return "internal_code is immutable" }
-
-// ClientIDImmutableError when PUT/PATCH tries to change route client_id.
-type ClientIDImmutableError struct{}
-
-func (e *ClientIDImmutableError) Error() string { return "route client_id cannot be changed" }
 
 // OperationalStatusReadonlyError when HTTP body tries to set operational_status (RN-08.12).
 type OperationalStatusReadonlyError struct{}

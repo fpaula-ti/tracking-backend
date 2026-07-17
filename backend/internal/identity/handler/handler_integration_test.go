@@ -29,6 +29,7 @@ import (
 	identityhandler "github.com/FlavioVilaca/tracking/internal/identity/handler"
 	"github.com/FlavioVilaca/tracking/internal/identity/infrastructure"
 	platformintegrationtest "github.com/FlavioVilaca/tracking/internal/platform/integrationtest"
+	"github.com/FlavioVilaca/tracking/internal/routeexecution/testfixtures"
 	"github.com/FlavioVilaca/tracking/internal/platform/database"
 	"github.com/FlavioVilaca/tracking/internal/platform/middleware"
 )
@@ -46,15 +47,6 @@ var (
 	sharedContainer testcontainers.Container
 )
 
-var identityMigrations = []string{
-	"../../../db/migrations/0001_create_tenants.up.sql",
-	"../../../db/migrations/0002_create_auth_tables.up.sql",
-	"../../../db/migrations/0003_create_credentials_tables.up.sql",
-	"../../../db/migrations/0004_create_device_token_tables.up.sql",
-	"../../../db/migrations/0012_create_office_user_credentials.up.sql",
-	"../../../db/migrations/0018_users_sector.up.sql",
-}
-
 func TestMain(m *testing.M) {
 	ctx := context.Background()
 
@@ -66,14 +58,21 @@ func TestMain(m *testing.M) {
 	sharedPool = pool
 	sharedContainer = container
 
-	if err := platformintegrationtest.ApplyMigrations(ctx, pool, identityMigrations); err != nil {
+	if err := platformintegrationtest.ApplyMigrations(ctx, pool, testfixtures.MigrationPathsRelative()); err != nil {
 		log.Fatalf("migrations: %v", err)
 	}
 
 	_, err = pool.Exec(ctx, `
-		INSERT INTO tenants (id, name, legal_name, document, email, phone, status, timezone)
-		VALUES ('00000000-0000-0000-0000-000000000001', 'Test Tenant', 'Test Tenant LTDA',
-		        '11222333000181', 'tenant@test.com', '+5511999999999', 'active', 'America/Sao_Paulo')
+		INSERT INTO tenants (
+			id, name, legal_name, document, email, phone, slug,
+			address_street, address_number, address_city, address_state, address_zip,
+			lat, lng, status, timezone, ibge_municipio_id
+		) VALUES (
+			'00000000-0000-0000-0000-000000000001', 'Test Tenant', 'Test Tenant LTDA',
+			'11222333000181', 'tenant@test.com', '+5511999999999', 'test-tenant-a',
+			'Rua Test', '100', 'São Paulo', 'SP', '01310100',
+			-23.5505200, -46.6333080, 'active', 'America/Sao_Paulo', 3550308
+		)
 		ON CONFLICT (id) DO NOTHING
 	`)
 	if err != nil {
@@ -928,8 +927,15 @@ func TestCreateUser_TenantAdminCannotCreateInOtherTenant(t *testing.T) {
 
 	ctx := context.Background()
 	_, err := env.pool.Exec(ctx, `
-		INSERT INTO tenants (id, name, legal_name, document, email, phone, status, timezone)
-		VALUES ($1, 'Tenant B', 'B LTDA', '11222333000182', 'btenant@test.com', '+5511888888888', 'active', 'America/Sao_Paulo')
+		INSERT INTO tenants (
+			id, name, legal_name, document, email, phone, slug,
+			address_street, address_number, address_city, address_state, address_zip,
+			lat, lng, status, timezone, ibge_municipio_id
+		) VALUES (
+			$1, 'Tenant B', 'B LTDA', '11222333000182', 'btenant@test.com', '+5511888888888', 'tenant-b',
+			'Rua B', '200', 'São Paulo', 'SP', '01310100',
+			-23.5505200, -46.6333080, 'active', 'America/Sao_Paulo', 3550308
+		)
 	`, testTenantB)
 	require.NoError(t, err)
 

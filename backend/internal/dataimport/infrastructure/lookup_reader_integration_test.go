@@ -10,6 +10,7 @@ import (
 	dataimportdomain "github.com/FlavioVilaca/tracking/internal/dataimport/domain"
 	dataimportinfra "github.com/FlavioVilaca/tracking/internal/dataimport/infrastructure"
 	platformintegrationtest "github.com/FlavioVilaca/tracking/internal/platform/integrationtest"
+	"github.com/FlavioVilaca/tracking/internal/routeexecution/testfixtures"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
@@ -25,16 +26,7 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		os.Exit(0)
 	}
-	migrations := []string{
-		"../../../db/migrations/0001_create_tenants.up.sql",
-		"../../../db/migrations/0002_create_auth_tables.up.sql",
-		"../../../db/migrations/0005_create_clients_tables.up.sql",
-		"../../../db/migrations/0006_create_vehicles_tables.up.sql",
-		"../../../db/migrations/0007_create_drivers_tables.up.sql",
-		"../../../db/migrations/0008_create_routes_tables.up.sql",
-		"../../../db/migrations/0009_create_pickup_points_passengers.up.sql",
-	}
-	if err := platformintegrationtest.ApplyMigrations(ctx, pool, migrations); err != nil {
+	if err := platformintegrationtest.ApplyMigrations(ctx, pool, testfixtures.MigrationPathsRelative()); err != nil {
 		_ = container.Terminate(ctx)
 		pool.Close()
 		os.Exit(1)
@@ -98,16 +90,10 @@ func TestLookupReader_FindDriverByDocumentDigits(t *testing.T) {
 	require.Equal(t, driverID, found.ID)
 }
 
-func TestLookupReader_FindRouteByCodeAndClient(t *testing.T) {
+func TestLookupReader_FindRouteByCode(t *testing.T) {
 	tenantID := seedTenant(t, lookupPool)
-	clientID := uuid.New()
-	_, err := lookupPool.Exec(context.Background(), `
-		INSERT INTO clients (id, tenant_id, name, legal_name, document, slug, address_street, address_number, address_city, address_state, address_zip, lat, lng, status)
-		VALUES ($1,$2,'C','C','11444777000161','c','R','1','Manaus','AM','69000000',-3.11,-60.02,'active')`,
-		clientID, tenantID)
-	require.NoError(t, err)
 	userID := uuid.New()
-	_, err = lookupPool.Exec(context.Background(),
+	_, err := lookupPool.Exec(context.Background(),
 		`INSERT INTO users (id, tenant_id, name, email, status) VALUES ($1,$2,'U',$3,'active')`,
 		userID, tenantID, "u-"+userID.String()+"@test.local")
 	require.NoError(t, err)
@@ -123,18 +109,18 @@ func TestLookupReader_FindRouteByCodeAndClient(t *testing.T) {
 	require.NoError(t, err)
 	routeID := uuid.New()
 	_, err = lookupPool.Exec(context.Background(),
-		`INSERT INTO routes (id, tenant_id, client_id, vehicle_id, driver_id, internal_code, code, name, arrival_deadline, status, operational_status)
+		`INSERT INTO routes (id, tenant_id, vehicle_id, driver_id, internal_code, code, name, arrival_deadline, status, operational_status)
 		 VALUES ($1,$2,$3,$4,$5,'ic','R-CODE','Rota','08:00','draft','inactive')`,
-		routeID, tenantID, clientID, vehicleID, driverID)
+		routeID, tenantID, vehicleID, driverID)
 	require.NoError(t, err)
 
 	reader := dataimportinfra.NewLookupReader(lookupPool)
-	found, err := reader.FindRouteByCodeAndClient(context.Background(), tenantID, clientID, "R-CODE")
+	found, err := reader.FindRouteByCode(context.Background(), tenantID, "R-CODE")
 	require.NoError(t, err)
 	require.NotNil(t, found)
 	require.Equal(t, routeID, found.ID)
 
-	empty, err := reader.FindRouteByCodeAndClient(context.Background(), tenantID, clientID, "")
+	empty, err := reader.FindRouteByCode(context.Background(), tenantID, "")
 	require.NoError(t, err)
 	require.Nil(t, empty)
 }

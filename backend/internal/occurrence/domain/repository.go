@@ -8,11 +8,12 @@ import (
 )
 
 type ListFilter struct {
-	Status  *Status
+	Status   *Status
 	Severity *Severity
-	Query   string
-	Page    int
-	PerPage int
+	Category *Category
+	Query    string
+	Page     int
+	PerPage  int
 }
 
 type Repository interface {
@@ -24,6 +25,5 @@ type Repository interface {
 	Close(ctx context.Context, tenantID, id uuid.UUID, finalReport string, changedBy uuid.UUID, closedAt time.Time) (*Occurrence, error)
 	AddEvidence(ctx context.Context, e *OccurrenceEvidence) error
 	ListEvidences(ctx context.Context, tenantID, occurrenceID uuid.UUID) ([]OccurrenceEvidence, error)
-	GetFinancialSummary(ctx context.Context, tenantID, occurrenceID uuid.UUID) (FinancialSummary, error)
 	CountByTenantYear(ctx context.Context, tenantID uuid.UUID, year int) (int64, error)
 }

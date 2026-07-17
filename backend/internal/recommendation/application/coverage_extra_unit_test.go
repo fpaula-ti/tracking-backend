@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -21,10 +20,10 @@ func (errOccupancy) GetActiveRouteOccupancy(context.Context, uuid.UUID) ([]domai
 	return nil, errors.New("occupancy unavailable")
 }
 
-type errConsolidation struct{}
+type errFuelEfficiency struct{}
 
-func (errConsolidation) GetLatestReliableRouteMetrics(context.Context, uuid.UUID) ([]domain.RouteMetrics, error) {
-	return nil, errors.New("consolidation unavailable")
+func (errFuelEfficiency) ListRouteKmPerLiter(context.Context, uuid.UUID, time.Time, time.Time) ([]domain.RouteFuelMetrics, error) {
+	return nil, errors.New("fuel efficiency unavailable")
 }
 
 type errRoutes struct{}
@@ -133,30 +132,30 @@ func TestGenerateInsightsUseCase_allDetectors(t *testing.T) {
 	routeHigh := uuid.New()
 	routeA := uuid.New()
 	routeB := uuid.New()
-	clientID := uuid.New()
-	now := time.Date(2026, 5, 30, 8, 0, 0, 0, time.UTC)
+		now := time.Date(2026, 5, 30, 8, 0, 0, 0, time.UTC)
 	deadline := time.Date(2026, 5, 30, 7, 30, 0, 0, time.UTC)
 
 	repo := &fakeRepo{}
 	uc := application.NewGenerateInsightsUseCase(
-		fakeConsolidation{metrics: []domain.RouteMetrics{
-			{RouteID: routeLow, ClientID: clientID, RouteCode: "R1", CostPerKm: decimal.NewFromFloat(2), UsefulKm: decimal.NewFromInt(10)},
-			{RouteID: routeHigh, ClientID: clientID, RouteCode: "R2", CostPerKm: decimal.NewFromFloat(12), UsefulKm: decimal.NewFromInt(10)},
+		fakeFuelEfficiency{metrics: []domain.RouteFuelMetrics{
+			{RouteID: routeLow, RouteCode: "R1", KmPerLiter: 2, UsefulKm: 20},
+			{RouteID: routeHigh, RouteCode: "R2", KmPerLiter: 2, UsefulKm: 20},
+			{RouteID: uuid.New(), RouteCode: "R3", KmPerLiter: 10, UsefulKm: 20},
 		}},
 		fakeOccupancy{occ: []domain.RouteOccupancy{
-			{RouteID: routeLow, ClientID: clientID, RouteCode: "R1", ActivePassengers: 2, VehicleCapacity: 20},
-			{RouteID: uuid.New(), ClientID: clientID, RouteCode: "R3", ActivePassengers: 1, VehicleCapacity: 10},
+			{RouteID: routeLow, RouteCode: "R1", ActivePassengers: 2, VehicleCapacity: 20},
+			{RouteID: uuid.New(), RouteCode: "R3", ActivePassengers: 1, VehicleCapacity: 10},
 		}},
 		fakeRoutes{routes: []domain.RouteWithPickups{
 			{
-				RouteID: routeA, ClientID: clientID, RouteCode: "GA",
+				RouteID: routeA, RouteCode: "GA",
 				ArrivalDeadline: deadline,
 				Pickups: []domain.LatLng{
 					{Lat: -23.55, Lng: -46.63}, {Lat: -23.5501, Lng: -46.6301}, {Lat: -23.5502, Lng: -46.6302},
 				},
 			},
 			{
-				RouteID: routeB, ClientID: clientID, RouteCode: "GB",
+				RouteID: routeB, RouteCode: "GB",
 				ArrivalDeadline: deadline,
 				Pickups: []domain.LatLng{
 					{Lat: -23.55, Lng: -46.63}, {Lat: -23.5501, Lng: -46.6301}, {Lat: -23.5502, Lng: -46.6302},
@@ -185,8 +184,8 @@ func TestGenerateInsightsUseCase_readerErrors(t *testing.T) {
 	_, err := ucOcc.Run(context.Background(), tenantID, now)
 	assert.Error(t, err)
 
-	ucCons := application.NewGenerateInsightsUseCase(errConsolidation{}, fakeOccupancy{occ: []domain.RouteOccupancy{{
-		RouteID: uuid.New(), ClientID: uuid.New(), RouteCode: "X", ActivePassengers: 1, VehicleCapacity: 10,
+	ucCons := application.NewGenerateInsightsUseCase(errFuelEfficiency{}, fakeOccupancy{occ: []domain.RouteOccupancy{{
+		RouteID: uuid.New(), RouteCode: "X", ActivePassengers: 1, VehicleCapacity: 10,
 	}}}, nil, repo, nil, domain.DefaultThresholds(), fakeClock{t: now})
 	_, err = ucCons.Run(context.Background(), tenantID, now)
 	assert.Error(t, err)
@@ -207,7 +206,7 @@ func TestGenerateInsightsUseCase_repoErrorsAndEmpty(t *testing.T) {
 	assert.Equal(t, 0, n)
 
 	ucEmpty := application.NewGenerateInsightsUseCase(nil, fakeOccupancy{occ: []domain.RouteOccupancy{{
-		RouteID: uuid.New(), ClientID: uuid.New(), RouteCode: "OK",
+		RouteID: uuid.New(), RouteCode: "OK",
 		ActivePassengers: 18, VehicleCapacity: 20,
 	}}}, nil, &fakeRepo{}, nil, domain.DefaultThresholds(), fakeClock{t: now})
 	n, err = ucEmpty.Run(context.Background(), tenantID, now)
@@ -216,7 +215,7 @@ func TestGenerateInsightsUseCase_repoErrorsAndEmpty(t *testing.T) {
 
 	repoCarry := &errRepo{failOn: "carry"}
 	ucCarry := application.NewGenerateInsightsUseCase(nil, fakeOccupancy{occ: []domain.RouteOccupancy{{
-		RouteID: uuid.New(), ClientID: uuid.New(), RouteCode: "LO",
+		RouteID: uuid.New(), RouteCode: "LO",
 		ActivePassengers: 1, VehicleCapacity: 20,
 	}}}, nil, repoCarry, nil, domain.DefaultThresholds(), fakeClock{t: now})
 	_, err = ucCarry.Run(context.Background(), tenantID, now)
@@ -224,7 +223,7 @@ func TestGenerateInsightsUseCase_repoErrorsAndEmpty(t *testing.T) {
 
 	repoInsert := &errRepo{failOn: "insert"}
 	ucInsert := application.NewGenerateInsightsUseCase(nil, fakeOccupancy{occ: []domain.RouteOccupancy{{
-		RouteID: uuid.New(), ClientID: uuid.New(), RouteCode: "LO",
+		RouteID: uuid.New(), RouteCode: "LO",
 		ActivePassengers: 1, VehicleCapacity: 20,
 	}}}, nil, repoInsert, nil, domain.DefaultThresholds(), fakeClock{t: now})
 	_, err = ucInsert.Run(context.Background(), tenantID, now)
@@ -251,7 +250,7 @@ func TestGenerationTicker_lifecycle(t *testing.T) {
 	uc := application.NewGenerateInsightsUseCase(
 		nil,
 		fakeOccupancy{occ: []domain.RouteOccupancy{{
-			RouteID: uuid.New(), ClientID: uuid.New(), RouteCode: "T",
+			RouteID: uuid.New(), RouteCode: "T",
 			ActivePassengers: 1, VehicleCapacity: 10,
 		}}},
 		nil, repo, fakeTenants{ids: []uuid.UUID{uuid.New()}},

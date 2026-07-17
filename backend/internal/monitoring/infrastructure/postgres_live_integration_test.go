@@ -21,10 +21,9 @@ func TestPostgresLiveReader_ListExecutionRows_routeFilter(t *testing.T) {
 	ctx := context.Background()
 	tid := testfixtures.SeedTenant(t, pool, "MonIT", testfixtures.FreshTenantCNPJ())
 	drvUser := testfixtures.SeedUser(t, pool, tid)
-	cid := testfixtures.SeedClient(t, pool, tid, testfixtures.FreshClientCNPJ())
 	vid := testfixtures.SeedVehicle(t, pool, tid, testfixtures.FreshPlate("MON"), 18, "active")
 	did := testfixtures.SeedDriver(t, pool, tid, drvUser, "active")
-	rid := testfixtures.SeedPublishedRoute(t, pool, tid, cid, vid, did)
+	rid := testfixtures.SeedPublishedRoute(t, pool, tid, vid, did)
 
 	ppID := uuid.New()
 	_, err := pool.Exec(ctx,
@@ -89,11 +88,10 @@ func TestPostgresLiveReader_RouteExists_andTenantConfig(t *testing.T) {
 	pool := requireSharedPool(t)
 	ctx := context.Background()
 	tid := testfixtures.SeedTenant(t, pool, "MonCfg", testfixtures.FreshTenantCNPJ())
-	cid := testfixtures.SeedClient(t, pool, tid, testfixtures.FreshClientCNPJ())
 	vid := testfixtures.SeedVehicle(t, pool, tid, testfixtures.FreshPlate("CFG"), 20, "active")
 	u := testfixtures.SeedUser(t, pool, tid)
 	did := testfixtures.SeedDriver(t, pool, tid, u, "active")
-	rid := testfixtures.SeedPublishedRoute(t, pool, tid, cid, vid, did)
+	rid := testfixtures.SeedPublishedRoute(t, pool, tid, vid, did)
 
 	reader := NewPostgresLiveReader(pool)
 	ok, err := reader.RouteExists(ctx, tid, rid)
@@ -119,10 +117,9 @@ func TestPostgresLiveReader_ListExecutionBoardRows_boardingCounts(t *testing.T) 
 	ctx := context.Background()
 	tid := testfixtures.SeedTenant(t, pool, "MonBrd", testfixtures.FreshTenantCNPJ())
 	drvUser := testfixtures.SeedUser(t, pool, tid)
-	cid := testfixtures.SeedClient(t, pool, tid, testfixtures.FreshClientCNPJ())
 	vid := testfixtures.SeedVehicle(t, pool, tid, testfixtures.FreshPlate("BRD"), 20, "active")
 	did := testfixtures.SeedDriver(t, pool, tid, drvUser, "active")
-	rid := testfixtures.SeedPublishedRoute(t, pool, tid, cid, vid, did)
+	rid := testfixtures.SeedPublishedRoute(t, pool, tid, vid, did)
 
 	ppID := uuid.New()
 	_, err := pool.Exec(ctx,
@@ -145,9 +142,9 @@ func TestPostgresLiveReader_ListExecutionBoardRows_boardingCounts(t *testing.T) 
 		{p2, u2, "PaxB"},
 	} {
 		_, err = pool.Exec(ctx,
-			`INSERT INTO passengers (id, tenant_id, user_id, client_id, route_id, pickup_point_id, name, residential_street, residential_city, residential_state, status)
+			`INSERT INTO passengers (id, tenant_id, user_id, route_id, pickup_point_id, name, residential_street, residential_city, residential_state, status)
 			 VALUES ($1,$2,$3,$4,$5,$6,$7,'Rua','City','SP','active')`,
-			row.id, tid, row.userID, cid, rid, ppID, row.name,
+			row.id, tid, row.userID, rid, ppID, row.name,
 		)
 		require.NoError(t, err)
 	}

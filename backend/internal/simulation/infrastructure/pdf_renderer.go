@@ -41,10 +41,14 @@ func renderPDF(sim domain.RouteSimulation, res domain.SimulationResult, includeE
 	pdf.Ln(4)
 	if includeEconomics {
 		if res.KmBefore != nil && res.KmAfter != nil {
-			pdf.CellFormat(0, 7, fmt.Sprintf("Km antes: %.2f | Km depois: %.2f", *res.KmBefore, *res.KmAfter), "", 1, "L", false, 0, "")
+			deltaKm := *res.KmBefore - *res.KmAfter
+			pdf.CellFormat(0, 7, fmt.Sprintf("Km antes: %.2f | Km depois: %.2f | Δkm: %.2f", *res.KmBefore, *res.KmAfter, deltaKm), "", 1, "L", false, 0, "")
 		}
-		if res.EstimatedSavings != nil {
-			pdf.CellFormat(0, 7, fmt.Sprintf("Economia estimada: R$ %.2f", *res.EstimatedSavings), "", 1, "L", false, 0, "")
+		if res.EstimatedLitersSaved != nil {
+			pdf.CellFormat(0, 7, fmt.Sprintf("Litros estimados economizados: %.2f L", *res.EstimatedLitersSaved), "", 1, "L", false, 0, "")
+		}
+		if res.EstimatedLitersBefore != nil && res.EstimatedLitersAfter != nil {
+			pdf.CellFormat(0, 7, fmt.Sprintf("Litros antes: %.2f | Litros depois: %.2f", *res.EstimatedLitersBefore, *res.EstimatedLitersAfter), "", 1, "L", false, 0, "")
 		}
 		if res.ConfidenceIntervalPct != nil {
 			pdf.CellFormat(0, 7, fmt.Sprintf("Intervalo de confiança: ±%.0f%%", *res.ConfidenceIntervalPct), "", 1, "L", false, 0, "")

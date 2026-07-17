@@ -32,7 +32,7 @@ func newRouteExecutionHandler(t *testing.T, pool *pgxpool.Pool) *rexechandler.Ha
 	rexecRoutePub := rexecinfra.NewRoutePublishedSnapshotReader(routeRepo)
 	rexecPickup := rexecinfra.NewPassengerPickupReader(pool)
 	startRouteExecPrecond := rexecapp.NewStartRouteExecutionUseCase()
-	rexecOperabilityGate := rexecinfra.NewRouteOperabilityGate(routeRepo, routeinfra.NewClientReader(pool), startRouteExecPrecond)
+	rexecOperabilityGate := rexecinfra.NewRouteOperabilityGate(routeRepo, routeinfra.NewTenantDestinationReader(pool), startRouteExecPrecond)
 	tenantStatus := identityinfra.NewTenantStatusAdapter(pool)
 	passengerRepo := passengerinfra.NewPassengerRepository(pool)
 	pickupRepo := passengerinfra.NewPickupPointRepository(pool)

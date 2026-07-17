@@ -23,11 +23,10 @@ func NewListDriversUseCase(repo domain.DriverRepository) *ListDriversUseCase {
 	return &ListDriversUseCase{repo: repo}
 }
 
-func (uc *ListDriversUseCase) Execute(ctx context.Context, tenantID uuid.UUID, status *domain.DriverStatus, cnhAlert *domain.CNHAlertFilter, search string, page, limit int) (*ListDriversOutput, error) {
+func (uc *ListDriversUseCase) Execute(ctx context.Context, tenantID uuid.UUID, status *domain.DriverStatus, search string, page, limit int) (*ListDriversOutput, error) {
 	drivers, total, err := uc.repo.List(ctx, domain.DriverFilter{
 		TenantID: tenantID,
 		Status:   status,
-		CNHAlert: cnhAlert,
 		Search:   search,
 		Page:     page,
 		Limit:    limit,

@@ -14,16 +14,25 @@ import (
 )
 
 // UpdateTenantInput holds the fields that may be updated on a tenant.
-// RBAC: apenas `platform_admin` ou `tenant_admin` no **próprio** tenant (`RequireOwnTenantOrPlatform` + `tenant.manage`).
-// O corpo HTTP inclui também `legal_name` e `timezone`; `document` e `status` não são alterados por este fluxo.
+// Slug is immutable and ignored even if sent.
 type UpdateTenantInput struct {
-	ID              uuid.UUID
-	Name            string
-	LegalName       string
-	Email           string
-	Phone           string
-	Timezone        string
-	IbgeMunicipioID int
+	ID                  uuid.UUID
+	Name                string
+	LegalName           string
+	Email               string
+	Phone               string
+	AddressStreet       string
+	AddressNumber       string
+	AddressComplement   string
+	AddressNeighborhood string
+	AddressCity         string
+	AddressState        string
+	AddressZip          string
+	Lat                 float64
+	Lng                 float64
+	Notes               string
+	Timezone            string
+	IbgeMunicipioID     int
 }
 
 // UpdateTenantUseCase persists changes to tenant editable fields.
@@ -38,7 +47,21 @@ func NewUpdateTenantUseCase(repo domain.TenantRepository, ibge domain.IbgeMunici
 }
 
 func (uc *UpdateTenantUseCase) Execute(ctx context.Context, in UpdateTenantInput) (*domain.Tenant, error) {
-	// Validate timezone only if it was provided.
+	zip, err := domain.ValidateTenantFactoryAddressUpdate(
+		strings.TrimSpace(in.Name),
+		strings.TrimSpace(in.LegalName),
+		strings.TrimSpace(in.AddressStreet),
+		strings.TrimSpace(in.AddressNumber),
+		strings.TrimSpace(in.AddressNeighborhood),
+		strings.TrimSpace(in.AddressCity),
+		strings.ToUpper(strings.TrimSpace(in.AddressState)),
+		strings.TrimSpace(in.AddressZip),
+		in.Lat, in.Lng,
+	)
+	if err != nil {
+		return nil, err
+	}
+
 	if in.Timezone != "" {
 		if !domain.IsAllowedBrazilTimezone(in.Timezone) {
 			return nil, &domain.InvalidTimezoneError{Value: in.Timezone}
@@ -81,10 +104,20 @@ func (uc *UpdateTenantUseCase) Execute(ctx context.Context, in UpdateTenantInput
 		}
 	}
 
-	existing.Name = in.Name
-	existing.LegalName = in.LegalName
+	existing.Name = strings.TrimSpace(in.Name)
+	existing.LegalName = strings.TrimSpace(in.LegalName)
 	existing.Email = in.Email
 	existing.Phone = in.Phone
+	existing.AddressStreet = strings.TrimSpace(in.AddressStreet)
+	existing.AddressNumber = strings.TrimSpace(in.AddressNumber)
+	existing.AddressComplement = strings.TrimSpace(in.AddressComplement)
+	existing.AddressNeighborhood = strings.TrimSpace(in.AddressNeighborhood)
+	existing.AddressCity = strings.TrimSpace(in.AddressCity)
+	existing.AddressState = strings.ToUpper(strings.TrimSpace(in.AddressState))
+	existing.AddressZip = zip
+	existing.Lat = in.Lat
+	existing.Lng = in.Lng
+	existing.Notes = strings.TrimSpace(in.Notes)
 	if in.Timezone != "" {
 		existing.Timezone = in.Timezone
 	}
@@ -141,7 +174,6 @@ func (uc *UpdateTenantStatusUseCase) Execute(ctx context.Context, in UpdateTenan
 		}
 	}
 
-	// Verify tenant exists before updating.
 	if _, err := uc.repo.GetByID(ctx, in.ID); err != nil {
 		return nil, err
 	}

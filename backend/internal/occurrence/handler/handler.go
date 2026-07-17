@@ -85,6 +85,7 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
 	p := pagination.ParseParams(r)
 	var status *domain.Status
 	var severity *domain.Severity
+	var category *domain.Category
 	if s := strings.TrimSpace(r.URL.Query().Get("status")); s != "" {
 		st := domain.Status(s)
 		status = &st
@@ -93,9 +94,14 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
 		sv := domain.Severity(s)
 		severity = &sv
 	}
+	if s := strings.TrimSpace(r.URL.Query().Get("category")); s != "" {
+		cat := domain.Category(s)
+		category = &cat
+	}
 	rows, total, err := h.readUC.List(r.Context(), tenantID, domain.ListFilter{
 		Status:   status,
 		Severity: severity,
+		Category: category,
 		Query:    r.URL.Query().Get("q"),
 		Page:     p.Page,
 		PerPage:  p.PerPage,
@@ -254,21 +260,6 @@ func (h *Handler) close(w http.ResponseWriter, r *http.Request) {
 	apierror.JSONData(w, http.StatusOK, toOccurrence(out))
 }
 
-func (h *Handler) financialSummary(w http.ResponseWriter, r *http.Request) {
-	tenantID := middleware.TenantIDFromContext(r.Context())
-	id, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil {
-		apierror.BadRequest(w, "invalid occurrence id", nil)
-		return
-	}
-	out, err := h.readUC.FinancialSummary(r.Context(), tenantID, id)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-	apierror.JSONData(w, http.StatusOK, out)
-}
-
 func toOccurrence(o *domain.Occurrence) map[string]any {
 	m := map[string]any{
 		"id":          o.ID.String(),
@@ -276,7 +267,7 @@ func toOccurrence(o *domain.Occurrence) map[string]any {
 		"title":       o.Title,
 		"description": o.Description,
 		"severity":    string(o.Severity),
-		"category":    o.Category,
+		"category":    string(o.Category),
 		"status":      string(o.Status),
 		"reported_at": o.ReportedAt.UTC().Format(time.RFC3339Nano),
 		"created_at":  o.CreatedAt.UTC().Format(time.RFC3339Nano),
@@ -322,7 +313,7 @@ func writeErr(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, domain.ErrOccurrenceNotFound):
 		apierror.NotFound(w, "occurrence not found")
-	case errors.Is(err, domain.ErrInvalidOccurrenceLevel), errors.Is(err, domain.ErrInvalidOccurrenceStatus), errors.Is(err, domain.ErrInvalidTransition):
+	case errors.Is(err, domain.ErrInvalidOccurrenceLevel), errors.Is(err, domain.ErrInvalidOccurrenceCategory), errors.Is(err, domain.ErrInvalidOccurrenceStatus), errors.Is(err, domain.ErrInvalidTransition):
 		apierror.UnprocessableEntity(w, err.Error())
 	case errors.Is(err, domain.ErrOccurrenceClosed), errors.Is(err, domain.ErrOccurrenceNotOpen):
 		apierror.UnprocessableEntity(w, err.Error())

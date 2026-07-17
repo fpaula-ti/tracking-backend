@@ -68,8 +68,8 @@ func (h *Handler) handleSimulationErr(w http.ResponseWriter, err error) {
 		apierror.NotFound(w, "simulation result not found")
 	case errors.Is(err, domain.ErrInvalidTransition):
 		apierror.ConflictWithCode(w, "INVALID_TRANSITION", err.Error())
-	case errors.Is(err, domain.ErrCrossClientRoute):
-		apierror.UnprocessableEntityWithCode(w, "CROSS_CLIENT_ROUTE", err.Error(), nil)
+	case errors.Is(err, domain.ErrRouteNotFoundForSimulation):
+		apierror.UnprocessableEntityWithCode(w, "ROUTE_NOT_FOUND", err.Error(), nil)
 	case errors.Is(err, domain.ErrCapacityExceeded):
 		apierror.UnprocessableEntityWithCode(w, "CAPACITY_EXCEEDED", err.Error(), nil)
 	case errors.Is(err, domain.ErrDiscardReasonRequired),
@@ -134,7 +134,6 @@ func simulationToAttrs(sim domain.RouteSimulation) map[string]any {
 	attrs := map[string]any{
 		"id":                sim.ID.String(),
 		"tenant_id":         sim.TenantID.String(),
-		"client_id":         sim.ClientID.String(),
 		"name":              sim.Name,
 		"description":       sim.Description,
 		"simulation_type":   string(sim.SimulationType),
@@ -173,8 +172,17 @@ func resultToAttrs(res domain.SimulationResult, stale bool) map[string]any {
 	if res.KmAfter != nil {
 		attrs["km_after"] = *res.KmAfter
 	}
-	if res.EstimatedSavings != nil {
-		attrs["estimated_savings"] = *res.EstimatedSavings
+	if res.KmBefore != nil && res.KmAfter != nil {
+		attrs["delta_km"] = *res.KmBefore - *res.KmAfter
+	}
+	if res.EstimatedLitersBefore != nil {
+		attrs["estimated_liters_before"] = *res.EstimatedLitersBefore
+	}
+	if res.EstimatedLitersAfter != nil {
+		attrs["estimated_liters_after"] = *res.EstimatedLitersAfter
+	}
+	if res.EstimatedLitersSaved != nil {
+		attrs["estimated_liters_saved"] = *res.EstimatedLitersSaved
 	}
 	if res.ConfidenceIntervalPct != nil {
 		attrs["confidence_interval_pct"] = *res.ConfidenceIntervalPct

@@ -19,9 +19,18 @@ type InsightRepository interface {
 	CarryForwardState(ctx context.Context, tenantID uuid.UUID, candidates []Insight) error
 }
 
-// ConsolidationReader reads reliable route metrics from latest completed snapshot (M13).
-type ConsolidationReader interface {
-	GetLatestReliableRouteMetrics(ctx context.Context, tenantID uuid.UUID) ([]RouteMetrics, error)
+// FuelEfficiencyReader reads route km/L metrics for insight generation.
+type FuelEfficiencyReader interface {
+	ListRouteKmPerLiter(ctx context.Context, tenantID uuid.UUID, from, until time.Time) ([]RouteFuelMetrics, error)
+}
+
+type RouteFuelMetrics struct {
+	RouteID        uuid.UUID
+	VehicleID      uuid.UUID
+	RouteCode      string
+	KmPerLiter     float64
+	UsefulKm       float64
+	LowReliability bool
 }
 
 // OccupancyReader reads current active passenger counts and vehicle capacity (D2).

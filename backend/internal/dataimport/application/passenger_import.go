@@ -35,9 +35,6 @@ func (uc *PassengerImportUseCase) Preview(ctx context.Context, in PassengerImpor
 	if err := validateRowsLimit("rows", len(in.Rows)); err != nil {
 		return nil, err
 	}
-	if in.ClientID == uuid.Nil {
-		return nil, &domain.ValidationError{Field: "client_id", Rule: "required", Message: "client_id is required"}
-	}
 
 	seen := map[string]int{}
 	rows := make([]PreviewRow, 0, len(in.Rows))
@@ -76,13 +73,8 @@ func (uc *PassengerImportUseCase) Preview(ctx context.Context, in PassengerImpor
 
 		docKey := duplicateKey(row.Document)
 		if docKey != "" {
-			existing, err := uc.lookup.FindPassengerByDocumentDigits(ctx, in.TenantID, docKey)
-			if err != nil {
+			if _, err := uc.lookup.FindPassengerByDocumentDigits(ctx, in.TenantID, docKey); err != nil {
 				return nil, err
-			}
-			if existing != nil && existing.ClientID != in.ClientID {
-				item.Blocking = true
-				item.Errors = append(item.Errors, "existing passenger belongs to another client")
 			}
 		}
 
@@ -125,7 +117,6 @@ func (uc *PassengerImportUseCase) Execute(ctx context.Context, in PassengerImpor
 			createOut, err := uc.createUC.Execute(ctx, passengerapp.CreatePassengerInput{
 				TenantID:                in.TenantID,
 				Name:                    strings.TrimSpace(row.Name),
-				ClientID:                in.ClientID,
 				RouteID:                 nil,
 				PickupPointID:           nil,
 				Document:                trimPtr(row.Document),

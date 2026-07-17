@@ -18,7 +18,6 @@ func TestCreateWebFuelSupply_InvalidInput(t *testing.T) {
 	_, _, err := uc.Execute(context.Background(), tenant, user, CreateWebFuelSupplyInput{
 		VehicleID:     vid,
 		Liters:        0,
-		Amount:        10,
 		OdometerKm:    100,
 		OccurredAt:    time.Now().UTC(),
 		ClientEventID: uuid.New(),
@@ -42,8 +41,7 @@ func TestCreateWebFuelSupply_Idempotent(t *testing.T) {
 	cid := uuid.MustParse("990e8400-e29b-41d4-a716-446655440004")
 	in := CreateWebFuelSupplyInput{
 		VehicleID:     vid,
-		Liters:        40,
-		Amount:        200,
+		Liters:        200,
 		OdometerKm:    6000,
 		OccurredAt:    time.Now().UTC(),
 		ClientEventID: cid,
@@ -72,8 +70,7 @@ func TestCreateWebFuelSupply_OdometerRegression(t *testing.T) {
 	var br *BusinessRuleViolation
 	_, _, err := uc.Execute(context.Background(), tenant, user, CreateWebFuelSupplyInput{
 		VehicleID:     vid,
-		Liters:        40,
-		Amount:        200,
+		Liters:        200,
 		OdometerKm:    4999,
 		OccurredAt:    time.Now().UTC(),
 		ClientEventID: uuid.New(),

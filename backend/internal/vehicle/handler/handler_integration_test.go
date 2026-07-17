@@ -26,6 +26,7 @@ import (
 
 	identityinfra "github.com/FlavioVilaca/tracking/internal/identity/infrastructure"
 	platformintegrationtest "github.com/FlavioVilaca/tracking/internal/platform/integrationtest"
+	"github.com/FlavioVilaca/tracking/internal/routeexecution/testfixtures"
 	"github.com/FlavioVilaca/tracking/internal/platform/middleware"
 	vehicledomain "github.com/FlavioVilaca/tracking/internal/vehicle/domain"
 	vehiclehandler "github.com/FlavioVilaca/tracking/internal/vehicle/handler"
@@ -40,18 +41,6 @@ var (
 	plateCounter      int32
 )
 
-var vehicleMigrations = []string{
-	"../../../db/migrations/0001_create_tenants.up.sql",
-	"../../../db/migrations/0002_create_auth_tables.up.sql",
-	"../../../db/migrations/0003_create_credentials_tables.up.sql",
-	"../../../db/migrations/0004_create_device_token_tables.up.sql",
-	"../../../db/migrations/0005_create_clients_tables.up.sql",
-	"../../../db/migrations/0006_create_vehicles_tables.up.sql",
-	"../../../db/migrations/0007_create_drivers_tables.up.sql",
-	"../../../db/migrations/0008_create_routes_tables.up.sql",
-	"../../../db/migrations/0038_motor_contract_vehicle.up.sql",
-}
-
 func TestMain(m *testing.M) {
 	ctx := context.Background()
 
@@ -62,7 +51,7 @@ func TestMain(m *testing.M) {
 	}
 	sharedContainer = container
 
-	if err := platformintegrationtest.ApplyMigrations(ctx, pool, vehicleMigrations); err != nil {
+	if err := platformintegrationtest.ApplyMigrations(ctx, pool, testfixtures.MigrationPathsRelative()); err != nil {
 		pool.Close()
 		_ = container.Terminate(ctx)
 		log.Fatalf("migrations: %v", err)

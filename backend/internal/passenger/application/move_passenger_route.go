@@ -66,12 +66,9 @@ func (uc *MovePassengerToRouteUseCase) Execute(ctx context.Context, in MovePasse
 			return nil, &domain.ValidationError{Field: "pickup_point_id", Rule: "route_mismatch", Message: "pickup point does not belong to target route"}
 		}
 	}
-	routeClient, vehicleID, err := uc.routeReader.GetRouteForPassengerValidation(ctx, in.TenantID, in.TargetRouteID)
+	vehicleID, err := uc.routeReader.GetRouteForPassengerValidation(ctx, in.TenantID, in.TargetRouteID)
 	if err != nil {
 		return nil, err
-	}
-	if routeClient != p.ClientID {
-		return nil, &domain.ClientMismatchError{}
 	}
 	n, err := uc.passengerRepo.CountActiveOnRoute(ctx, in.TenantID, in.TargetRouteID)
 	if err != nil {

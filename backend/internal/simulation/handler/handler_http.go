@@ -22,7 +22,6 @@ type dataEnvelope struct {
 }
 
 type createAttrs struct {
-	ClientID       string          `json:"client_id"`
 	Name           string          `json:"name"`
 	Description    string          `json:"description"`
 	SimulationType string          `json:"simulation_type"`
@@ -62,11 +61,6 @@ func (h *Handler) postSimulation(w http.ResponseWriter, r *http.Request) {
 		apierror.BadRequest(w, "invalid attributes", nil)
 		return
 	}
-	clientID, err := uuid.Parse(attrs.ClientID)
-	if err != nil {
-		apierror.BadRequest(w, "invalid client_id", nil)
-		return
-	}
 	routeIDs, err := parseUUIDList(attrs.InputRouteIDs)
 	if err != nil {
 		apierror.BadRequest(w, "invalid input_route_ids", nil)
@@ -75,7 +69,6 @@ func (h *Handler) postSimulation(w http.ResponseWriter, r *http.Request) {
 
 	sim, err := h.createUC.Execute(r.Context(), simapp.CreateSimulationInput{
 		TenantID:       tenantID,
-		ClientID:       clientID,
 		Name:           attrs.Name,
 		Description:    attrs.Description,
 		SimulationType: domain.SimulationType(attrs.SimulationType),
@@ -97,11 +90,6 @@ func (h *Handler) listSimulations(w http.ResponseWriter, r *http.Request) {
 	}
 	tenantID := middleware.TenantIDFromContext(r.Context())
 	page, perPage := parsePageQuery(r)
-	clientID, err := parseOptionalUUID(r.URL.Query().Get("client_id"))
-	if err != nil {
-		apierror.BadRequest(w, "invalid client_id", nil)
-		return
-	}
 	var status *domain.Status
 	if st := r.URL.Query().Get("status"); st != "" {
 		s := domain.Status(st)
@@ -110,8 +98,7 @@ func (h *Handler) listSimulations(w http.ResponseWriter, r *http.Request) {
 	out, err := h.listUC.Execute(r.Context(), simapp.ListSimulationsInput{
 		TenantID: tenantID,
 		Filter: domain.SimulationFilter{
-			ClientID: clientID,
-			Status:   status,
+			Status: status,
 			Limit:    perPage,
 			Offset:   (page - 1) * perPage,
 		},

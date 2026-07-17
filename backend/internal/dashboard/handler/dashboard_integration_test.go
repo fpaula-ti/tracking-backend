@@ -79,12 +79,9 @@ func mountDashboardServer(t *testing.T, pool *pgxpool.Pool, tenantID, userID uui
 
 	repo := dashinfra.NewPostgresDashboardRepository(pool)
 	h := dashhandler.New(
-		dashapp.NewGetSummaryUseCase(repo),
-		dashapp.NewGetTopRoutesUseCase(repo),
 		dashapp.NewGetRecommendationsSnapshotUseCase(repo),
-		dashapp.NewListPotentialSavingsSourcesUseCase(repo),
-		dashapp.NewGetCnhAlertsUseCase(repo),
 		dashapp.NewGetFuelEfficiencyUseCase(repo),
+		dashapp.NewListPotentialSavingsSourcesUseCase(repo),
 	)
 
 	r := chi.NewRouter()
@@ -135,10 +132,9 @@ func TestDashboardIntegration_summaryAndTopRoutes(t *testing.T) {
 	tenantID := testfixtures.SeedTenant(t, pool, "DashHTTP", testfixtures.FreshTenantCNPJ())
 	userID := testfixtures.SeedUser(t, pool, tenantID)
 	assignRole(t, pool, userID, tenantID, "finance")
-	clientID := testfixtures.SeedClient(t, pool, tenantID, testfixtures.FreshClientCNPJ())
 	vehicleID := testfixtures.SeedVehicle(t, pool, tenantID, testfixtures.FreshPlate("H"), 40, "active")
 	driverID := testfixtures.SeedDriver(t, pool, tenantID, userID, "active")
-	routeID := testfixtures.SeedPublishedRoute(t, pool, tenantID, clientID, vehicleID, driverID)
+	routeID := testfixtures.SeedPublishedRoute(t, pool, tenantID, vehicleID, driverID)
 	snapID := uuid.New()
 	_, err := pool.Exec(ctx, `
 		INSERT INTO consolidation_snapshots (

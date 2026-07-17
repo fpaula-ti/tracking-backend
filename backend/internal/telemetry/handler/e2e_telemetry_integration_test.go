@@ -88,13 +88,13 @@ func newTelRexecHandler(t *testing.T, pool *pgxpool.Pool) *rexechandler.Handler 
 		rexecapp.NewStartJourneyUseCase(txManager, store, store, rexecinfra.NewTenantTimezoneReader(pool), identityinfra.NewTenantStatusAdapter(pool)),
 		rexecapp.NewEndJourneyUseCase(txManager, store, store, identityinfra.NewTenantStatusAdapter(pool)),
 		rexecapp.NewCreateRouteExecutionUseCase(store, store, driverBrief, rexecinfra.NewVehicleBriefReader(vehicleRepo),
-			rexecinfra.NewRouteOperabilityGate(routeRepo, routeinfra.NewClientReader(pool), rexecapp.NewStartRouteExecutionUseCase()), identityinfra.NewTenantStatusAdapter(pool)),
+			rexecinfra.NewRouteOperabilityGate(routeRepo, routeinfra.NewTenantDestinationReader(pool), rexecapp.NewStartRouteExecutionUseCase()), identityinfra.NewTenantStatusAdapter(pool)),
 		rexecapp.NewPostExecutionEventUseCase(txManager, store, store, store,
 			driverBrief,
 			identityinfra.NewTenantStatusAdapter(pool),
 			rexecinfra.NewRoutePublishedSnapshotReader(routeRepo),
 			rexecinfra.NewPassengerPickupReader(pool),
-			rexecinfra.NewRouteOperabilityGate(routeRepo, routeinfra.NewClientReader(pool), rexecapp.NewStartRouteExecutionUseCase())),
+			rexecinfra.NewRouteOperabilityGate(routeRepo, routeinfra.NewTenantDestinationReader(pool), rexecapp.NewStartRouteExecutionUseCase())),
 		rexecapp.NewAssumeRouteExecutionUseCase(txManager, store, store,
 			driverBrief,
 			rexecinfra.NewVehicleBriefReader(vehicleRepo),
@@ -170,10 +170,9 @@ func TestTelemetry_IngestOK(t *testing.T) {
 
 	tenant := testfixtures.SeedTenant(t, pool, "Tel200", testfixtures.FreshTenantCNPJ())
 	user := testfixtures.SeedUser(t, pool, tenant)
-	cid := testfixtures.SeedClient(t, pool, tenant, testfixtures.FreshClientCNPJ())
 	vid := testfixtures.SeedVehicle(t, pool, tenant, "TEL200", 20, "active")
 	did := testfixtures.SeedDriver(t, pool, tenant, user, "active")
-	routeID := testfixtures.SeedPublishedRoute(t, pool, tenant, cid, vid, did)
+	routeID := testfixtures.SeedPublishedRoute(t, pool, tenant, vid, did)
 
 	r := chi.NewRouter()
 	r.Route("/api/v1/drivers/me", func(sr chi.Router) {

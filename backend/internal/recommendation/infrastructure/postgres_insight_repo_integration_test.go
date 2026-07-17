@@ -89,11 +89,10 @@ func TestOccupancyReader_activeRoutes(t *testing.T) {
 	pool := requirePool(t)
 	ctx := context.Background()
 	tenantID := testfixtures.SeedTenant(t, pool, "RecOcc", testfixtures.FreshTenantCNPJ())
-	clientID := testfixtures.SeedClient(t, pool, tenantID, testfixtures.FreshClientCNPJ())
 	userID := testfixtures.SeedUser(t, pool, tenantID)
 	vehicleID := testfixtures.SeedVehicle(t, pool, tenantID, testfixtures.FreshPlate("ROC"), 20, "active")
 	driverID := testfixtures.SeedDriver(t, pool, tenantID, userID, "active")
-	routeID := testfixtures.SeedPublishedRoute(t, pool, tenantID, clientID, vehicleID, driverID)
+	routeID := testfixtures.SeedPublishedRoute(t, pool, tenantID, vehicleID, driverID)
 
 	reader := recinfra.NewOccupancyReader(pool)
 	occ, err := reader.GetActiveRouteOccupancy(ctx, tenantID)
@@ -184,8 +183,8 @@ func TestInsightRepository_listIncludeDismissedAndFilters(t *testing.T) {
 	now := time.Now().UTC()
 
 	ins, err := domain.NewInsight(
-		tenantID, domain.InsightHighCostPerKm, domain.SeverityCritical,
-		"Cost", "High cost", json.RawMessage(`{}`), []uuid.UUID{uuid.New()}, now, now.Add(24*time.Hour),
+		tenantID, domain.InsightLowKmPerLiter, domain.SeverityCritical,
+		"Low km/L", "Low efficiency", json.RawMessage(`{}`), []uuid.UUID{uuid.New()}, now, now.Add(24*time.Hour),
 	)
 	require.NoError(t, err)
 	require.NoError(t, repo.InsertBatch(ctx, []domain.Insight{*ins}))
@@ -193,7 +192,7 @@ func TestInsightRepository_listIncludeDismissedAndFilters(t *testing.T) {
 	_, err = repo.Dismiss(ctx, tenantID, ins.ID, userID, "reviewed")
 	require.NoError(t, err)
 
-	typ := domain.InsightHighCostPerKm
+	typ := domain.InsightLowKmPerLiter
 	sev := domain.SeverityCritical
 	items, total, err := repo.ListActive(ctx, tenantID, domain.InsightFilter{
 		IncludeDismissed: true, InsightType: &typ, Severity: &sev, Page: 1, PerPage: 10,
@@ -204,46 +203,44 @@ func TestInsightRepository_listIncludeDismissedAndFilters(t *testing.T) {
 	require.NotNil(t, items[0].DismissedAt)
 }
 
-func TestConsolidationReader_latestSnapshot(t *testing.T) {
+func TestFuelEfficiencyReader_listRouteKmPerLiter(t *testing.T) {
 	pool := requirePool(t)
 	ctx := context.Background()
-	tenantID := testfixtures.SeedTenant(t, pool, "RecCons", testfixtures.FreshTenantCNPJ())
-	clientID := testfixtures.SeedClient(t, pool, tenantID, testfixtures.FreshClientCNPJ())
+	tenantID := testfixtures.SeedTenant(t, pool, "RecFuel", testfixtures.FreshTenantCNPJ())
 	userID := testfixtures.SeedUser(t, pool, tenantID)
-	vehicleID := testfixtures.SeedVehicle(t, pool, tenantID, testfixtures.FreshPlate("RCC"), 10, "active")
-	routeID := testfixtures.SeedPublishedRoute(t, pool, tenantID, clientID, vehicleID,
-		testfixtures.SeedDriver(t, pool, tenantID, userID, "active"),
-	)
-	snapID := uuid.New()
+	vehicleID := testfixtures.SeedVehicle(t, pool, tenantID, testfixtures.FreshPlate("RFC"), 10, "active")
+	routeID := testfixtures.SeedPublishedRoute(t, pool, tenantID, vehicleID, testfixtures.SeedDriver(t, pool, tenantID, userID, "active"))
+	costEventID := uuid.New()
 	_, err := pool.Exec(ctx, `
-		INSERT INTO consolidation_snapshots (
-			id, tenant_id, period_start, period_end, engine_version, inputs_hash, status, created_by, completed_at
-		) VALUES ($1,$2,'2026-05-01','2026-05-31','3.0','hash-rec','completed',$3, now())
-	`, snapID, tenantID, userID)
+		INSERT INTO operational_cost_events (
+			id, tenant_id, vehicle_id, event_type, occurred_at, payload, source, created_by
+		) VALUES ($1,$2,$3,'fuel_supply', now(), '{"liters": 10, "odometer_km": 1000}'::jsonb, 'manual', $4)
+	`, costEventID, tenantID, vehicleID, userID)
 	require.NoError(t, err)
 	_, err = pool.Exec(ctx, `
-		INSERT INTO consolidation_route_results (
-			id, tenant_id, snapshot_id, route_id, useful_km, useful_km_estimated,
-			fuel_cost_allocated, maintenance_cost_allocated, driver_cost_allocated, fixed_cost_allocated,
-			total_cost, revenue, margin, low_reliability_flag, metrics_extra
-		) VALUES ($1,$2,$3,$4, 10.0, false, 1,1,1,1, 40, 100, 10, false, '{}'::jsonb)
-	`, uuid.New(), tenantID, snapID, routeID)
+		INSERT INTO fuel_efficiency_alerts (
+			id, tenant_id, vehicle_id, cost_event_id, km_per_liter, baseline_km_per_liter,
+			deviation_pct, severity, status, created_at
+		) VALUES ($1,$2,$3,$4, 7.5, 10.0, -25, 'warning', 'pending', now())
+	`, uuid.New(), tenantID, vehicleID, costEventID)
 	require.NoError(t, err)
 
-	metrics, err := recinfra.NewConsolidationReader(pool).GetLatestReliableRouteMetrics(ctx, tenantID)
+	from := time.Now().UTC().Add(-24 * time.Hour)
+	until := time.Now().UTC().Add(24 * time.Hour)
+	metrics, err := recinfra.NewFuelEfficiencyReader(pool).ListRouteKmPerLiter(ctx, tenantID, from, until)
 	require.NoError(t, err)
 	require.NotEmpty(t, metrics)
+	require.Equal(t, routeID, metrics[0].RouteID)
+	require.InDelta(t, 7.5, metrics[0].KmPerLiter, 0.01)
 }
 
 func TestRouteReader_withPickups(t *testing.T) {
 	pool := requirePool(t)
 	ctx := context.Background()
 	tenantID := testfixtures.SeedTenant(t, pool, "RecRte", testfixtures.FreshTenantCNPJ())
-	clientID := testfixtures.SeedClient(t, pool, tenantID, testfixtures.FreshClientCNPJ())
 	userID := testfixtures.SeedUser(t, pool, tenantID)
 	vehicleID := testfixtures.SeedVehicle(t, pool, tenantID, testfixtures.FreshPlate("RRP"), 10, "active")
-	routeID := testfixtures.SeedPublishedRoute(t, pool, tenantID, clientID, vehicleID,
-		testfixtures.SeedDriver(t, pool, tenantID, userID, "active"),
+	routeID := testfixtures.SeedPublishedRoute(t, pool, tenantID, vehicleID, testfixtures.SeedDriver(t, pool, tenantID, userID, "active"),
 	)
 	_, err := pool.Exec(ctx, `
 		INSERT INTO pickup_points (id, tenant_id, route_id, sequence_order, reference_name, lat, lng)

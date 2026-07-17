@@ -35,13 +35,12 @@ func BuildContext(
 	return b
 }
 
-func BuildSimulationPrefill(clientID uuid.UUID, simType string, routeIDs []uuid.UUID) map[string]any {
+func BuildSimulationPrefill(simType string, routeIDs []uuid.UUID) map[string]any {
 	ids := make([]string, len(routeIDs))
 	for i, id := range routeIDs {
 		ids[i] = id.String()
 	}
 	return map[string]any{
-		"client_id":       clientID.String(),
 		"simulation_type": simType,
 		"input_route_ids": ids,
 	}

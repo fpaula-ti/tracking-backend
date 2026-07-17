@@ -34,7 +34,7 @@ func (r *Repository) Create(ctx context.Context, o *domain.Occurrence) error {
 			id, tenant_id, code, title, description, severity, category, status, vehicle_id, driver_id,
 			reported_at, created_by, updated_by, created_at, updated_at
 		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
-	`, o.ID, o.TenantID, o.Code, o.Title, o.Description, string(o.Severity), o.Category, string(o.Status), o.VehicleID, o.DriverID,
+	`, o.ID, o.TenantID, o.Code, o.Title, o.Description, string(o.Severity), string(o.Category), string(o.Status), o.VehicleID, o.DriverID,
 		o.ReportedAt, o.CreatedBy, o.UpdatedBy, o.CreatedAt, o.UpdatedAt)
 	if err != nil {
 		return err
@@ -100,6 +100,11 @@ func (r *Repository) List(ctx context.Context, tenantID uuid.UUID, filter domain
 		args = append(args, string(*filter.Severity))
 		pos++
 	}
+	if filter.Category != nil {
+		clauses = append(clauses, fmt.Sprintf("category = $%d", pos))
+		args = append(args, string(*filter.Category))
+		pos++
+	}
 	if q := strings.TrimSpace(filter.Query); q != "" {
 		clauses = append(clauses, fmt.Sprintf("(title ILIKE $%d OR description ILIKE $%d OR code ILIKE $%d)", pos, pos, pos))
 		args = append(args, "%"+q+"%")
@@ -150,7 +155,7 @@ func (r *Repository) UpdateOpen(ctx context.Context, o *domain.Occurrence) error
 		    updated_by = $9,
 		    updated_at = $10
 		WHERE tenant_id = $1 AND id = $2 AND status = 'open'
-	`, o.TenantID, o.ID, o.Title, o.Description, string(o.Severity), o.Category, o.VehicleID, o.DriverID, o.UpdatedBy, o.UpdatedAt)
+	`, o.TenantID, o.ID, o.Title, o.Description, string(o.Severity), string(o.Category), o.VehicleID, o.DriverID, o.UpdatedBy, o.UpdatedAt)
 	if err != nil {
 		return err
 	}
@@ -289,47 +294,11 @@ func (r *Repository) ListEvidences(ctx context.Context, tenantID, occurrenceID u
 	return out, rows.Err()
 }
 
-func (r *Repository) GetFinancialSummary(ctx context.Context, tenantID, occurrenceID uuid.UUID) (domain.FinancialSummary, error) {
-	var s domain.FinancialSummary
-	rows, err := r.pool.Query(ctx, `
-		SELECT event_type, COALESCE(SUM(amount), 0)::double precision
-		FROM operational_cost_events
-		WHERE tenant_id = $1
-		  AND payload->>'occurrence_id' = $2
-		GROUP BY event_type
-	`, tenantID, occurrenceID.String())
-	if err != nil {
-		return s, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var eventType string
-		var amount float64
-		if err := rows.Scan(&eventType, &amount); err != nil {
-			return s, err
-		}
-		s.TotalCost += amount
-		switch eventType {
-		case "fuel_supply":
-			s.FuelCost += amount
-		case "maintenance":
-			s.MaintenanceCost += amount
-		case "fixed_charge":
-			s.FixedCost += amount
-		case "reversal":
-			s.ReversalCost += amount
-		case "adjustment":
-			s.AdjustmentCost += amount
-		}
-	}
-	return s, rows.Err()
-}
-
 func scanOccurrence(row interface{ Scan(dest ...any) error }) (*domain.Occurrence, error) {
 	var o domain.Occurrence
-	var severity, status string
+	var severity, status, category string
 	err := row.Scan(
-		&o.ID, &o.TenantID, &o.Code, &o.Title, &o.Description, &severity, &o.Category, &status, &o.VehicleID, &o.DriverID,
+		&o.ID, &o.TenantID, &o.Code, &o.Title, &o.Description, &severity, &category, &status, &o.VehicleID, &o.DriverID,
 		&o.ReportedAt, &o.FinalReport, &o.ClosedAt, &o.CreatedBy, &o.UpdatedBy, &o.CreatedAt, &o.UpdatedAt,
 	)
 	if err != nil {
@@ -339,6 +308,7 @@ func scanOccurrence(row interface{ Scan(dest ...any) error }) (*domain.Occurrenc
 		return nil, err
 	}
 	o.Severity = domain.Severity(severity)
+	o.Category = domain.Category(category)
 	o.Status = domain.Status(status)
 	return &o, nil
 }

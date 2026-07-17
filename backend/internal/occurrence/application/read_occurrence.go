@@ -23,7 +23,3 @@ func (uc *ReadOccurrenceUseCase) GetByID(ctx context.Context, tenantID, id uuid.
 func (uc *ReadOccurrenceUseCase) List(ctx context.Context, tenantID uuid.UUID, filter domain.ListFilter) ([]domain.Occurrence, int64, error) {
 	return uc.repo.List(ctx, tenantID, filter)
 }
-
-func (uc *ReadOccurrenceUseCase) FinancialSummary(ctx context.Context, tenantID, occurrenceID uuid.UUID) (domain.FinancialSummary, error) {
-	return uc.repo.GetFinancialSummary(ctx, tenantID, occurrenceID)
-}

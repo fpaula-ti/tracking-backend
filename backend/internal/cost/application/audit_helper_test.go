@@ -31,8 +31,7 @@ func TestRecordCostAudit_OnCreate(t *testing.T) {
 	ctx := middleware.WithUserRole(context.Background(), "operations")
 	_, created, err := uc.Execute(ctx, tenant, user, CreateWebFuelSupplyInput{
 		VehicleID:     uuid.New(),
-		Liters:        30,
-		Amount:        150,
+		Liters:        150,
 		OdometerKm:    1000,
 		OccurredAt:    time.Now().UTC(),
 		ClientEventID: uuid.New(),
@@ -52,7 +51,7 @@ func TestRecordCostAudit_NilRecorderNoOp(t *testing.T) {
 	t.Parallel()
 	uc := NewCreateWebFuelSupplyUseCase(newMemRepo(), nil, nil)
 	_, _, err := uc.Execute(context.Background(), uuid.New(), uuid.New(), CreateWebFuelSupplyInput{
-		VehicleID: uuid.New(), Liters: 1, Amount: 1, OdometerKm: 1,
+		VehicleID: uuid.New(), Liters: 1, OdometerKm: 1,
 		OccurredAt: time.Now().UTC(), ClientEventID: uuid.New(),
 	})
 	require.NoError(t, err)

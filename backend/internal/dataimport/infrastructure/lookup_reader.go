@@ -65,14 +65,14 @@ func (r *LookupReaderPostgres) FindPassengerByDocumentDigits(ctx context.Context
 		return nil, nil
 	}
 	const q = `
-		SELECT id, client_id, route_id, document
+		SELECT id, route_id, document
 		FROM passengers
 		WHERE tenant_id = $1
 		  AND regexp_replace(COALESCE(document, ''), '[^0-9]', '', 'g') = $2
 		LIMIT 1`
 	row := r.db.QueryRow(ctx, q, tenantID, documentDigits)
 	var out domain.PassengerLookup
-	if err := row.Scan(&out.ID, &out.ClientID, &out.RouteID, &out.Document); err != nil {
+	if err := row.Scan(&out.ID, &out.RouteID, &out.Document); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, nil
 		}
@@ -81,18 +81,18 @@ func (r *LookupReaderPostgres) FindPassengerByDocumentDigits(ctx context.Context
 	return &out, nil
 }
 
-func (r *LookupReaderPostgres) FindRouteByCodeAndClient(ctx context.Context, tenantID, clientID uuid.UUID, routeCode string) (*domain.RouteLookup, error) {
+func (r *LookupReaderPostgres) FindRouteByCode(ctx context.Context, tenantID uuid.UUID, routeCode string) (*domain.RouteLookup, error) {
 	if routeCode == "" {
 		return nil, nil
 	}
 	const q = `
-		SELECT id, client_id, code
+		SELECT id, code
 		FROM routes
-		WHERE tenant_id = $1 AND client_id = $2 AND code = $3
+		WHERE tenant_id = $1 AND code = $2
 		LIMIT 1`
-	row := r.db.QueryRow(ctx, q, tenantID, clientID, routeCode)
+	row := r.db.QueryRow(ctx, q, tenantID, routeCode)
 	var out domain.RouteLookup
-	if err := row.Scan(&out.ID, &out.ClientID, &out.Code); err != nil {
+	if err := row.Scan(&out.ID, &out.Code); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, nil
 		}

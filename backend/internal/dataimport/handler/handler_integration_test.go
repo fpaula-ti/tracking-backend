@@ -22,6 +22,7 @@ import (
 	passengerdomain "github.com/FlavioVilaca/tracking/internal/passenger/domain"
 	passengerinfra "github.com/FlavioVilaca/tracking/internal/passenger/infrastructure"
 	platformintegrationtest "github.com/FlavioVilaca/tracking/internal/platform/integrationtest"
+	"github.com/FlavioVilaca/tracking/internal/routeexecution/testfixtures"
 	platformmw "github.com/FlavioVilaca/tracking/internal/platform/middleware"
 	routeapp "github.com/FlavioVilaca/tracking/internal/route/application"
 	routeinfra "github.com/FlavioVilaca/tracking/internal/route/infrastructure"
@@ -42,21 +43,6 @@ var (
 	sharedContainer testcontainers.Container
 )
 
-var migrations = []string{
-	"../../../db/migrations/0001_create_tenants.up.sql",
-	"../../../db/migrations/0002_create_auth_tables.up.sql",
-	"../../../db/migrations/0003_create_credentials_tables.up.sql",
-	"../../../db/migrations/0004_create_device_token_tables.up.sql",
-	"../../../db/migrations/0005_create_clients_tables.up.sql",
-	"../../../db/migrations/0006_create_vehicles_tables.up.sql",
-	"../../../db/migrations/0007_create_drivers_tables.up.sql",
-	"../../../db/migrations/0008_create_routes_tables.up.sql",
-	"../../../db/migrations/0009_create_pickup_points_passengers.up.sql",
-	"../../../db/migrations/0024_route_proposal_bag_osrm.up.sql",
-	"../../../db/migrations/0038_motor_contract_vehicle.up.sql",
-	"../../../db/migrations/0039_passengers_route_id_pickup_lifecycle.up.sql",
-}
-
 func TestMain(m *testing.M) {
 	ctx := context.Background()
 	pool, container, err := platformintegrationtest.StartPostgresContainer(ctx)
@@ -64,7 +50,7 @@ func TestMain(m *testing.M) {
 		os.Exit(0)
 	}
 	sharedContainer = container
-	if err := platformintegrationtest.ApplyMigrations(ctx, pool, migrations); err != nil {
+	if err := platformintegrationtest.ApplyMigrations(ctx, pool, testfixtures.MigrationPathsRelative()); err != nil {
 		_ = container.Terminate(ctx)
 		pool.Close()
 		os.Exit(1)
@@ -128,24 +114,11 @@ func seedUser(t *testing.T, pool *pgxpool.Pool, tenantID uuid.UUID) uuid.UUID {
 	return id
 }
 
-func seedClient(t *testing.T, pool *pgxpool.Pool, tenantID uuid.UUID) uuid.UUID {
-	t.Helper()
-	id := uuid.New()
-	_, err := pool.Exec(context.Background(), `
-		INSERT INTO clients (
-			id, tenant_id, name, legal_name, document, slug, address_street, address_number, address_city, address_state, address_zip, lat, lng, status
-		) VALUES ($1,$2,'Client','Client','11444777000161','client','Rua A','100','Manaus','AM','69000000',-3.11,-60.02,'active')`,
-		id, tenantID)
-	require.NoError(t, err)
-	return id
-}
-
-func setupServer(t *testing.T) (string, uuid.UUID, uuid.UUID, uuid.UUID, *pgxpool.Pool, func()) {
+func setupServer(t *testing.T) (string, uuid.UUID, uuid.UUID, *pgxpool.Pool, func()) {
 	t.Helper()
 	pool := sharedPool
 	tenantID := seedTenant(t, pool)
 	userID := seedUser(t, pool, tenantID)
-	clientID := seedClient(t, pool, tenantID)
 
 	lookup := dataimportinfra.NewLookupReader(pool)
 	vehicleRepo := vehicleinfra.NewRepository(pool)
@@ -159,7 +132,7 @@ func setupServer(t *testing.T) (string, uuid.UUID, uuid.UUID, uuid.UUID, *pgxpoo
 	routeRepo := routeinfra.NewRepository(pool)
 	routeVehicleReader := routeinfra.NewVehicleReader(pool)
 	routeDriverReader := routeinfra.NewDriverReader(pool)
-	routeClientReader := routeinfra.NewClientReader(pool)
+	routeClientReader := routeinfra.NewTenantDestinationReader(pool)
 
 	createVehicleUC := vehicleapp.NewCreateVehicleUseCase(vehicleRepo)
 	updateVehicleUC := vehicleapp.NewUpdateVehicleUseCase(vehicleRepo)
@@ -185,15 +158,14 @@ func setupServer(t *testing.T) (string, uuid.UUID, uuid.UUID, uuid.UUID, *pgxpoo
 		Mount("/api/v1/imports", h.Routes())
 
 	ts := httptest.NewServer(r)
-	return ts.URL, tenantID, userID, clientID, pool, ts.Close
+	return ts.URL, tenantID, userID, pool, ts.Close
 }
 
-func setupServerWithRole(t *testing.T, role string) (string, uuid.UUID, uuid.UUID, uuid.UUID, *pgxpool.Pool, func()) {
+func setupServerWithRole(t *testing.T, role string) (string, uuid.UUID, uuid.UUID, *pgxpool.Pool, func()) {
 	t.Helper()
 	pool := sharedPool
 	tenantID := seedTenant(t, pool)
 	userID := seedUser(t, pool, tenantID)
-	clientID := seedClient(t, pool, tenantID)
 
 	lookup := dataimportinfra.NewLookupReader(pool)
 	vehicleRepo := vehicleinfra.NewRepository(pool)
@@ -207,7 +179,7 @@ func setupServerWithRole(t *testing.T, role string) (string, uuid.UUID, uuid.UUI
 	routeRepo := routeinfra.NewRepository(pool)
 	routeVehicleReader := routeinfra.NewVehicleReader(pool)
 	routeDriverReader := routeinfra.NewDriverReader(pool)
-	routeClientReader := routeinfra.NewClientReader(pool)
+	routeClientReader := routeinfra.NewTenantDestinationReader(pool)
 
 	createVehicleUC := vehicleapp.NewCreateVehicleUseCase(vehicleRepo)
 	updateVehicleUC := vehicleapp.NewUpdateVehicleUseCase(vehicleRepo)
@@ -233,7 +205,7 @@ func setupServerWithRole(t *testing.T, role string) (string, uuid.UUID, uuid.UUI
 		Mount("/api/v1/imports", h.Routes())
 
 	ts := httptest.NewServer(r)
-	return ts.URL, tenantID, userID, clientID, pool, ts.Close
+	return ts.URL, tenantID, userID, pool, ts.Close
 }
 
 func seedVehicleWithPlate(t *testing.T, pool *pgxpool.Pool, tenantID uuid.UUID, plate string, cap int) uuid.UUID {
@@ -271,10 +243,10 @@ func postJSON(t *testing.T, url string, body any) *http.Response {
 }
 
 func TestPassengerImportPreviewAndExecute_Smoke(t *testing.T) {
-	baseURL, _, _, clientID, _, cleanup := setupServer(t)
+	baseURL, _, _, _, cleanup := setupServer(t)
 	defer cleanup()
 	body := map[string]any{
-		"client_id": clientID.String(),
+
 		"rows": []map[string]any{
 			{
 				"name":               "Maria Import",
@@ -300,10 +272,10 @@ func TestPassengerImportPreviewAndExecute_Smoke(t *testing.T) {
 }
 
 func TestPassengerImportPreview_DuplicateInFile_Blocks(t *testing.T) {
-	baseURL, _, _, clientID, _, cleanup := setupServer(t)
+	baseURL, _, _, _, cleanup := setupServer(t)
 	defer cleanup()
 	body := map[string]any{
-		"client_id": clientID.String(),
+
 		"rows": []map[string]any{
 			{"name": "A", "document": "529.982.247-36", "residential_street": "R1", "residential_city": "C", "residential_state": "SP"},
 			{"name": "B", "document": "52998224736", "residential_street": "R2", "residential_city": "C", "residential_state": "SP"},
@@ -322,7 +294,7 @@ func TestPassengerImportPreview_DuplicateInFile_Blocks(t *testing.T) {
 }
 
 func TestImportPreview_TooManyRows_BadRequest(t *testing.T) {
-	baseURL, _, _, clientID, _, cleanup := setupServer(t)
+	baseURL, _, _, _, cleanup := setupServer(t)
 	defer cleanup()
 	rows := make([]map[string]any, 201)
 	for i := range rows {
@@ -333,7 +305,7 @@ func TestImportPreview_TooManyRows_BadRequest(t *testing.T) {
 			"residential_state":  "SP",
 		}
 	}
-	body := map[string]any{"client_id": clientID.String(), "rows": rows}
+	body := map[string]any{ "rows": rows}
 	raw, _ := json.Marshal(body)
 	req, _ := http.NewRequest(http.MethodPost, baseURL+"/api/v1/imports/passengers/preview", bytes.NewReader(raw))
 	req.Header.Set("Content-Type", "application/json")
@@ -343,7 +315,7 @@ func TestImportPreview_TooManyRows_BadRequest(t *testing.T) {
 }
 
 func TestVehicleImportExecute_UpsertSmoke(t *testing.T) {
-	baseURL, _, _, _, _, cleanup := setupServer(t)
+	baseURL, _, _, _, cleanup := setupServer(t)
 	defer cleanup()
 	body := map[string]any{
 		"rows": []map[string]any{
@@ -369,7 +341,7 @@ func TestVehicleImportExecute_UpsertSmoke(t *testing.T) {
 }
 
 func TestVehicleImportPreview_Smoke(t *testing.T) {
-	baseURL, _, _, _, _, cleanup := setupServer(t)
+	baseURL, _, _, _, cleanup := setupServer(t)
 	defer cleanup()
 	resp := postJSON(t, baseURL+"/api/v1/imports/vehicles/preview", map[string]any{
 		"rows": []map[string]any{{"license_plate": "XYZ-9876", "passenger_capacity": 20}},
@@ -379,15 +351,14 @@ func TestVehicleImportPreview_Smoke(t *testing.T) {
 }
 
 func TestDriverImportPreviewAndExecute_Smoke(t *testing.T) {
-	baseURL, _, _, _, _, cleanup := setupServer(t)
+	baseURL, _, _, _, cleanup := setupServer(t)
 	defer cleanup()
 	body := map[string]any{
 		"rows": []map[string]any{{
-			"name":               "João Motorista",
-			"document":           "390.533.447-05",
-			"residential_street": "Rua B",
-			"residential_city":   "Manaus",
-			"residential_state":  "AM",
+			"name":     "João Motorista",
+			"document": "390.533.447-05",
+			"phone":    "11987654321",
+			"email":    "joao-import@test.com",
 		}},
 	}
 	resp := postJSON(t, baseURL+"/api/v1/imports/drivers/preview", body)
@@ -400,19 +371,21 @@ func TestDriverImportPreviewAndExecute_Smoke(t *testing.T) {
 }
 
 func TestDriverImportExecute_Upsert(t *testing.T) {
-	baseURL, _, _, _, _, cleanup := setupServer(t)
+	baseURL, _, _, _, cleanup := setupServer(t)
 	defer cleanup()
 	body := map[string]any{
 		"rows": []map[string]any{{
 			"name":     "Motorista A",
 			"document": "529.982.247-36",
+			"phone":    "11987654321",
+			"email":    "motorista-a@test.com",
 		}},
 	}
 	resp := postJSON(t, baseURL+"/api/v1/imports/drivers/execute", body)
 	defer resp.Body.Close()
 	require.Equal(t, http.StatusCreated, resp.StatusCode)
 
-	body["rows"] = []map[string]any{{"name": "Motorista A Atualizado", "document": "52998224736"}}
+	body["rows"] = []map[string]any{{"name": "Motorista A Atualizado", "document": "52998224736", "phone": "11987654321", "email": "motorista-a-updated@test.com"}}
 	resp2 := postJSON(t, baseURL+"/api/v1/imports/drivers/execute", body)
 	defer resp2.Body.Close()
 	require.Equal(t, http.StatusCreated, resp2.StatusCode)
@@ -424,11 +397,11 @@ func TestDriverImportExecute_Upsert(t *testing.T) {
 }
 
 func TestPassengerImportExecute_UpsertExisting(t *testing.T) {
-	baseURL, _, _, clientID, _, cleanup := setupServer(t)
+	baseURL, _, _, _, cleanup := setupServer(t)
 	defer cleanup()
 	doc := "111.444.777-35"
 	body := map[string]any{
-		"client_id": clientID.String(),
+
 		"rows": []map[string]any{{
 			"name":               "Passageiro Import",
 			"document":           doc,
@@ -459,10 +432,10 @@ func TestPassengerImportExecute_UpsertExisting(t *testing.T) {
 }
 
 func TestPassengerImportExecute_CannotCommit_Conflict(t *testing.T) {
-	baseURL, _, _, clientID, _, cleanup := setupServer(t)
+	baseURL, _, _, _, cleanup := setupServer(t)
 	defer cleanup()
 	body := map[string]any{
-		"client_id": clientID.String(),
+
 		"rows": []map[string]any{
 			{"name": "", "residential_street": "R", "residential_city": "C", "residential_state": "SP"},
 		},
@@ -473,10 +446,10 @@ func TestPassengerImportExecute_CannotCommit_Conflict(t *testing.T) {
 }
 
 func TestPassengerImport_InvalidClientID_BadRequest(t *testing.T) {
-	baseURL, _, _, _, _, cleanup := setupServer(t)
+	baseURL, _, _, _, cleanup := setupServer(t)
 	defer cleanup()
 	resp := postJSON(t, baseURL+"/api/v1/imports/passengers/preview", map[string]any{
-		"client_id": "bad",
+
 		"rows":      []map[string]any{{"name": "X", "residential_street": "R", "residential_city": "C", "residential_state": "SP"}},
 	})
 	defer resp.Body.Close()
@@ -484,7 +457,7 @@ func TestPassengerImport_InvalidClientID_BadRequest(t *testing.T) {
 }
 
 func TestVehicleImport_InvalidJSON_BadRequest(t *testing.T) {
-	baseURL, _, _, _, _, cleanup := setupServer(t)
+	baseURL, _, _, _, cleanup := setupServer(t)
 	defer cleanup()
 	req, err := http.NewRequest(http.MethodPost, baseURL+"/api/v1/imports/vehicles/preview", bytes.NewReader([]byte("{")))
 	require.NoError(t, err)
@@ -496,13 +469,13 @@ func TestVehicleImport_InvalidJSON_BadRequest(t *testing.T) {
 }
 
 func TestRouteImportPreviewAndExecute_Smoke(t *testing.T) {
-	baseURL, tenantID, userID, clientID, pool, cleanup := setupServer(t)
+	baseURL, tenantID, userID, pool, cleanup := setupServer(t)
 	defer cleanup()
 	seedVehicleWithPlate(t, pool, tenantID, "ABC-1234", 40)
 	seedDriverWithDocument(t, pool, tenantID, userID, "390.533.447-05")
 
 	body := map[string]any{
-		"client_id": clientID.String(),
+
 		"rows": []map[string]any{{
 			"route_code":            "R-IMPORT-01",
 			"route_name":            "Rota Importada",
@@ -539,11 +512,11 @@ func TestRouteImportPreviewAndExecute_Smoke(t *testing.T) {
 }
 
 func TestGeocodeSelectedPassengers_Smoke(t *testing.T) {
-	baseURL, _, _, clientID, _, cleanup := setupServer(t)
+	baseURL, _, _, _, cleanup := setupServer(t)
 	defer cleanup()
 
 	importBody := map[string]any{
-		"client_id": clientID.String(),
+
 		"rows": []map[string]any{{
 			"name":               "Geo Test",
 			"document":           "390.533.447-05",
@@ -576,10 +549,10 @@ func TestGeocodeSelectedPassengers_Smoke(t *testing.T) {
 }
 
 func TestRBAC_Viewer_ImportPreview_Forbidden(t *testing.T) {
-	baseURL, _, _, clientID, _, cleanup := setupServerWithRole(t, "viewer")
+	baseURL, _, _, _, cleanup := setupServerWithRole(t, "viewer")
 	defer cleanup()
 	resp := postJSON(t, baseURL+"/api/v1/imports/passengers/preview", map[string]any{
-		"client_id": clientID.String(),
+
 		"rows":      []map[string]any{{"name": "X", "residential_street": "R", "residential_city": "C", "residential_state": "SP"}},
 	})
 	defer resp.Body.Close()
@@ -587,7 +560,7 @@ func TestRBAC_Viewer_ImportPreview_Forbidden(t *testing.T) {
 }
 
 func TestVehicleImportPreview_InvalidCapacity_Blocks(t *testing.T) {
-	baseURL, _, _, _, _, cleanup := setupServer(t)
+	baseURL, _, _, _, cleanup := setupServer(t)
 	defer cleanup()
 	resp := postJSON(t, baseURL+"/api/v1/imports/vehicles/preview", map[string]any{
 		"rows": []map[string]any{{"license_plate": "ZZZ-0001", "passenger_capacity": 0}},
@@ -601,7 +574,7 @@ func TestVehicleImportPreview_InvalidCapacity_Blocks(t *testing.T) {
 }
 
 func TestDriverImportPreview_DuplicateInFile_Blocks(t *testing.T) {
-	baseURL, _, _, _, _, cleanup := setupServer(t)
+	baseURL, _, _, _, cleanup := setupServer(t)
 	defer cleanup()
 	resp := postJSON(t, baseURL+"/api/v1/imports/drivers/preview", map[string]any{
 		"rows": []map[string]any{
@@ -617,13 +590,13 @@ func TestDriverImportPreview_DuplicateInFile_Blocks(t *testing.T) {
 }
 
 func TestRouteImportPreview_CapacityExceeded_Blocks(t *testing.T) {
-	baseURL, tenantID, userID, clientID, pool, cleanup := setupServer(t)
+	baseURL, tenantID, userID, pool, cleanup := setupServer(t)
 	defer cleanup()
 	seedVehicleWithPlate(t, pool, tenantID, "CAP-0001", 1)
 	seedDriverWithDocument(t, pool, tenantID, userID, "390.533.447-05")
 
 	body := map[string]any{
-		"client_id": clientID.String(),
+
 		"rows": []map[string]any{
 			{
 				"route_code": "R-CAP", "route_name": "Rota Cap", "vehicle_license_plate": "CAP-0001",
@@ -646,7 +619,7 @@ func TestRouteImportPreview_CapacityExceeded_Blocks(t *testing.T) {
 }
 
 func TestGeocodePassengers_InvalidID_BadRequest(t *testing.T) {
-	baseURL, _, _, _, _, cleanup := setupServer(t)
+	baseURL, _, _, _, cleanup := setupServer(t)
 	defer cleanup()
 	resp := postJSON(t, baseURL+"/api/v1/imports/passengers/geocode", map[string]any{
 		"passenger_ids": []string{"not-uuid"},
@@ -656,14 +629,14 @@ func TestGeocodePassengers_InvalidID_BadRequest(t *testing.T) {
 }
 
 func TestRouteImportExecute_AssignsExistingBagPassenger(t *testing.T) {
-	baseURL, tenantID, userID, clientID, pool, cleanup := setupServer(t)
+	baseURL, tenantID, userID, pool, cleanup := setupServer(t)
 	defer cleanup()
 	seedVehicleWithPlate(t, pool, tenantID, "RT-0001", 40)
 	seedDriverWithDocument(t, pool, tenantID, userID, "390.533.447-05")
 
 	doc := "529.982.247-36"
 	passengerBody := map[string]any{
-		"client_id": clientID.String(),
+
 		"rows": []map[string]any{{
 			"name": "Bag Pax", "document": doc,
 			"residential_street": "Rua Bag", "residential_city": "Manaus", "residential_state": "AM",
@@ -674,7 +647,7 @@ func TestRouteImportExecute_AssignsExistingBagPassenger(t *testing.T) {
 	require.Equal(t, http.StatusCreated, respPax.StatusCode)
 
 	routeBody := map[string]any{
-		"client_id": clientID.String(),
+
 		"rows": []map[string]any{{
 			"route_code": "R-BAG-01", "route_name": "Rota Bag", "vehicle_license_plate": "RT-0001",
 			"driver_document": "390.533.447-05", "arrival_deadline": "08:00", "passenger_name": "Bag Pax",

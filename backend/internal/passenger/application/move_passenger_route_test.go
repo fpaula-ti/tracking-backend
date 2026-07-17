@@ -43,21 +43,20 @@ type fakePassengerRepoMove struct {
 
 func TestMovePassengerToRoute_MarksApproval(t *testing.T) {
 	tenantID := uuid.New()
-	clientID := uuid.New()
-	routeID := uuid.New()
+		routeID := uuid.New()
 	pickupID := uuid.New()
 	passID := uuid.New()
 
 	prepo := newFakePassengerRepo()
 	prepo.byID[passID] = &domain.Passenger{
-		ID: passID, TenantID: tenantID, ClientID: clientID, Status: domain.PassengerStatusActive,
+		ID: passID, TenantID: tenantID, Status: domain.PassengerStatusActive,
 		PickupPointID: nil, RouteID: nil,
 	}
 	pmove := &fakePassengerRepoMove{fakePassengerRepo: prepo}
 	ppRepo := &fakePickupRepo{byID: map[uuid.UUID]*domain.PickupPoint{
 		pickupID: {ID: pickupID, TenantID: tenantID, RouteID: routeID},
 	}}
-	rr := &fakeRouteReader{clientID: clientID, vehicleID: uuid.New()}
+	rr := &fakeRouteReader{vehicleID: uuid.New()}
 	vr := &fakeVehicleReader{capacity: 10}
 	pmove.countByRoute[routeID] = 3
 	apr := &fakeRouteApproval{}
@@ -77,14 +76,13 @@ func TestMovePassengerToRoute_MarksApproval(t *testing.T) {
 
 func TestMovePassengerToRoute_SameRouteSkipsCapacityHeadroom(t *testing.T) {
 	tenantID := uuid.New()
-	clientID := uuid.New()
-	routeID := uuid.New()
+		routeID := uuid.New()
 	p1 := uuid.New()
 	passID := uuid.New()
 
 	prepo := newFakePassengerRepo()
 	prepo.byID[passID] = &domain.Passenger{
-		ID: passID, TenantID: tenantID, ClientID: clientID, Status: domain.PassengerStatusActive,
+		ID: passID, TenantID: tenantID, Status: domain.PassengerStatusActive,
 		PickupPointID: &p1, RouteID: &routeID,
 	}
 	pmove := &fakePassengerRepoMove{fakePassengerRepo: prepo}
@@ -92,7 +90,7 @@ func TestMovePassengerToRoute_SameRouteSkipsCapacityHeadroom(t *testing.T) {
 	ppRepo := &fakePickupRepo{byID: map[uuid.UUID]*domain.PickupPoint{
 		p2: {ID: p2, TenantID: tenantID, RouteID: routeID},
 	}}
-	rr := &fakeRouteReader{clientID: clientID, vehicleID: uuid.New()}
+	rr := &fakeRouteReader{vehicleID: uuid.New()}
 	vr := &fakeVehicleReader{capacity: 1}
 	pmove.countByRoute[routeID] = 1 // full if we wrongly applied n+1
 	apr := &fakeRouteApproval{}

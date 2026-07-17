@@ -22,7 +22,7 @@ func TestListDriversUseCase_Success(t *testing.T) {
 	}
 	uc := application.NewListDriversUseCase(repo)
 
-	out, err := uc.Execute(context.Background(), tid, &active, nil, "search", 1, 20)
+	out, err := uc.Execute(context.Background(), tid, &active, "search", 1, 20)
 	require.NoError(t, err)
 	assert.Len(t, out.Drivers, 1)
 	assert.Equal(t, 1, out.Total)
@@ -32,6 +32,6 @@ func TestListDriversUseCase_RepoError(t *testing.T) {
 	repo := &stubRepo{listErr: errors.New("list failed")}
 	uc := application.NewListDriversUseCase(repo)
 
-	_, err := uc.Execute(context.Background(), uuid.New(), nil, nil, "", 1, 20)
+	_, err := uc.Execute(context.Background(), uuid.New(), nil, "", 1, 20)
 	require.Error(t, err)
 }

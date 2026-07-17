@@ -6,7 +6,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/shopspring/decimal"
 
 	"github.com/FlavioVilaca/tracking/internal/simulation/domain"
 )
@@ -20,7 +19,7 @@ func NewRouteReader(pool *pgxpool.Pool) *RouteReaderPostgres {
 	return &RouteReaderPostgres{pool: pool}
 }
 
-func (r *RouteReaderPostgres) GetRoutesForSimulation(ctx context.Context, tenantID, clientID uuid.UUID, ids []uuid.UUID) ([]domain.RouteInput, error) {
+func (r *RouteReaderPostgres) GetRoutesForSimulation(ctx context.Context, tenantID uuid.UUID, ids []uuid.UUID) ([]domain.RouteInput, error) {
 	if r == nil || r.pool == nil {
 		return nil, errors.New("nil route reader")
 	}
@@ -29,17 +28,17 @@ func (r *RouteReaderPostgres) GetRoutesForSimulation(ctx context.Context, tenant
 	}
 	rows, err := r.pool.Query(ctx, `
 		SELECT
-			r.id, r.client_id, r.vehicle_id, r.arrival_deadline,
+			r.id, r.vehicle_id, r.arrival_deadline,
 			COALESCE(tc.max_route_duration_min, 0),
 			COALESCE(r.estimated_distance_km, 0)::float8,
-			COALESCE(c.lat, 0)::float8,
-			COALESCE(c.lng, 0)::float8,
+			COALESCE(t.lat, 0)::float8,
+			COALESCE(t.lng, 0)::float8,
 			r.updated_at
 		FROM routes r
-		INNER JOIN clients c ON c.id = r.client_id AND c.tenant_id = r.tenant_id
+		INNER JOIN tenants t ON t.id = r.tenant_id
 		LEFT JOIN tenant_configs tc ON tc.tenant_id = r.tenant_id
-		WHERE r.tenant_id = $1 AND r.client_id = $2 AND r.id = ANY($3::uuid[])
-	`, tenantID, clientID, ids)
+		WHERE r.tenant_id = $1 AND r.id = ANY($2::uuid[])
+	`, tenantID, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -48,7 +47,7 @@ func (r *RouteReaderPostgres) GetRoutesForSimulation(ctx context.Context, tenant
 	for rows.Next() {
 		var item domain.RouteInput
 		if err := rows.Scan(
-			&item.ID, &item.ClientID, &item.VehicleID, &item.ArrivalDeadline,
+			&item.ID, &item.VehicleID, &item.ArrivalDeadline,
 			&item.MaxDurationMin, &item.TotalKm, &item.DepotLat, &item.DepotLng, &item.UpdatedAt,
 		); err != nil {
 			return nil, err
@@ -140,18 +139,56 @@ func (r *VehicleReaderPostgres) GetCapacities(ctx context.Context, tenantID uuid
 	return out, rows.Err()
 }
 
-// FinancialBaselineReaderPostgres reads latest cost/km from consolidation results (M13).
-type FinancialBaselineReaderPostgres struct {
+// FuelBaselineReaderPostgres reads fleet km/L from fuel efficiency alerts or fuel supply events.
+type FuelBaselineReaderPostgres struct {
 	pool *pgxpool.Pool
 }
 
-func NewFinancialBaselineReader(pool *pgxpool.Pool) *FinancialBaselineReaderPostgres {
-	return &FinancialBaselineReaderPostgres{pool: pool}
+func NewFuelBaselineReader(pool *pgxpool.Pool) *FuelBaselineReaderPostgres {
+	return &FuelBaselineReaderPostgres{pool: pool}
 }
 
-func (r *FinancialBaselineReaderPostgres) LatestCostPerKm(ctx context.Context, tenantID, routeID uuid.UUID) (decimal.Decimal, bool, error) {
-	_ = ctx
-	_ = tenantID
-	_ = routeID
-	return decimal.Zero, false, nil
+func (r *FuelBaselineReaderPostgres) FleetKmPerLiter(ctx context.Context, tenantID uuid.UUID) (float64, bool, error) {
+	if r == nil || r.pool == nil {
+		return 0, false, errors.New("nil fuel baseline reader")
+	}
+	var avg *float64
+	err := r.pool.QueryRow(ctx, `
+		SELECT AVG(km_per_liter)::float8
+		FROM fuel_efficiency_alerts
+		WHERE tenant_id = $1
+	`, tenantID).Scan(&avg)
+	if err != nil {
+		return 0, false, err
+	}
+	if avg != nil && *avg > 0 {
+		return *avg, true, nil
+	}
+
+	err = r.pool.QueryRow(ctx, `
+		WITH ordered AS (
+			SELECT
+				(payload->>'odometer_km')::double precision AS odometer,
+				(payload->>'liters')::double precision AS liters,
+				LAG((payload->>'odometer_km')::double precision) OVER (
+					PARTITION BY vehicle_id ORDER BY occurred_at ASC, created_at ASC
+				) AS prev_odometer
+			FROM operational_cost_events
+			WHERE tenant_id = $1 AND event_type = 'fuel_supply'
+		)
+		SELECT AVG((odometer - prev_odometer) / liters)::float8
+		FROM ordered
+		WHERE prev_odometer IS NOT NULL
+		  AND liters > 0
+		  AND odometer > prev_odometer
+	`, tenantID).Scan(&avg)
+	if err != nil {
+		return 0, false, err
+	}
+	if avg == nil || *avg <= 0 {
+		return 0, false, nil
+	}
+	return *avg, true, nil
 }
+
+var _ domain.FuelBaselineReader = (*FuelBaselineReaderPostgres)(nil)

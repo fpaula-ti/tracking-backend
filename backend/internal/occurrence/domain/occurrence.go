@@ -25,6 +25,23 @@ const (
 	SeverityCritical Severity = "critical"
 )
 
+type Category string
+
+const (
+	CategoryCollision Category = "collision"
+	CategoryDelay     Category = "delay"
+	CategoryPolice    Category = "police"
+)
+
+func (c Category) Valid() bool {
+	switch c {
+	case CategoryCollision, CategoryDelay, CategoryPolice:
+		return true
+	default:
+		return false
+	}
+}
+
 func (s Status) Valid() bool {
 	switch s {
 	case StatusOpen, StatusInProgress, StatusResolved, StatusClosed:
@@ -63,7 +80,7 @@ type Occurrence struct {
 	Title       string
 	Description string
 	Severity    Severity
-	Category    string
+	Category    Category
 	Status      Status
 	VehicleID   *uuid.UUID
 	DriverID    *uuid.UUID
@@ -98,15 +115,6 @@ type OccurrenceStatusChange struct {
 	Reason       *string
 	ChangedBy    uuid.UUID
 	ChangedAt    time.Time
-}
-
-type FinancialSummary struct {
-	TotalCost       float64
-	FuelCost        float64
-	MaintenanceCost float64
-	FixedCost       float64
-	ReversalCost    float64
-	AdjustmentCost  float64
 }
 
 func (o Occurrence) EnsureMutable() error {

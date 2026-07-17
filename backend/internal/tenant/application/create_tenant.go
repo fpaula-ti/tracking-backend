@@ -15,13 +15,24 @@ import (
 
 // CreateTenantInput holds the data required to onboard a new tenant.
 type CreateTenantInput struct {
-	Name            string
-	LegalName       string
-	Document        string // 14-digit CNPJ, validated here
-	Email           string
-	Phone           string
-	Timezone        string // IANA timezone (Brazil allowlist)
-	IbgeMunicipioID int    // FK ibge_municipios.codigo_ibge
+	Name                string
+	LegalName           string
+	Document            string // 14-digit CNPJ, validated here
+	Email               string
+	Phone               string
+	Slug                string
+	AddressStreet       string
+	AddressNumber       string
+	AddressComplement   string
+	AddressNeighborhood string
+	AddressCity         string
+	AddressState        string
+	AddressZip          string
+	Lat                 float64
+	Lng                 float64
+	Notes               string
+	Timezone            string // IANA timezone (Brazil allowlist)
+	IbgeMunicipioID     int    // FK ibge_municipios.codigo_ibge
 }
 
 // CreateTenantOutput is returned on successful creation.
@@ -30,7 +41,7 @@ type CreateTenantOutput struct {
 	Config *domain.TenantConfig
 }
 
-// CreateTenantUseCase onboards a new transportation company onto the platform.
+// CreateTenantUseCase onboards a new factory/industry onto the platform.
 type CreateTenantUseCase struct {
 	repo  domain.TenantRepository
 	ibge  domain.IbgeMunicipioRepository
@@ -43,12 +54,27 @@ func NewCreateTenantUseCase(repo domain.TenantRepository, ibge domain.IbgeMunici
 
 // Execute validates input, builds domain objects, and persists them atomically (RN-01.6).
 func (uc *CreateTenantUseCase) Execute(ctx context.Context, in CreateTenantInput) (CreateTenantOutput, error) {
-	// Validate CNPJ format and check-digit (RN-01.2).
-	if err := domain.ValidateCNPJ(in.Document); err != nil {
+	doc, zip, err := domain.ValidateMandatoryTenantFactoryFields(
+		strings.TrimSpace(in.Name),
+		strings.TrimSpace(in.LegalName),
+		strings.TrimSpace(in.Document),
+		strings.TrimSpace(in.AddressStreet),
+		strings.TrimSpace(in.AddressNumber),
+		strings.TrimSpace(in.AddressNeighborhood),
+		strings.TrimSpace(in.AddressCity),
+		strings.ToUpper(strings.TrimSpace(in.AddressState)),
+		strings.TrimSpace(in.AddressZip),
+		in.Lat, in.Lng,
+	)
+	if err != nil {
 		return CreateTenantOutput{}, err
 	}
 
-	// Validate IANA timezone — Brazil allowlist only (RN-01.8 + product).
+	slug, err := domain.ValidateTenantSlug(in.Slug)
+	if err != nil {
+		return CreateTenantOutput{}, err
+	}
+
 	if !domain.IsAllowedBrazilTimezone(in.Timezone) {
 		return CreateTenantOutput{}, &domain.InvalidTimezoneError{Value: in.Timezone}
 	}
@@ -64,17 +90,34 @@ func (uc *CreateTenantUseCase) Execute(ctx context.Context, in CreateTenantInput
 		return CreateTenantOutput{}, &domain.UnknownIbgeMunicipioError{Codigo: in.IbgeMunicipioID}
 	}
 
+	if taken, err := uc.repo.IsSlugTaken(ctx, slug, nil); err != nil {
+		return CreateTenantOutput{}, err
+	} else if taken {
+		return CreateTenantOutput{}, &domain.DuplicateSlugError{Slug: slug}
+	}
+
 	tenantID := uuid.New()
 	t := &domain.Tenant{
-		ID:              tenantID,
-		Name:            in.Name,
-		LegalName:       in.LegalName,
-		Document:        in.Document,
-		Email:           in.Email,
-		Phone:           in.Phone,
-		Status:          domain.TenantStatusActive,
-		Timezone:        in.Timezone,
-		IbgeMunicipioID: in.IbgeMunicipioID,
+		ID:                  tenantID,
+		Name:                strings.TrimSpace(in.Name),
+		LegalName:           strings.TrimSpace(in.LegalName),
+		Document:            doc,
+		Email:               in.Email,
+		Phone:               in.Phone,
+		Slug:                slug,
+		AddressStreet:       strings.TrimSpace(in.AddressStreet),
+		AddressNumber:       strings.TrimSpace(in.AddressNumber),
+		AddressComplement:   strings.TrimSpace(in.AddressComplement),
+		AddressNeighborhood: strings.TrimSpace(in.AddressNeighborhood),
+		AddressCity:         strings.TrimSpace(in.AddressCity),
+		AddressState:        strings.ToUpper(strings.TrimSpace(in.AddressState)),
+		AddressZip:          zip,
+		Lat:                 in.Lat,
+		Lng:                 in.Lng,
+		Notes:               strings.TrimSpace(in.Notes),
+		Status:              domain.TenantStatusActive,
+		Timezone:            in.Timezone,
+		IbgeMunicipioID:     in.IbgeMunicipioID,
 	}
 
 	cfg := domain.DefaultTenantConfig(tenantID)
@@ -90,7 +133,6 @@ func (uc *CreateTenantUseCase) Execute(ctx context.Context, in CreateTenantInput
 		return CreateTenantOutput{}, &domain.DuplicateTenantLegalNameError{LegalName: strings.TrimSpace(in.LegalName)}
 	}
 
-	// Persist atomically — repo wraps both INSERTs in a transaction (RN-01.6).
 	if err := uc.repo.Create(ctx, t, &cfg); err != nil {
 		return CreateTenantOutput{}, err
 	}
@@ -99,7 +141,7 @@ func (uc *CreateTenantUseCase) Execute(ctx context.Context, in CreateTenantInput
 		uid := middleware.UserIDFromContext(ctx)
 		role := middleware.UserRoleFromContext(ctx)
 		tid := t.ID
-		diff, _ := json.Marshal(map[string]any{"name": in.Name, "document": in.Document})
+		diff, _ := json.Marshal(map[string]any{"name": in.Name, "document": doc, "slug": slug})
 		uc.audit.Record(ctx, auditdomain.Event{
 			TenantID:      &tid,
 			ActorUserID:   uid,

@@ -37,7 +37,7 @@ type PickupPointRepository interface {
 
 // RouteReader reads route fields for validation (module 08).
 type RouteReader interface {
-	GetRouteForPassengerValidation(ctx context.Context, tenantID, routeID uuid.UUID) (clientID, vehicleID uuid.UUID, err error)
+	GetRouteForPassengerValidation(ctx context.Context, tenantID, routeID uuid.UUID) (vehicleID uuid.UUID, err error)
 	GetRoutePickupAnchorContext(ctx context.Context, tenantID, routeID uuid.UUID) (*RoutePickupAnchorContext, error)
 }
 
@@ -63,7 +63,6 @@ type CreatePassengerTxInput struct {
 	TenantID                uuid.UUID
 	Name                    string
 	Email                   string
-	ClientID                uuid.UUID
 	RouteID                 *uuid.UUID
 	PickupPointID           *uuid.UUID
 	Document                *string

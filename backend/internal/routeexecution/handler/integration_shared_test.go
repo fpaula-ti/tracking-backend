@@ -62,8 +62,7 @@ type rexFixture struct {
 	TenantID  uuid.UUID
 	UserID    uuid.UUID
 	OfficeID  uuid.UUID
-	ClientID  uuid.UUID
-	VehicleID uuid.UUID
+		VehicleID uuid.UUID
 	DriverID  uuid.UUID
 	RouteID   uuid.UUID
 }
@@ -75,17 +74,15 @@ func seedRexFixture(t *testing.T, pool *pgxpool.Pool) rexFixture {
 	tenantID := testfixtures.SeedTenant(t, pool, "T-"+cnpj[len(cnpj)-8:], cnpj)
 	userID := testfixtures.SeedUser(t, pool, tenantID)
 	officeID := testfixtures.SeedUser(t, pool, tenantID)
-	clientID := testfixtures.SeedClient(t, pool, tenantID, testfixtures.FreshClientCNPJ())
 	vehicleID := testfixtures.SeedVehicle(t, pool, tenantID, testfixtures.FreshPlate("REX"), 20, "active")
 	driverID := testfixtures.SeedDriver(t, pool, tenantID, userID, "active")
-	routeID := testfixtures.SeedPublishedRoute(t, pool, tenantID, clientID, vehicleID, driverID)
+	routeID := testfixtures.SeedPublishedRoute(t, pool, tenantID, vehicleID, driverID)
 	_, err := pool.Exec(ctx, `UPDATE drivers SET base_lat=$1, base_lng=$2 WHERE id=$3`, -23.5, -46.6, driverID)
 	require.NoError(t, err)
 	return rexFixture{
 		TenantID:  tenantID,
 		UserID:    userID,
 		OfficeID:  officeID,
-		ClientID:  clientID,
 		VehicleID: vehicleID,
 		DriverID:  driverID,
 		RouteID:   routeID,
@@ -229,9 +226,9 @@ func seedPassengerOnRoute(t *testing.T, pool *pgxpool.Pool, fx rexFixture) uuid.
 	uPax := testfixtures.SeedUser(t, pool, fx.TenantID)
 	paxID := uuid.New()
 	_, err = pool.Exec(t.Context(),
-		`INSERT INTO passengers (id, tenant_id, user_id, client_id, route_id, pickup_point_id, name, residential_street, residential_city, residential_state, status)
+		`INSERT INTO passengers (id, tenant_id, user_id, route_id, pickup_point_id, name, residential_street, residential_city, residential_state, status)
 		 VALUES ($1,$2,$3,$4,$5,$6,'Fluxo Pax','Rua','City','SP','active')`,
-		paxID, fx.TenantID, uPax, fx.ClientID, fx.RouteID, ppID,
+		paxID, fx.TenantID, uPax, fx.RouteID, ppID,
 	)
 	require.NoError(t, err)
 	return paxID

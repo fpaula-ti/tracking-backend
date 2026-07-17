@@ -125,13 +125,10 @@ func (h *Handler) executeVehicles(w http.ResponseWriter, r *http.Request) {
 
 type driverImportBody struct {
 	Rows []struct {
-		Name              string  `json:"name"`
-		Document          *string `json:"document"`
-		CNHNumber         *string `json:"cnh_number"`
-		ResidentialStreet *string `json:"residential_street"`
-		ResidentialCity   *string `json:"residential_city"`
-		ResidentialState  *string `json:"residential_state"`
-		Email             *string `json:"email"`
+		Name     string  `json:"name"`
+		Document *string `json:"document"`
+		Phone    *string `json:"phone"`
+		Email    *string `json:"email"`
 	} `json:"rows"`
 }
 
@@ -145,13 +142,10 @@ func (h *Handler) previewDrivers(w http.ResponseWriter, r *http.Request) {
 	rows := make([]application.DriverImportRow, 0, len(body.Rows))
 	for _, row := range body.Rows {
 		rows = append(rows, application.DriverImportRow{
-			Name:              row.Name,
-			Document:          row.Document,
-			CNHNumber:         row.CNHNumber,
-			ResidentialStreet: row.ResidentialStreet,
-			ResidentialCity:   row.ResidentialCity,
-			ResidentialState:  row.ResidentialState,
-			Email:             row.Email,
+			Name:     row.Name,
+			Document: row.Document,
+			Phone:    row.Phone,
+			Email:    row.Email,
 		})
 	}
 	out, err := h.driverUC.Preview(r.Context(), application.DriverImportInput{TenantID: tenantID, Rows: rows})
@@ -172,13 +166,10 @@ func (h *Handler) executeDrivers(w http.ResponseWriter, r *http.Request) {
 	rows := make([]application.DriverImportRow, 0, len(body.Rows))
 	for _, row := range body.Rows {
 		rows = append(rows, application.DriverImportRow{
-			Name:              row.Name,
-			Document:          row.Document,
-			CNHNumber:         row.CNHNumber,
-			ResidentialStreet: row.ResidentialStreet,
-			ResidentialCity:   row.ResidentialCity,
-			ResidentialState:  row.ResidentialState,
-			Email:             row.Email,
+			Name:     row.Name,
+			Document: row.Document,
+			Phone:    row.Phone,
+			Email:    row.Email,
 		})
 	}
 	out, err := h.driverUC.Execute(r.Context(), application.DriverImportInput{TenantID: tenantID, Rows: rows})
@@ -198,7 +189,6 @@ func (h *Handler) executeDrivers(w http.ResponseWriter, r *http.Request) {
 }
 
 type passengerImportBody struct {
-	ClientID string `json:"client_id"`
 	Rows     []struct {
 		Name                    string  `json:"name"`
 		Document                *string `json:"document"`
@@ -238,10 +228,9 @@ func (h *Handler) executePassengers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	application.RecordImportAudit(r.Context(), h.auditRec, tenantID, nil, map[string]any{
-		"entity":    "passengers",
-		"client_id": in.ClientID.String(),
-		"created":   len(out.CreatedPassengerIDs),
-		"updated":   len(out.UpdatedPassengerIDs),
+		"entity":  "passengers",
+		"created": len(out.CreatedPassengerIDs),
+		"updated": len(out.UpdatedPassengerIDs),
 	})
 	apierror.JSONData(w, http.StatusCreated, map[string]any{
 		"created_passenger_ids": uuidStrings(out.CreatedPassengerIDs),
@@ -250,7 +239,6 @@ func (h *Handler) executePassengers(w http.ResponseWriter, r *http.Request) {
 }
 
 type routeImportBody struct {
-	ClientID string `json:"client_id"`
 	Rows     []struct {
 		RouteCode               string  `json:"route_code"`
 		RouteName               string  `json:"route_name"`
@@ -306,7 +294,6 @@ func (h *Handler) executeRoutes(w http.ResponseWriter, r *http.Request) {
 	}
 	application.RecordImportAudit(r.Context(), h.auditRec, tenantID, nil, map[string]any{
 		"entity":             "routes",
-		"client_id":          in.ClientID.String(),
 		"created_routes":     len(out.CreatedRouteIDs),
 		"updated_routes":     len(out.UpdatedRouteIDs),
 		"created_passengers": len(out.CreatedPassengerIDs),
@@ -357,11 +344,6 @@ func decodePassengerImportBody(w http.ResponseWriter, r *http.Request, tenantID 
 		apierror.BadRequest(w, "invalid JSON body", nil)
 		return application.PassengerImportInput{}, false
 	}
-	clientID, err := uuid.Parse(strings.TrimSpace(body.ClientID))
-	if err != nil {
-		apierror.BadRequest(w, "invalid client_id", nil)
-		return application.PassengerImportInput{}, false
-	}
 	rows := make([]application.PassengerImportRow, 0, len(body.Rows))
 	for _, row := range body.Rows {
 		rows = append(rows, application.PassengerImportRow{
@@ -376,18 +358,13 @@ func decodePassengerImportBody(w http.ResponseWriter, r *http.Request, tenantID 
 			ResidentialZip:          row.ResidentialZip,
 		})
 	}
-	return application.PassengerImportInput{TenantID: tenantID, ClientID: clientID, Rows: rows}, true
+	return application.PassengerImportInput{TenantID: tenantID, Rows: rows}, true
 }
 
 func decodeRouteImportBody(w http.ResponseWriter, r *http.Request, tenantID uuid.UUID) (application.RouteImportInput, bool) {
 	var body routeImportBody
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		apierror.BadRequest(w, "invalid JSON body", nil)
-		return application.RouteImportInput{}, false
-	}
-	clientID, err := uuid.Parse(strings.TrimSpace(body.ClientID))
-	if err != nil {
-		apierror.BadRequest(w, "invalid client_id", nil)
 		return application.RouteImportInput{}, false
 	}
 	rows := make([]application.RouteImportRow, 0, len(body.Rows))
@@ -409,7 +386,7 @@ func decodeRouteImportBody(w http.ResponseWriter, r *http.Request, tenantID uuid
 			ResidentialZip:          row.ResidentialZip,
 		})
 	}
-	return application.RouteImportInput{TenantID: tenantID, ClientID: clientID, Rows: rows}, true
+	return application.RouteImportInput{TenantID: tenantID, Rows: rows}, true
 }
 
 func (h *Handler) handleErr(w http.ResponseWriter, err error) {

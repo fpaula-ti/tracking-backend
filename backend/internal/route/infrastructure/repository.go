@@ -35,18 +35,14 @@ func isUniqueViolation(err error) bool {
 	return errors.As(err, &pgErr) && pgErr.Code == pgUniqueViolation
 }
 
-func (r *RepositoryPostgres) ValidateRouteAssignments(ctx context.Context, tenantID, clientID, vehicleID, driverID uuid.UUID) error {
+func (r *RepositoryPostgres) ValidateRouteAssignments(ctx context.Context, tenantID, vehicleID, driverID uuid.UUID) error {
 	const q = `
 		SELECT
-			EXISTS(SELECT 1 FROM clients WHERE id = $2 AND tenant_id = $1),
-			EXISTS(SELECT 1 FROM vehicles WHERE id = $3 AND tenant_id = $1),
-			EXISTS(SELECT 1 FROM drivers WHERE id = $4 AND tenant_id = $1)`
-	var cOK, vOK, dOK bool
-	if err := r.db.QueryRow(ctx, q, tenantID, clientID, vehicleID, driverID).Scan(&cOK, &vOK, &dOK); err != nil {
+			EXISTS(SELECT 1 FROM vehicles WHERE id = $2 AND tenant_id = $1),
+			EXISTS(SELECT 1 FROM drivers WHERE id = $3 AND tenant_id = $1)`
+	var vOK, dOK bool
+	if err := r.db.QueryRow(ctx, q, tenantID, vehicleID, driverID).Scan(&vOK, &dOK); err != nil {
 		return err
-	}
-	if !cOK {
-		return &domain.CrossTenantReferenceError{Field: "client_id"}
 	}
 	if !vOK {
 		return &domain.CrossTenantReferenceError{Field: "vehicle_id"}
@@ -76,13 +72,13 @@ func (r *RepositoryPostgres) Create(ctx context.Context, rt *domain.Route) error
 	}
 	const q = `
 		INSERT INTO routes (
-			id, tenant_id, client_id, vehicle_id, driver_id,
+			id, tenant_id, vehicle_id, driver_id,
 			internal_code, code, name, arrival_deadline,
 			status, operational_status, approval_status, published_version
-		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::time,$10,$11,$12,$13)
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8::time,$9,$10,$11,$12)
 		RETURNING operational_status_changed_at, created_at, updated_at`
 	err := r.db.QueryRow(ctx, q,
-		rt.ID, rt.TenantID, rt.ClientID, rt.VehicleID, rt.DriverID,
+		rt.ID, rt.TenantID, rt.VehicleID, rt.DriverID,
 		rt.InternalCode, rt.Code, rt.Name, at,
 		st, op, ap, rt.PublishedVersion,
 	).Scan(&rt.OperationalStatusChangedAt, &rt.CreatedAt, &rt.UpdatedAt)
@@ -106,7 +102,7 @@ func (r *RepositoryPostgres) Create(ctx context.Context, rt *domain.Route) error
 
 func (r *RepositoryPostgres) GetByID(ctx context.Context, tenantID, id uuid.UUID) (*domain.Route, error) {
 	const q = `
-		SELECT id, tenant_id, client_id, vehicle_id, driver_id, internal_code, code, name, arrival_deadline,
+		SELECT id, tenant_id, vehicle_id, driver_id, internal_code, code, name, arrival_deadline,
 		       encoded_polyline, estimated_distance_km, estimated_travel_duration_min, geometry_calculated_at,
 		       status, operational_status, approval_status, operational_status_changed_at,
 		       published_version, last_published_at, parameters_snapshot,
@@ -149,11 +145,6 @@ func (r *RepositoryPostgres) List(ctx context.Context, filter domain.RouteFilter
 		args = append(args, string(*filter.ApprovalStatus))
 		argPos++
 	}
-	if filter.ClientID != nil {
-		wheres += fmt.Sprintf(" AND client_id = $%d", argPos)
-		args = append(args, *filter.ClientID)
-		argPos++
-	}
 	if filter.VehicleID != nil {
 		wheres += fmt.Sprintf(" AND vehicle_id = $%d", argPos)
 		args = append(args, *filter.VehicleID)
@@ -174,7 +165,7 @@ func (r *RepositoryPostgres) List(ctx context.Context, filter domain.RouteFilter
 
 	// Listagem: não carregar encoded_polyline nem parameters_snapshot (podem ser MB por linha).
 	listQ := `
-		SELECT id, tenant_id, client_id, vehicle_id, driver_id, internal_code, code, name, arrival_deadline,
+		SELECT id, tenant_id, vehicle_id, driver_id, internal_code, code, name, arrival_deadline,
 		       estimated_distance_km, estimated_travel_duration_min, geometry_calculated_at,
 		       status, operational_status, approval_status, operational_status_changed_at,
 		       published_version, last_published_at,
@@ -213,17 +204,16 @@ func (r *RepositoryPostgres) Update(ctx context.Context, rt *domain.Route) error
 	}
 	const q = `
 		UPDATE routes SET
-			client_id = $3,
-			vehicle_id = $4,
-			driver_id = $5,
-			name = $6,
-			code = $7,
-			arrival_deadline = $8::time,
+			vehicle_id = $3,
+			driver_id = $4,
+			name = $5,
+			code = $6,
+			arrival_deadline = $7::time,
 			updated_at = now()
 		WHERE tenant_id = $1 AND id = $2
 		RETURNING updated_at`
 	err := r.db.QueryRow(ctx, q,
-		rt.TenantID, rt.ID, rt.ClientID, rt.VehicleID, rt.DriverID, rt.Name, rt.Code, at,
+		rt.TenantID, rt.ID, rt.VehicleID, rt.DriverID, rt.Name, rt.Code, at,
 	).Scan(&rt.UpdatedAt)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -450,17 +440,17 @@ func (r *RepositoryPostgres) HardDeleteProposalRoute(ctx context.Context, tenant
 	return nil
 }
 
-// GetLatestRouteVehicleDriverDeadline returns vehicle, driver and arrival_deadline from the latest non-archived route for the client.
-func (r *RepositoryPostgres) GetLatestRouteVehicleDriverDeadline(ctx context.Context, tenantID, clientID uuid.UUID) (uuid.UUID, uuid.UUID, string, error) {
+// GetLatestRouteVehicleDriverDeadline returns vehicle, driver and arrival_deadline from the latest non-archived route for the tenant.
+func (r *RepositoryPostgres) GetLatestRouteVehicleDriverDeadline(ctx context.Context, tenantID uuid.UUID) (uuid.UUID, uuid.UUID, string, error) {
 	const q = `
 		SELECT vehicle_id, driver_id, arrival_deadline
 		FROM routes
-		WHERE tenant_id = $1 AND client_id = $2 AND status <> 'archived'
+		WHERE tenant_id = $1 AND status <> 'archived'
 		ORDER BY updated_at DESC, id DESC
 		LIMIT 1`
 	var vid, did uuid.UUID
 	var ad time.Time
-	err := r.db.QueryRow(ctx, q, tenantID, clientID).Scan(&vid, &did, &ad)
+	err := r.db.QueryRow(ctx, q, tenantID).Scan(&vid, &did, &ad)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return uuid.Nil, uuid.Nil, "", &domain.NoTemplateRouteError{}
@@ -470,17 +460,17 @@ func (r *RepositoryPostgres) GetLatestRouteVehicleDriverDeadline(ctx context.Con
 	return vid, did, fmt.Sprintf("%02d:%02d", ad.Hour(), ad.Minute()), nil
 }
 
-// NextInternalCodeSequence atomically allocates the next per-(tenant, client) sequence for internal_code.
-func (r *RepositoryPostgres) NextInternalCodeSequence(ctx context.Context, tenantID, clientID uuid.UUID) (int, error) {
+// NextInternalCodeSequence atomically allocates the next per-tenant sequence for internal_code.
+func (r *RepositoryPostgres) NextInternalCodeSequence(ctx context.Context, tenantID uuid.UUID) (int, error) {
 	const q = `
-		INSERT INTO route_internal_code_counters (tenant_id, client_id, next_seq)
-		VALUES ($1, $2, 1)
-		ON CONFLICT (tenant_id, client_id) DO UPDATE
+		INSERT INTO route_internal_code_counters (tenant_id, next_seq)
+		VALUES ($1, 1)
+		ON CONFLICT (tenant_id) DO UPDATE
 			SET next_seq = route_internal_code_counters.next_seq + 1,
 			    updated_at = now()
 		RETURNING next_seq`
 	var seq int
-	if err := r.db.QueryRow(ctx, q, tenantID, clientID).Scan(&seq); err != nil {
+	if err := r.db.QueryRow(ctx, q, tenantID).Scan(&seq); err != nil {
 		return 0, err
 	}
 	return seq, nil
@@ -500,7 +490,7 @@ func scanRouteListRow(row rowScanner) (*domain.Route, int, error) {
 	var ad time.Time
 	var total int
 	if err := row.Scan(
-		&rt.ID, &rt.TenantID, &rt.ClientID, &rt.VehicleID, &rt.DriverID,
+		&rt.ID, &rt.TenantID, &rt.VehicleID, &rt.DriverID,
 		&rt.InternalCode, &rt.Code, &rt.Name, &ad,
 		&dist, &dur, &geomAt,
 		&status, &opStatus, &apprStatus, &rt.OperationalStatusChangedAt,
@@ -541,7 +531,7 @@ func scanRouteRow(row rowScanner) (*domain.Route, error) {
 	var status, opStatus, apprStatus string
 	var ad time.Time
 	if err := row.Scan(
-		&rt.ID, &rt.TenantID, &rt.ClientID, &rt.VehicleID, &rt.DriverID,
+		&rt.ID, &rt.TenantID, &rt.VehicleID, &rt.DriverID,
 		&rt.InternalCode, &rt.Code, &rt.Name, &ad,
 		&poly, &dist, &dur, &geomAt,
 		&status, &opStatus, &apprStatus, &rt.OperationalStatusChangedAt,

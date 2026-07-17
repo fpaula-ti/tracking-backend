@@ -35,8 +35,7 @@ func TestCreateWebFuelSupply_OdometerRegressionRejected(t *testing.T) {
 	user := uuid.MustParse("770e8400-e29b-41d4-a716-446655440002")
 	_, _, err := uc.Execute(context.Background(), tenant, user, CreateWebFuelSupplyInput{
 		VehicleID:     vid,
-		Liters:        40,
-		Amount:        200,
+		Liters:        200,
 		OdometerKm:    4000,
 		OccurredAt:    time.Now().UTC(),
 		ClientEventID: uuid.New(),

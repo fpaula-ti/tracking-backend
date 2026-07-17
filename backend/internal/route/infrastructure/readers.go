@@ -65,21 +65,22 @@ func (r *DriverReaderPostgres) GetDriverStatus(ctx context.Context, tenantID, id
 	return status, nil
 }
 
-// ClientReaderPostgres implements domain.ClientReader.
-type ClientReaderPostgres struct{ db *pgxpool.Pool }
+// TenantDestinationReaderPostgres implements domain.TenantDestinationReader.
+type TenantDestinationReaderPostgres struct{ db *pgxpool.Pool }
 
-func NewClientReader(db *pgxpool.Pool) *ClientReaderPostgres { return &ClientReaderPostgres{db: db} }
+func NewTenantDestinationReader(db *pgxpool.Pool) *TenantDestinationReaderPostgres {
+	return &TenantDestinationReaderPostgres{db: db}
+}
 
-func (r *ClientReaderPostgres) GetClientDestination(ctx context.Context, tenantID, id uuid.UUID) (lat, lng float64, status string, err error) {
-	const q = `SELECT lat::float8, lng::float8, status FROM clients WHERE tenant_id = $1 AND id = $2`
-	err = r.db.QueryRow(ctx, q, tenantID, id).Scan(&lat, &lng, &status)
+func (r *TenantDestinationReaderPostgres) GetDestination(ctx context.Context, tenantID uuid.UUID) (lat, lng float64, status string, err error) {
+	const q = `SELECT lat::float8, lng::float8, status FROM tenants WHERE id = $1`
+	err = r.db.QueryRow(ctx, q, tenantID).Scan(&lat, &lng, &status)
 	return lat, lng, status, err
 }
 
-// GetSlugAndStatus returns clients.slug and clients.status (RN-08.10 internal_code).
-func (r *ClientReaderPostgres) GetSlugAndStatus(ctx context.Context, tenantID, id uuid.UUID) (slug, status string, err error) {
-	const q = `SELECT slug, status FROM clients WHERE tenant_id = $1 AND id = $2`
-	err = r.db.QueryRow(ctx, q, tenantID, id).Scan(&slug, &status)
+func (r *TenantDestinationReaderPostgres) GetSlugAndStatus(ctx context.Context, tenantID uuid.UUID) (slug, status string, err error) {
+	const q = `SELECT slug, status FROM tenants WHERE id = $1`
+	err = r.db.QueryRow(ctx, q, tenantID).Scan(&slug, &status)
 	return slug, status, err
 }
 
@@ -213,13 +214,13 @@ func (r *PassengerReaderPostgres) CountActivePassengersPerPickupPoint(ctx contex
 	return out, rows.Err()
 }
 
-// CountActiveBagPassengersByClient counts active passengers without pickup (bolsa) for the client.
-func (r *PassengerReaderPostgres) CountActiveBagPassengersByClient(ctx context.Context, tenantID, clientID uuid.UUID) (int, error) {
+// CountActiveBagPassengersByTenant counts active passengers without pickup (bolsa) for the tenant.
+func (r *PassengerReaderPostgres) CountActiveBagPassengersByTenant(ctx context.Context, tenantID uuid.UUID) (int, error) {
 	const q = `
 		SELECT COUNT(*)::int FROM passengers
-		WHERE tenant_id = $1 AND client_id = $2 AND status = 'active' AND route_id IS NULL`
+		WHERE tenant_id = $1 AND status = 'active' AND route_id IS NULL`
 	var n int
-	err := r.db.QueryRow(ctx, q, tenantID, clientID).Scan(&n)
+	err := r.db.QueryRow(ctx, q, tenantID).Scan(&n)
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "42P01" {
@@ -230,13 +231,13 @@ func (r *PassengerReaderPostgres) CountActiveBagPassengersByClient(ctx context.C
 	return n, nil
 }
 
-// ListActiveBagPassengerIDsByClient returns bag passenger ids ordered by name for deterministic stub runs.
-func (r *PassengerReaderPostgres) ListActiveBagPassengerIDsByClient(ctx context.Context, tenantID, clientID uuid.UUID) ([]uuid.UUID, error) {
+// ListActiveBagPassengerIDsByTenant returns bag passenger ids ordered by name for deterministic stub runs.
+func (r *PassengerReaderPostgres) ListActiveBagPassengerIDsByTenant(ctx context.Context, tenantID uuid.UUID) ([]uuid.UUID, error) {
 	const q = `
 		SELECT id FROM passengers
-		WHERE tenant_id = $1 AND client_id = $2 AND status = 'active' AND route_id IS NULL
+		WHERE tenant_id = $1 AND status = 'active' AND route_id IS NULL
 		ORDER BY name ASC, id ASC`
-	rows, err := r.db.Query(ctx, q, tenantID, clientID)
+	rows, err := r.db.Query(ctx, q, tenantID)
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "42P01" {
@@ -257,20 +258,20 @@ func (r *PassengerReaderPostgres) ListActiveBagPassengerIDsByClient(ctx context.
 }
 
 // ListMotorEligiblePassengers returns geocoded bag passengers from the given ids.
-func (r *PassengerReaderPostgres) ListMotorEligiblePassengers(ctx context.Context, tenantID, clientID uuid.UUID, passengerIDs []uuid.UUID) ([]domain.MotorPassenger, error) {
+func (r *PassengerReaderPostgres) ListMotorEligiblePassengers(ctx context.Context, tenantID uuid.UUID, passengerIDs []uuid.UUID) ([]domain.MotorPassenger, error) {
 	if len(passengerIDs) == 0 {
 		return nil, nil
 	}
 	const q = `
 		SELECT id, residential_lat::float8, residential_lng::float8
 		FROM passengers
-		WHERE tenant_id = $1 AND client_id = $2 AND status = 'active'
+		WHERE tenant_id = $1 AND status = 'active'
 		  AND route_id IS NULL
 		  AND geocode_quality = 'ok'
 		  AND residential_lat IS NOT NULL AND residential_lng IS NOT NULL
-		  AND id = ANY($3::uuid[])
+		  AND id = ANY($2::uuid[])
 		ORDER BY name ASC, id ASC`
-	rows, err := r.db.Query(ctx, q, tenantID, clientID, passengerIDs)
+	rows, err := r.db.Query(ctx, q, tenantID, passengerIDs)
 	if err != nil {
 		return nil, err
 	}

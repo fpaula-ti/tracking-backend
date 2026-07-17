@@ -54,7 +54,7 @@ func mountSimulationServer(t *testing.T, pool *pgxpool.Pool, tenantID, userID uu
 	routeReader := siminfra.NewRouteReader(pool)
 	passengerReader := siminfra.NewPassengerReader(pool)
 	vehicleReader := siminfra.NewVehicleReader(pool)
-	baselineReader := siminfra.NewFinancialBaselineReader(pool)
+	baselineReader := siminfra.NewFuelBaselineReader(pool)
 	staleDetector := siminfra.NewStaleDataDetector(pool)
 	storage := siminfra.NewMemoryObjectStorage()
 	pdfRenderer := siminfra.NewProposalPDFRenderer()
@@ -89,24 +89,23 @@ func mountSimulationServer(t *testing.T, pool *pgxpool.Pool, tenantID, userID uu
 	return simulationTestServer{URL: srv.URL, TenantID: tenantID, UserID: userID, close: srv.Close}
 }
 
-func seedSimulationFixture(t *testing.T, pool *pgxpool.Pool) (tenantID, clientID, routeID uuid.UUID) {
+func seedSimulationFixture(t *testing.T, pool *pgxpool.Pool) (tenantID, routeID uuid.UUID) {
 	t.Helper()
 	tenantID = testfixtures.SeedTenant(t, pool, "SimE2E", testfixtures.FreshTenantCNPJ())
-	clientID = testfixtures.SeedClient(t, pool, tenantID, testfixtures.FreshClientCNPJ())
 	userID := testfixtures.SeedUser(t, pool, tenantID)
 	vehicleID := testfixtures.SeedVehicle(t, pool, tenantID, testfixtures.FreshPlate("SIM"), 20, "active")
 	driverID := testfixtures.SeedDriver(t, pool, tenantID, userID, "active")
-	routeID = testfixtures.SeedPublishedRoute(t, pool, tenantID, clientID, vehicleID, driverID)
-	return tenantID, clientID, routeID
+	routeID = testfixtures.SeedPublishedRoute(t, pool, tenantID, vehicleID, driverID)
+	return tenantID, routeID
 }
 
-func postSimulation(t *testing.T, srv simulationTestServer, clientID, routeID uuid.UUID) string {
+func postSimulation(t *testing.T, srv simulationTestServer, routeID uuid.UUID) string {
 	t.Helper()
 	body := map[string]any{
 		"data": map[string]any{
 			"type": "route_simulation",
 			"attributes": map[string]any{
-				"client_id":        clientID.String(),
+
 				"name":             "Sim teste",
 				"simulation_type":  "merge",
 				"input_route_ids":  []string{routeID.String()},
@@ -168,13 +167,13 @@ func waitSimulationGenerated(t *testing.T, pool *pgxpool.Pool, simID string) {
 
 func TestE2E_CreateSimulation_returns202(t *testing.T) {
 	pool := requireSharedPool(t)
-	tenantID, clientID, routeID := seedSimulationFixture(t, pool)
+	tenantID, routeID := seedSimulationFixture(t, pool)
 	userID := testfixtures.SeedUser(t, pool, tenantID)
 	assignRole(t, pool, userID, tenantID, "route_manager")
 	srv := mountSimulationServer(t, pool, tenantID, userID, "route_manager")
 	defer srv.close()
 
-	simID := postSimulation(t, srv, clientID, routeID)
+	simID := postSimulation(t, srv, routeID)
 	require.NotEmpty(t, simID)
 
 	var status string
@@ -190,8 +189,7 @@ func TestE2E_CreateSimulation_returns202(t *testing.T) {
 
 func TestE2E_CreateSimulation_crossClientRoute422(t *testing.T) {
 	pool := requireSharedPool(t)
-	tenantID, _, routeID := seedSimulationFixture(t, pool)
-	otherClient := testfixtures.SeedClient(t, pool, tenantID, testfixtures.FreshClientCNPJ())
+	tenantID, routeID := seedSimulationFixture(t, pool)
 	userID := testfixtures.SeedUser(t, pool, tenantID)
 	assignRole(t, pool, userID, tenantID, "route_manager")
 	srv := mountSimulationServer(t, pool, tenantID, userID, "route_manager")
@@ -201,7 +199,7 @@ func TestE2E_CreateSimulation_crossClientRoute422(t *testing.T) {
 		"data": map[string]any{
 			"type": "route_simulation",
 			"attributes": map[string]any{
-				"client_id":       otherClient.String(),
+
 				"name":            "bad scope",
 				"simulation_type": "merge",
 				"input_route_ids": []string{routeID.String()},
@@ -220,13 +218,13 @@ func TestE2E_CreateSimulation_crossClientRoute422(t *testing.T) {
 
 func TestE2E_PatchSimulation_invalidTransition409(t *testing.T) {
 	pool := requireSharedPool(t)
-	tenantID, clientID, routeID := seedSimulationFixture(t, pool)
+	tenantID, routeID := seedSimulationFixture(t, pool)
 	userID := testfixtures.SeedUser(t, pool, tenantID)
 	assignRole(t, pool, userID, tenantID, "route_manager")
 	srv := mountSimulationServer(t, pool, tenantID, userID, "route_manager")
 	defer srv.close()
 
-	simID := postSimulation(t, srv, clientID, routeID)
+	simID := postSimulation(t, srv, routeID)
 	time.Sleep(300 * time.Millisecond)
 
 	body := map[string]any{
@@ -249,11 +247,11 @@ func TestE2E_PatchSimulation_invalidTransition409(t *testing.T) {
 
 func TestE2E_GetSimulation_tenantIsolation404(t *testing.T) {
 	pool := requireSharedPool(t)
-	tenantA, clientID, routeID := seedSimulationFixture(t, pool)
+	tenantA, routeID := seedSimulationFixture(t, pool)
 	userA := testfixtures.SeedUser(t, pool, tenantA)
 	assignRole(t, pool, userA, tenantA, "route_manager")
 	srvA := mountSimulationServer(t, pool, tenantA, userA, "route_manager")
-	simID := postSimulation(t, srvA, clientID, routeID)
+	simID := postSimulation(t, srvA, routeID)
 	srvA.close()
 
 	tenantB := testfixtures.SeedTenant(t, pool, "SimOther", testfixtures.FreshTenantCNPJ())
@@ -273,13 +271,13 @@ func TestE2E_GetSimulation_tenantIsolation404(t *testing.T) {
 
 func TestE2E_ListGetPatchPDFAndImplement(t *testing.T) {
 	pool := requireSharedPool(t)
-	tenantID, clientID, routeID := seedSimulationFixture(t, pool)
+	tenantID, routeID := seedSimulationFixture(t, pool)
 	userID := testfixtures.SeedUser(t, pool, tenantID)
 	assignRole(t, pool, userID, tenantID, "route_manager")
 	srv := mountSimulationServer(t, pool, tenantID, userID, "route_manager")
 	defer srv.close()
 
-	simID := postSimulation(t, srv, clientID, routeID)
+	simID := postSimulation(t, srv, routeID)
 	waitSimulationGenerated(t, pool, simID)
 
 	getReq, err := http.NewRequest(http.MethodGet, fmt.Sprintf("%s/api/v1/simulations/%s", srv.URL, simID), nil)
@@ -294,7 +292,7 @@ func TestE2E_ListGetPatchPDFAndImplement(t *testing.T) {
 	require.Equal(t, "generated", detailAttrs["status"])
 	require.NotNil(t, detailAttrs["result"])
 
-	listURL := fmt.Sprintf("%s/api/v1/simulations?status=generated&client_id=%s&page=1&per_page=10", srv.URL, clientID)
+	listURL := fmt.Sprintf("%s/api/v1/simulations?status=generated&page=1&per_page=10", srv.URL)
 	listResp, err := http.Get(listURL)
 	require.NoError(t, err)
 	defer listResp.Body.Close()
@@ -340,28 +338,18 @@ func TestE2E_ListGetPatchPDFAndImplement(t *testing.T) {
 }
 
 func TestE2E_ListSimulations_invalidClient400(t *testing.T) {
-	pool := requireSharedPool(t)
-	tenantID, _, _ := seedSimulationFixture(t, pool)
-	userID := testfixtures.SeedUser(t, pool, tenantID)
-	assignRole(t, pool, userID, tenantID, "route_manager")
-	srv := mountSimulationServer(t, pool, tenantID, userID, "route_manager")
-	defer srv.close()
-
-	resp, err := http.Get(srv.URL + "/api/v1/simulations?client_id=not-a-uuid")
-	require.NoError(t, err)
-	defer resp.Body.Close()
-	require.Equal(t, http.StatusBadRequest, resp.StatusCode)
+	t.Skip("client_id filter removed; tenant-scoped list no longer accepts client_id")
 }
 
 func TestE2E_PatchSimulation_implementedStatus409(t *testing.T) {
 	pool := requireSharedPool(t)
-	tenantID, clientID, routeID := seedSimulationFixture(t, pool)
+	tenantID, routeID := seedSimulationFixture(t, pool)
 	userID := testfixtures.SeedUser(t, pool, tenantID)
 	assignRole(t, pool, userID, tenantID, "route_manager")
 	srv := mountSimulationServer(t, pool, tenantID, userID, "route_manager")
 	defer srv.close()
 
-	simID := postSimulation(t, srv, clientID, routeID)
+	simID := postSimulation(t, srv, routeID)
 	waitSimulationGenerated(t, pool, simID)
 
 	resp := patchSimulationStatus(t, srv, simID, "implemented", nil)
@@ -371,7 +359,7 @@ func TestE2E_PatchSimulation_implementedStatus409(t *testing.T) {
 
 func TestE2E_GetSimulation_invalidID400(t *testing.T) {
 	pool := requireSharedPool(t)
-	tenantID, _, _ := seedSimulationFixture(t, pool)
+	tenantID, _ := seedSimulationFixture(t, pool)
 	userID := testfixtures.SeedUser(t, pool, tenantID)
 	assignRole(t, pool, userID, tenantID, "route_manager")
 	srv := mountSimulationServer(t, pool, tenantID, userID, "route_manager")

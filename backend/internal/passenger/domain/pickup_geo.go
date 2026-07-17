@@ -13,7 +13,6 @@ const MaxPickupDistanceFromRouteAnchorsM = 80_000
 
 // RoutePickupAnchorContext is loaded for pickup coordinate validation (RN-07.2 area).
 type RoutePickupAnchorContext struct {
-	ClientID        uuid.UUID
 	VehicleID       uuid.UUID
 	ClientLat       float64
 	ClientLng       float64

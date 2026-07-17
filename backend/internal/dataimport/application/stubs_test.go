@@ -92,6 +92,6 @@ func (f *fakeLookup) FindPassengerByDocumentDigits(context.Context, uuid.UUID, s
 	return f.passenger, nil
 }
 
-func (f *fakeLookup) FindRouteByCodeAndClient(context.Context, uuid.UUID, uuid.UUID, string) (*dataimportdomain.RouteLookup, error) {
+func (f *fakeLookup) FindRouteByCode(context.Context, uuid.UUID, string) (*dataimportdomain.RouteLookup, error) {
 	return f.route, nil
 }

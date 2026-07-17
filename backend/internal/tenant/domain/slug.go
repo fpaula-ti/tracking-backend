@@ -7,19 +7,17 @@ import (
 
 var slugPattern = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
 
-// MaxSlugLength mirrors clients.slug (VARCHAR(60)).
+// MaxSlugLength mirrors tenants.slug (VARCHAR(60)).
 const MaxSlugLength = 60
 
-// NormalizeClientSlug trims the input and lowercases it for validation.
-// Does not alter hyphens or content beyond trimming and lowercasing.
-func NormalizeClientSlug(raw string) string {
+// NormalizeTenantSlug trims the input and lowercases it for validation.
+func NormalizeTenantSlug(raw string) string {
 	return strings.ToLower(strings.TrimSpace(raw))
 }
 
-// ValidateClientSlug enforces kebab-case a-z0-9 with single dashes, 2..60 chars.
-// Returns the normalized slug or a ValidationError.
-func ValidateClientSlug(raw string) (string, error) {
-	slug := NormalizeClientSlug(raw)
+// ValidateTenantSlug enforces kebab-case a-z0-9 with single dashes, 2..60 chars.
+func ValidateTenantSlug(raw string) (string, error) {
+	slug := NormalizeTenantSlug(raw)
 	if slug == "" {
 		return "", &ValidationError{Field: "slug", Rule: "required", Message: "slug is required"}
 	}

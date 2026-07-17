@@ -220,7 +220,7 @@ func (r *PostgresDashboardRepository) GetPotentialSavingsSources(
 	}
 
 	rows, err := pool.Query(ctx, `
-		SELECT rs.id, rs.name, rs.created_at, rsr.estimated_savings::text, rs.algorithm_version
+		SELECT rs.id, rs.name, rs.created_at, rsr.estimated_liters_saved::text, rsr.km_before, rsr.km_after, rs.algorithm_version
 		FROM route_simulations rs
 		INNER JOIN route_simulation_results rsr
 			ON rsr.simulation_id = rs.id AND rsr.tenant_id = rs.tenant_id
@@ -238,13 +238,20 @@ func (r *PostgresDashboardRepository) GetPotentialSavingsSources(
 	var items []dashdomain.SavingsSource
 	for rows.Next() {
 		var item dashdomain.SavingsSource
-		var savingsStr string
+		var litersSavedStr *string
+		var kmBeforeStr, kmAfterStr *string
 		var algo string
-		if err := rows.Scan(&item.SimulationID, &item.Title, &item.CreatedAt, &savingsStr, &algo); err != nil {
+		if err := rows.Scan(&item.SimulationID, &item.Title, &item.CreatedAt, &litersSavedStr, &kmBeforeStr, &kmAfterStr, &algo); err != nil {
 			return dashdomain.SavingsSourcesPage{}, err
 		}
-		item.EstimatedSavingsAmount = parseDec(&savingsStr)
-		item.CurrencyCode = dashdomain.CurrencyBRL
+		if litersSavedStr != nil && *litersSavedStr != "" {
+			v := parseDec(litersSavedStr)
+			item.EstimatedLitersSaved = &v
+		}
+		if kmBeforeStr != nil && kmAfterStr != nil {
+			delta := parseDec(kmBeforeStr) - parseDec(kmAfterStr)
+			item.DeltaKm = &delta
+		}
 		item.AssumptionsRef = fmt.Sprintf("simulation:%s;algorithm:%s", item.SimulationID, algo)
 		items = append(items, item)
 	}
@@ -260,61 +267,6 @@ func (r *PostgresDashboardRepository) GetPotentialSavingsSources(
 			TotalPages: totalPages,
 		},
 	}, nil
-}
-
-func (r *PostgresDashboardRepository) GetCnhAlerts(
-	ctx context.Context,
-	tenantID uuid.UUID,
-	limit int,
-) (dashdomain.CnhAlertsSnapshot, error) {
-	pool, err := r.poolOrErr()
-	if err != nil {
-		return dashdomain.CnhAlertsSnapshot{}, err
-	}
-	out := dashdomain.CnhAlertsSnapshot{}
-	const countQ = `
-		SELECT
-			COUNT(*) FILTER (WHERE cnh_expiry IS NOT NULL AND cnh_expiry < CURRENT_DATE)::int,
-			COUNT(*) FILTER (WHERE cnh_expiry IS NOT NULL AND cnh_expiry >= CURRENT_DATE AND cnh_expiry <= CURRENT_DATE + INTERVAL '30 days')::int
-		FROM drivers
-		WHERE tenant_id = $1 AND status = 'active'`
-	if err := pool.QueryRow(ctx, countQ, tenantID).Scan(&out.ExpiredCount, &out.ExpiringCount); err != nil {
-		return dashdomain.CnhAlertsSnapshot{}, err
-	}
-
-	const listQ = `
-		SELECT id, name, cnh_number, cnh_expiry,
-		       CASE
-		         WHEN cnh_expiry < CURRENT_DATE THEN 'expired'
-		         ELSE 'expiring'
-		       END AS cnh_status,
-		       (cnh_expiry - CURRENT_DATE)::int AS days_until
-		FROM drivers
-		WHERE tenant_id = $1
-		  AND status = 'active'
-		  AND cnh_expiry IS NOT NULL
-		  AND cnh_expiry <= CURRENT_DATE + INTERVAL '30 days'
-		ORDER BY cnh_expiry ASC, name ASC
-		LIMIT $2`
-	rows, err := pool.Query(ctx, listQ, tenantID, limit)
-	if err != nil {
-		return dashdomain.CnhAlertsSnapshot{}, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var d dashdomain.CnhAlertDriver
-		var cnhNum *string
-		var expiry time.Time
-		var days int
-		if err := rows.Scan(&d.DriverID, &d.Name, &cnhNum, &expiry, &d.CNHStatus, &days); err != nil {
-			return dashdomain.CnhAlertsSnapshot{}, err
-		}
-		d.CNHNumber = cnhNum
-		d.CNHExpiry = expiry.Format("2006-01-02")
-		d.CNHDaysUntilExpiry = &days
-		out.Drivers = append(out.Drivers, d)
-	}
-	return out, rows.Err()
 }
 
 func (r *PostgresDashboardRepository) GetFuelEfficiency(

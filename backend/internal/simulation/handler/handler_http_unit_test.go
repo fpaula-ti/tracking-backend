@@ -26,13 +26,6 @@ func TestHandleSimulationErr_invalidTransition409(t *testing.T) {
 	require.Equal(t, http.StatusConflict, rec.Code)
 }
 
-func TestHandleSimulationErr_crossClient422(t *testing.T) {
-	rec := httptest.NewRecorder()
-	h := &Handler{}
-	h.handleSimulationErr(rec, domain.ErrCrossClientRoute)
-	require.Equal(t, http.StatusUnprocessableEntity, rec.Code)
-}
-
 func TestHandleSimulationErr_notFound404(t *testing.T) {
 	rec := httptest.NewRecorder()
 	h := &Handler{}
@@ -79,7 +72,7 @@ func TestSimulationToAttrs_andResultToAttrs(t *testing.T) {
 	reason := "motivo"
 	notes := "ok"
 	sim := domain.RouteSimulation{
-		ID: uuid.New(), TenantID: uuid.New(), ClientID: uuid.New(),
+		ID: uuid.New(), TenantID: uuid.New(),
 		Name: "n", Description: "d", SimulationType: domain.SimTypeMerge,
 		InputRouteIDs: []uuid.UUID{uuid.New()}, Parameters: json.RawMessage(`{}`),
 		Status: domain.StatusScheduled, AlgorithmVersion: "v1", CreatedBy: uuid.New(),
@@ -91,25 +84,26 @@ func TestSimulationToAttrs_andResultToAttrs(t *testing.T) {
 	require.NotNil(t, attrs["scheduled_implement_on"])
 
 	km := 10.0
-	savings := 1.5
+	litersSaved := 1.5
 	conf := 80.0
 	internalKey := "int.pdf"
 	factoryKey := "fac.pdf"
 	res := domain.SimulationResult{
-		KmBefore: &km, KmAfter: &km, EstimatedSavings: &savings, ConfidenceIntervalPct: &conf,
+		KmBefore: &km, KmAfter: &km, EstimatedLitersSaved: &litersSaved, ConfidenceIntervalPct: &conf,
 		ProposalPDFInternalS3Key: &internalKey, ProposalPDFFactoryS3Key: &factoryKey,
 		ProposedRoutes: domain.ProposedRoutes{Routes: []domain.ProposedRoute{{Km: 5}}},
 		Disclaimers:    []string{"est"},
 	}
 	resultAttrs := resultToAttrs(res, true)
 	require.Equal(t, true, resultAttrs["stale_data_warning"])
+	require.Equal(t, litersSaved, resultAttrs["estimated_liters_saved"])
 	require.Equal(t, internalKey, resultAttrs["proposal_pdf_internal_s3_key"])
 }
 
 func TestWriteSimulationDetail(t *testing.T) {
 	rec := httptest.NewRecorder()
 	sim := domain.RouteSimulation{
-		ID: uuid.New(), TenantID: uuid.New(), ClientID: uuid.New(),
+		ID: uuid.New(), TenantID: uuid.New(),
 		Name: "x", SimulationType: domain.SimTypeMerge, Status: domain.StatusGenerated,
 		CreatedBy: uuid.New(), CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
 	}
@@ -137,12 +131,12 @@ func TestPostSimulation_validationErrors(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, rec.Code)
 
 	rec = httptest.NewRecorder()
-	body := `{"data":{"type":"route_simulation","attributes":{"client_id":"bad","name":"n","simulation_type":"merge","input_route_ids":[]}}}`
+	body := `{"data":{"type":"route_simulation","attributes":{"name":"n","simulation_type":"merge","input_route_ids":[]}}}`
 	h.postSimulation(rec, withTenantUser(httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body)), uuid.New(), uuid.New()))
 	require.Equal(t, http.StatusBadRequest, rec.Code)
 
 	rec = httptest.NewRecorder()
-	body = `{"data":{"type":"route_simulation","attributes":{"client_id":"` + uuid.New().String() + `","name":"n","simulation_type":"merge","input_route_ids":["not-uuid"]}}}`
+	body = `{"data":{"type":"route_simulation","attributes":{"name":"n","simulation_type":"merge","input_route_ids":["not-uuid"]}}}`
 	h.postSimulation(rec, withTenantUser(httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body)), uuid.New(), uuid.New()))
 	require.Equal(t, http.StatusBadRequest, rec.Code)
 }

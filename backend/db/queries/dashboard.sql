@@ -69,7 +69,7 @@ WHERE rs.tenant_id = $1
   AND rs.created_at::date <= $3::date;
 
 -- name: ListDashboardPotentialSavingsSources :many
-SELECT rs.id, rs.name, rs.created_at, rsr.estimated_savings::text, rs.algorithm_version
+SELECT rs.id, rs.name, rs.created_at, rsr.estimated_liters_saved::text, rs.algorithm_version
 FROM route_simulations rs
 INNER JOIN route_simulation_results rsr
     ON rsr.simulation_id = rs.id AND rsr.tenant_id = rs.tenant_id

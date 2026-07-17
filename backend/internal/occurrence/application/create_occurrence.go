@@ -35,6 +35,10 @@ func (uc *CreateOccurrenceUseCase) Execute(ctx context.Context, in CreateOccurre
 	if !in.Severity.Valid() {
 		return nil, domain.ErrInvalidOccurrenceLevel
 	}
+	category := domain.Category(in.Category)
+	if !category.Valid() {
+		return nil, domain.ErrInvalidOccurrenceCategory
+	}
 	year := in.ReportedAt.UTC().Year()
 	count, err := uc.repo.CountByTenantYear(ctx, in.TenantID, year)
 	if err != nil {
@@ -49,7 +53,7 @@ func (uc *CreateOccurrenceUseCase) Execute(ctx context.Context, in CreateOccurre
 		Title:       in.Title,
 		Description: in.Description,
 		Severity:    in.Severity,
-		Category:    in.Category,
+		Category:    category,
 		Status:      domain.StatusOpen,
 		VehicleID:   in.VehicleID,
 		DriverID:    in.DriverID,

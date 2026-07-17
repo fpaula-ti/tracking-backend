@@ -19,16 +19,15 @@ func TestGenerateInsightsUseCase_integration(t *testing.T) {
 	pool := requireSharedPool(t)
 	ctx := context.Background()
 	tenantID := testfixtures.SeedTenant(t, pool, "RecGenUC", testfixtures.FreshTenantCNPJ())
-	clientID := testfixtures.SeedClient(t, pool, tenantID, testfixtures.FreshClientCNPJ())
 	userID := testfixtures.SeedUser(t, pool, tenantID)
 	vehicleID := testfixtures.SeedVehicle(t, pool, tenantID, testfixtures.FreshPlate("RGU"), 20, "active")
 	driverID := testfixtures.SeedDriver(t, pool, tenantID, userID, "active")
-	testfixtures.SeedPublishedRoute(t, pool, tenantID, clientID, vehicleID, driverID)
+	testfixtures.SeedPublishedRoute(t, pool, tenantID, vehicleID, driverID)
 
 	repo := recinfra.NewInsightRepository(pool)
 	clock := recinfra.NewClock()
 	uc := application.NewGenerateInsightsUseCase(
-		recinfra.NewConsolidationReader(pool),
+		recinfra.NewFuelEfficiencyReader(pool),
 		recinfra.NewOccupancyReader(pool),
 		recinfra.NewRouteReader(pool),
 		repo,

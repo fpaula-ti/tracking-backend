@@ -90,7 +90,6 @@ func New(
 type routeCreateBody struct {
 	Name              string  `json:"name"`
 	Code              string  `json:"code"`
-	ClientID          string  `json:"client_id"`
 	VehicleID         string  `json:"vehicle_id"`
 	DriverID          string  `json:"driver_id"`
 	ArrivalDeadline   string  `json:"arrival_deadline"`
@@ -113,11 +112,6 @@ func (h *RouteHandler) create(w http.ResponseWriter, r *http.Request) {
 		writeRouteErr(w, http.StatusUnprocessableEntity, "OPERATIONAL_STATUS_READONLY", "operational_status cannot be changed via this API")
 		return
 	}
-	cid, err := uuid.Parse(strings.TrimSpace(body.ClientID))
-	if err != nil {
-		apierror.BadRequest(w, "invalid client_id", nil)
-		return
-	}
 	vid, err := uuid.Parse(strings.TrimSpace(body.VehicleID))
 	if err != nil {
 		apierror.BadRequest(w, "invalid vehicle_id", nil)
@@ -132,7 +126,6 @@ func (h *RouteHandler) create(w http.ResponseWriter, r *http.Request) {
 		TenantID:        tenantID,
 		Name:            body.Name,
 		Code:            body.Code,
-		ClientID:        cid,
 		VehicleID:       vid,
 		DriverID:        did,
 		ArrivalDeadline: body.ArrivalDeadline,
@@ -186,15 +179,7 @@ func (h *RouteHandler) list(w http.ResponseWriter, r *http.Request) {
 		}
 		status = &st
 	}
-	var clientID, vehicleID, driverID *uuid.UUID
-	if s := strings.TrimSpace(q.Get("client_id")); s != "" {
-		u, err := uuid.Parse(s)
-		if err != nil {
-			apierror.BadRequest(w, "invalid client_id", nil)
-			return
-		}
-		clientID = &u
-	}
+	var vehicleID, driverID *uuid.UUID
 	if s := strings.TrimSpace(q.Get("vehicle_id")); s != "" {
 		u, err := uuid.Parse(s)
 		if err != nil {
@@ -234,7 +219,6 @@ func (h *RouteHandler) list(w http.ResponseWriter, r *http.Request) {
 		Status:            status,
 		OperationalStatus: opStatus,
 		ApprovalStatus:    appr,
-		ClientID:          clientID,
 		VehicleID:         vehicleID,
 		DriverID:          driverID,
 		Search:            strings.TrimSpace(q.Get("q")),
@@ -287,22 +271,6 @@ func (h *RouteHandler) replace(w http.ResponseWriter, r *http.Request) {
 		writeRouteErr(w, http.StatusUnprocessableEntity, "OPERATIONAL_STATUS_READONLY", "operational_status cannot be changed via this API")
 		return
 	}
-	if strings.TrimSpace(body.ClientID) != "" {
-		cid, err := uuid.Parse(strings.TrimSpace(body.ClientID))
-		if err != nil {
-			apierror.BadRequest(w, "invalid client_id", nil)
-			return
-		}
-		cur, err := h.getUC.Execute(r.Context(), tenantID, id)
-		if err != nil {
-			h.handleErr(w, err)
-			return
-		}
-		if cid != cur.Route.ClientID {
-			writeRouteErr(w, http.StatusUnprocessableEntity, "ROUTE_CLIENT_IMMUTABLE", "route client_id cannot be changed")
-			return
-		}
-	}
 	vid, err := uuid.Parse(strings.TrimSpace(body.VehicleID))
 	if err != nil {
 		apierror.BadRequest(w, "invalid vehicle_id", nil)
@@ -337,7 +305,6 @@ func (h *RouteHandler) replace(w http.ResponseWriter, r *http.Request) {
 type routePatchBody struct {
 	Name              *string `json:"name"`
 	Code              *string `json:"code"`
-	ClientID          *string `json:"client_id"`
 	VehicleID         *string `json:"vehicle_id"`
 	DriverID          *string `json:"driver_id"`
 	ArrivalDeadline   *string `json:"arrival_deadline"`
@@ -371,14 +338,6 @@ func (h *RouteHandler) patch(w http.ResponseWriter, r *http.Request) {
 	}
 	if body.Code != nil {
 		in.Code = body.Code
-	}
-	if body.ClientID != nil {
-		u, err := uuid.Parse(strings.TrimSpace(*body.ClientID))
-		if err != nil {
-			apierror.BadRequest(w, "invalid client_id", nil)
-			return
-		}
-		in.ClientID = &u
 	}
 	if body.VehicleID != nil {
 		u, err := uuid.Parse(strings.TrimSpace(*body.VehicleID))
@@ -495,7 +454,6 @@ func routeListSummaryJSON(rt *domain.Route, activePassengerCount int) map[string
 	m := map[string]any{
 		"id":                            rt.ID.String(),
 		"tenant_id":                     rt.TenantID.String(),
-		"client_id":                     rt.ClientID.String(),
 		"vehicle_id":                    rt.VehicleID.String(),
 		"driver_id":                     rt.DriverID.String(),
 		"internal_code":                 rt.InternalCode,
@@ -558,7 +516,6 @@ func routeCoreJSON(rt *domain.Route) map[string]any {
 	m := map[string]any{
 		"id":                            rt.ID.String(),
 		"tenant_id":                     rt.TenantID.String(),
-		"client_id":                     rt.ClientID.String(),
 		"vehicle_id":                    rt.VehicleID.String(),
 		"driver_id":                     rt.DriverID.String(),
 		"internal_code":                 rt.InternalCode,
@@ -638,11 +595,6 @@ func (h *RouteHandler) handleErr(w http.ResponseWriter, err error) {
 		writeRouteErr(w, http.StatusUnprocessableEntity, "INTERNAL_CODE_IMMUTABLE", imm.Error())
 		return
 	}
-	var cim *domain.ClientIDImmutableError
-	if errors.As(err, &cim) {
-		writeRouteErr(w, http.StatusUnprocessableEntity, "ROUTE_CLIENT_IMMUTABLE", cim.Error())
-		return
-	}
 	var osr *domain.OperationalStatusReadonlyError
 	if errors.As(err, &osr) {
 		writeRouteErr(w, http.StatusUnprocessableEntity, "OPERATIONAL_STATUS_READONLY", osr.Error())
@@ -670,9 +622,9 @@ func (h *RouteHandler) handleErr(w http.ResponseWriter, err error) {
 		writeRouteErr(w, http.StatusUnprocessableEntity, "DRIVER_INACTIVE", di.Error())
 		return
 	}
-	var ci *domain.ClientInactiveError
+	var ci *domain.TenantSuspendedError
 	if errors.As(err, &ci) {
-		writeRouteErr(w, http.StatusUnprocessableEntity, "CLIENT_INACTIVE", ci.Error())
+		writeRouteErr(w, http.StatusUnprocessableEntity, "TENANT_SUSPENDED", ci.Error())
 		return
 	}
 	var ct *domain.CrossTenantReferenceError

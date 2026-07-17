@@ -76,49 +76,6 @@ CREATE TABLE public.audit_logs (
 
 
 --
--- Name: clients; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.clients (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    tenant_id uuid NOT NULL,
-    name character varying(200) NOT NULL,
-    legal_name character varying(300),
-    document character varying(14),
-    phone character varying(20),
-    slug character varying(60) NOT NULL,
-    address_street character varying(300) NOT NULL,
-    address_number character varying(20),
-    address_complement character varying(100),
-    address_neighborhood character varying(100),
-    address_city character varying(100) NOT NULL,
-    address_state character varying(2) NOT NULL,
-    address_zip character varying(8),
-    lat numeric(10,7) NOT NULL,
-    lng numeric(10,7) NOT NULL,
-    notes text,
-    status character varying(20) DEFAULT 'active'::character varying NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT clients_status_check CHECK (((status)::text = ANY ((ARRAY['active'::character varying, 'inactive'::character varying])::text[])))
-);
-
-
---
--- Name: COLUMN clients.phone; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public.clients.phone IS 'Telefone BR em dígitos com prefixo 55 (ex.: 5511972346639); alinhado a tenants.phone.';
-
-
---
--- Name: COLUMN clients.slug; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public.clients.slug IS 'Slug do cliente por tenant; utilizado como componente do internal_code das rotas (Módulo 08).';
-
-
---
 -- Name: driver_credentials; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -185,20 +142,12 @@ CREATE TABLE public.drivers (
     tenant_id uuid NOT NULL,
     user_id uuid NOT NULL,
     name character varying(200) NOT NULL,
-    document character varying(20),
-    cnh_number character varying(20),
-    cnh_expiry date,
-    email character varying(255),
-    phone character varying(20),
-    address_street character varying(300),
-    address_number character varying(20),
-    address_neighborhood character varying(100),
-    address_city character varying(100),
-    address_state character varying(2),
+    document character varying(20) NOT NULL,
+    email character varying(255) NOT NULL,
+    phone character varying(20) NOT NULL,
     base_lat numeric(10,7),
     base_lng numeric(10,7),
     status character varying(20) DEFAULT 'active'::character varying NOT NULL,
-    notes text,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT drivers_status_check CHECK (((status)::text = ANY ((ARRAY['active'::character varying, 'inactive'::character varying])::text[])))
@@ -341,7 +290,8 @@ CREATE TABLE public.occurrences (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT occurrences_severity_check CHECK (((severity)::text = ANY ((ARRAY['low'::character varying, 'medium'::character varying, 'high'::character varying, 'critical'::character varying])::text[]))),
-    CONSTRAINT occurrences_status_check CHECK (((status)::text = ANY ((ARRAY['open'::character varying, 'in_progress'::character varying, 'resolved'::character varying, 'closed'::character varying])::text[])))
+    CONSTRAINT occurrences_status_check CHECK (((status)::text = ANY ((ARRAY['open'::character varying, 'in_progress'::character varying, 'resolved'::character varying, 'closed'::character varying])::text[]))),
+    CONSTRAINT occurrences_category_check CHECK (((category)::text = ANY ((ARRAY['collision'::character varying, 'delay'::character varying, 'police'::character varying])::text[])))
 );
 
 
@@ -381,8 +331,7 @@ CREATE TABLE public.operational_cost_events (
     payload jsonb DEFAULT '{}'::jsonb NOT NULL,
     client_event_id uuid NOT NULL,
     CONSTRAINT ck_operational_cost_events_fuel_supply CHECK ((((event_type)::text <> 'fuel_supply'::text) OR ((payload ? 'liters'::text) AND (payload ? 'odometer_km'::text)))),
-    CONSTRAINT ck_operational_cost_events_reversal_reason CHECK ((((event_type)::text <> ALL ((ARRAY['reversal'::character varying, 'adjustment'::character varying])::text[])) OR ((refers_to_event_id IS NOT NULL) AND (reason IS NOT NULL) AND (length(TRIM(BOTH FROM reason)) > 0)))),
-    CONSTRAINT operational_cost_events_event_type_check CHECK (((event_type)::text = ANY ((ARRAY['fuel_supply'::character varying, 'maintenance'::character varying, 'fixed_charge'::character varying, 'reversal'::character varying, 'adjustment'::character varying])::text[]))),
+    CONSTRAINT operational_cost_events_event_type_check CHECK (((event_type)::text = 'fuel_supply'::text)),
     CONSTRAINT operational_cost_events_source_check CHECK (((source)::text = ANY ((ARRAY['web'::character varying, 'app_driver'::character varying, 'import'::character varying])::text[])))
 );
 
@@ -426,7 +375,6 @@ CREATE TABLE public.passengers (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     tenant_id uuid NOT NULL,
     user_id uuid NOT NULL,
-    client_id uuid NOT NULL,
     pickup_point_id uuid,
     name character varying(200) NOT NULL,
     document character varying(20),
@@ -511,7 +459,7 @@ CREATE TABLE public.recommendation_insights (
     batch_job_id character varying(64),
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT ck_recommendation_insights_valid_window CHECK ((valid_until >= valid_from)),
-    CONSTRAINT recommendation_insights_insight_type_check CHECK (((insight_type)::text = ANY ((ARRAY['low_occupancy'::character varying, 'high_cost_per_km'::character varying, 'geo_overlap'::character varying, 'oversized_vehicle'::character varying])::text[]))),
+    CONSTRAINT recommendation_insights_insight_type_check CHECK (((insight_type)::text = ANY ((ARRAY['low_occupancy'::character varying, 'low_km_per_liter'::character varying, 'geo_overlap'::character varying, 'oversized_vehicle'::character varying])::text[]))),
     CONSTRAINT recommendation_insights_severity_check CHECK (((severity)::text = ANY ((ARRAY['info'::character varying, 'warning'::character varying, 'critical'::character varying])::text[])))
 );
 
@@ -637,7 +585,6 @@ CREATE TABLE public.route_generation_execution_routes (
 CREATE TABLE public.route_generation_executions (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     tenant_id uuid NOT NULL,
-    client_id uuid,
     created_by uuid NOT NULL,
     status character varying(20) DEFAULT 'pending'::character varying NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
@@ -652,7 +599,6 @@ CREATE TABLE public.route_generation_executions (
 
 CREATE TABLE public.route_internal_code_counters (
     tenant_id uuid NOT NULL,
-    client_id uuid NOT NULL,
     next_seq integer DEFAULT 1 NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT route_internal_code_counters_next_seq_check CHECK ((next_seq >= 1))
@@ -663,7 +609,7 @@ CREATE TABLE public.route_internal_code_counters (
 -- Name: TABLE route_internal_code_counters; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON TABLE public.route_internal_code_counters IS 'Contador sequencial de internal_code por (tenant, cliente). Serviço GenerateInternalCode faz UPSERT ... RETURNING next_seq e incrementa.';
+COMMENT ON TABLE public.route_internal_code_counters IS 'Contador sequencial de internal_code por tenant. Serviço GenerateInternalCode faz UPSERT ... RETURNING next_seq e incrementa.';
 
 
 --
@@ -692,9 +638,9 @@ CREATE TABLE public.route_simulation_results (
     simulation_id uuid NOT NULL,
     km_before numeric(12,3),
     km_after numeric(12,3),
-    estimated_cost_before numeric(15,2),
-    estimated_cost_after numeric(15,2),
-    estimated_savings numeric(15,2),
+    estimated_liters_before numeric(15,3),
+    estimated_liters_after numeric(15,3),
+    estimated_liters_saved numeric(15,3),
     confidence_interval_pct numeric(5,2),
     proposed_routes jsonb NOT NULL,
     map_comparative_data jsonb,
@@ -712,7 +658,6 @@ CREATE TABLE public.route_simulation_results (
 CREATE TABLE public.route_simulations (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     tenant_id uuid NOT NULL,
-    client_id uuid NOT NULL,
     name character varying(200) NOT NULL,
     description text,
     simulation_type character varying(30) NOT NULL,
@@ -731,7 +676,7 @@ CREATE TABLE public.route_simulations (
     discard_reason text,
     factory_approval_notes text,
     CONSTRAINT ck_route_simulations_input_routes_non_empty CHECK ((cardinality(input_route_ids) >= 1)),
-    CONSTRAINT route_simulations_simulation_type_check CHECK (((simulation_type)::text = ANY ((ARRAY['reorganization'::character varying, 'merge'::character varying, 'split'::character varying, 'vehicle_change'::character varying, 'fuel_price_scenario'::character varying])::text[]))),
+    CONSTRAINT route_simulations_simulation_type_check CHECK (((simulation_type)::text = ANY ((ARRAY['reorganization'::character varying, 'merge'::character varying, 'split'::character varying, 'vehicle_change'::character varying])::text[]))),
     CONSTRAINT route_simulations_status_check CHECK (((status)::text = ANY ((ARRAY['generated'::character varying, 'proposed'::character varying, 'pending_factory_approval'::character varying, 'approved'::character varying, 'scheduled'::character varying, 'implemented'::character varying, 'rejected'::character varying, 'discarded'::character varying])::text[])))
 );
 
@@ -743,7 +688,6 @@ CREATE TABLE public.route_simulations (
 CREATE TABLE public.routes (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     tenant_id uuid NOT NULL,
-    client_id uuid NOT NULL,
     vehicle_id uuid NOT NULL,
     driver_id uuid NOT NULL,
     internal_code character varying(80) NOT NULL,
@@ -779,7 +723,7 @@ CREATE TABLE public.routes (
 -- Name: COLUMN routes.internal_code; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON COLUMN public.routes.internal_code IS 'Código interno imutável (R-<slug-cliente>-<seq>) gerado pelo sistema na criação. Identidade técnica para auditoria.';
+COMMENT ON COLUMN public.routes.internal_code IS 'Código interno imutável (R-<slug-tenant>-<seq>) gerado pelo sistema na criação. Identidade técnica para auditoria.';
 
 
 --
@@ -844,6 +788,17 @@ CREATE TABLE public.tenants (
     document character varying(14) NOT NULL,
     email character varying(255) NOT NULL,
     phone character varying(20),
+    slug character varying(60) NOT NULL,
+    address_street character varying(300) NOT NULL,
+    address_number character varying(20),
+    address_complement character varying(100),
+    address_neighborhood character varying(100),
+    address_city character varying(100) NOT NULL,
+    address_state character varying(2) NOT NULL,
+    address_zip character varying(8),
+    lat numeric(10,7) NOT NULL,
+    lng numeric(10,7) NOT NULL,
+    notes text,
     status character varying(20) DEFAULT 'active'::character varying NOT NULL,
     timezone character varying(50) DEFAULT 'America/Sao_Paulo'::character varying NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
@@ -851,6 +806,13 @@ CREATE TABLE public.tenants (
     ibge_municipio_id integer NOT NULL,
     CONSTRAINT tenants_status_check CHECK (((status)::text = ANY ((ARRAY['active'::character varying, 'suspended'::character varying])::text[])))
 );
+
+
+--
+-- Name: COLUMN tenants.slug; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.tenants.slug IS 'Slug do tenant (globalmente único); utilizado como componente do internal_code das rotas (Módulo 08).';
 
 
 --
@@ -992,14 +954,6 @@ COMMENT ON COLUMN public.vehicles.vehicle_category IS 'Categoria para validaçã
 
 ALTER TABLE ONLY public.audit_logs
     ADD CONSTRAINT audit_logs_pkey PRIMARY KEY (id);
-
-
---
--- Name: clients clients_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.clients
-    ADD CONSTRAINT clients_pkey PRIMARY KEY (id);
 
 
 --
@@ -1223,7 +1177,7 @@ ALTER TABLE ONLY public.route_generation_executions
 --
 
 ALTER TABLE ONLY public.route_internal_code_counters
-    ADD CONSTRAINT route_internal_code_counters_pkey PRIMARY KEY (tenant_id, client_id);
+    ADD CONSTRAINT route_internal_code_counters_pkey PRIMARY KEY (tenant_id);
 
 
 --
@@ -1272,22 +1226,6 @@ ALTER TABLE ONLY public.tenant_configs
 
 ALTER TABLE ONLY public.tenants
     ADD CONSTRAINT tenants_pkey PRIMARY KEY (id);
-
-
---
--- Name: clients uq_clients_tenant_document; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.clients
-    ADD CONSTRAINT uq_clients_tenant_document UNIQUE (tenant_id, document);
-
-
---
--- Name: clients uq_clients_tenant_slug; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.clients
-    ADD CONSTRAINT uq_clients_tenant_slug UNIQUE (tenant_id, slug);
 
 
 --
@@ -1499,6 +1437,14 @@ ALTER TABLE ONLY public.tenants
 
 
 --
+-- Name: tenants uq_tenants_slug; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.tenants
+    ADD CONSTRAINT uq_tenants_slug UNIQUE (slug);
+
+
+--
 -- Name: user_roles uq_user_role_tenant; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1592,27 +1538,6 @@ CREATE INDEX idx_audit_logs_tenant_ts ON public.audit_logs USING btree (tenant_i
 
 
 --
--- Name: idx_clients_tenant; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_clients_tenant ON public.clients USING btree (tenant_id);
-
-
---
--- Name: idx_clients_tenant_name; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_clients_tenant_name ON public.clients USING btree (tenant_id, name, id);
-
-
---
--- Name: idx_clients_tenant_status; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_clients_tenant_status ON public.clients USING btree (tenant_id, status);
-
-
---
 -- Name: idx_driver_cred_lookup; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -1659,13 +1584,6 @@ CREATE INDEX idx_driver_journeys_tenant_driver_status_date ON public.driver_jour
 --
 
 CREATE INDEX idx_drivers_tenant ON public.drivers USING btree (tenant_id);
-
-
---
--- Name: idx_drivers_tenant_cnh_expiry; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_drivers_tenant_cnh_expiry ON public.drivers USING btree (tenant_id, cnh_expiry) WHERE (cnh_expiry IS NOT NULL);
 
 
 --
@@ -1767,13 +1685,6 @@ CREATE INDEX idx_office_user_credentials_user ON public.office_user_credentials 
 
 
 --
--- Name: idx_operational_cost_events_occurrence_payload; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_operational_cost_events_occurrence_payload ON public.operational_cost_events USING btree (tenant_id, ((payload ->> 'occurrence_id'::text))) WHERE (payload ? 'occurrence_id'::text);
-
-
---
 -- Name: idx_operational_cost_events_refers; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -1799,13 +1710,6 @@ CREATE INDEX idx_operational_cost_events_tenant_vehicle_time ON public.operation
 --
 
 CREATE INDEX idx_passenger_device_tokens_tenant ON public.passenger_device_tokens USING btree (tenant_id);
-
-
---
--- Name: idx_passengers_client; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_passengers_client ON public.passengers USING btree (tenant_id, client_id);
 
 
 --
@@ -2005,13 +1909,6 @@ CREATE INDEX idx_route_simulation_results_tenant ON public.route_simulation_resu
 
 
 --
--- Name: idx_route_simulations_tenant_client; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_route_simulations_tenant_client ON public.route_simulations USING btree (tenant_id, client_id, created_at DESC);
-
-
---
 -- Name: idx_route_simulations_tenant_status; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -2037,20 +1934,6 @@ CREATE INDEX idx_routes_tenant ON public.routes USING btree (tenant_id);
 --
 
 CREATE INDEX idx_routes_tenant_approval_status ON public.routes USING btree (tenant_id, approval_status);
-
-
---
--- Name: idx_routes_tenant_client; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_routes_tenant_client ON public.routes USING btree (tenant_id, client_id);
-
-
---
--- Name: idx_routes_tenant_client_created_at; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_routes_tenant_client_created_at ON public.routes USING btree (tenant_id, client_id, created_at DESC, id DESC);
 
 
 --
@@ -2200,14 +2083,6 @@ ALTER TABLE ONLY public.audit_logs
 
 ALTER TABLE ONLY public.audit_logs
     ADD CONSTRAINT audit_logs_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
-
-
---
--- Name: clients clients_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.clients
-    ADD CONSTRAINT clients_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
 
 
 --
@@ -2531,14 +2406,6 @@ ALTER TABLE ONLY public.passenger_device_tokens
 
 
 --
--- Name: passengers passengers_client_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.passengers
-    ADD CONSTRAINT passengers_client_id_fkey FOREIGN KEY (client_id) REFERENCES public.clients(id);
-
-
---
 -- Name: passengers passengers_pickup_point_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2731,14 +2598,6 @@ ALTER TABLE ONLY public.route_generation_execution_routes
 
 
 --
--- Name: route_generation_executions route_generation_executions_client_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.route_generation_executions
-    ADD CONSTRAINT route_generation_executions_client_id_fkey FOREIGN KEY (client_id) REFERENCES public.clients(id);
-
-
---
 -- Name: route_generation_executions route_generation_executions_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2752,14 +2611,6 @@ ALTER TABLE ONLY public.route_generation_executions
 
 ALTER TABLE ONLY public.route_generation_executions
     ADD CONSTRAINT route_generation_executions_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
-
-
---
--- Name: route_internal_code_counters route_internal_code_counters_client_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.route_internal_code_counters
-    ADD CONSTRAINT route_internal_code_counters_client_id_fkey FOREIGN KEY (client_id) REFERENCES public.clients(id);
 
 
 --
@@ -2803,14 +2654,6 @@ ALTER TABLE ONLY public.route_simulation_results
 
 
 --
--- Name: route_simulations route_simulations_client_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.route_simulations
-    ADD CONSTRAINT route_simulations_client_id_fkey FOREIGN KEY (client_id) REFERENCES public.clients(id);
-
-
---
 -- Name: route_simulations route_simulations_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2832,14 +2675,6 @@ ALTER TABLE ONLY public.route_simulations
 
 ALTER TABLE ONLY public.route_simulations
     ADD CONSTRAINT route_simulations_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
-
-
---
--- Name: routes routes_client_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.routes
-    ADD CONSTRAINT routes_client_id_fkey FOREIGN KEY (client_id) REFERENCES public.clients(id);
 
 
 --
@@ -2952,11 +2787,6 @@ ALTER TABLE ONLY public.vehicle_status_changes
 
 ALTER TABLE ONLY public.vehicles
     ADD CONSTRAINT vehicles_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
-
-
---
--- PostgreSQL database dump complete
---
 
 
 DO $$
@@ -8599,47 +8429,28 @@ INSERT INTO public.permissions (id, code, description) VALUES ('dd5e959b-76e9-46
 INSERT INTO public.permissions (id, code, description) VALUES ('0031518c-5da9-4614-8a62-75d5e4a8c273', 'route.update', 'Editar rotas');
 INSERT INTO public.permissions (id, code, description) VALUES ('cac181fe-68ba-4826-88d3-7c9f72ba6cc9', 'route.deactivate', 'Desativar rotas');
 INSERT INTO public.permissions (id, code, description) VALUES ('1c1878d5-f019-4a50-bf34-c84a8e5a146b', 'cost.fuel.create', 'Lançar abastecimento');
-INSERT INTO public.permissions (id, code, description) VALUES ('04edc53f-0830-46dc-8c3c-f7a2cd588b4a', 'cost.maintenance.create', 'Lançar manutenção');
-INSERT INTO public.permissions (id, code, description) VALUES ('43ffb232-f993-4e61-8379-35527eece4a6', 'cost.fixed.create', 'Lançar custos fixos');
 INSERT INTO public.permissions (id, code, description) VALUES ('dd3601af-197f-42bf-8d82-bc1d097eca79', 'cost.read', 'Ver custos operacionais');
-INSERT INTO public.permissions (id, code, description) VALUES ('81f10365-f768-40e4-811f-253fff68109b', 'cost.reversal.create', 'Criar estorno');
-INSERT INTO public.permissions (id, code, description) VALUES ('e7c0903c-0b9e-4b2d-9406-e36cdfc4017f', 'revenue.read', 'Ver receita/margem');
-INSERT INTO public.permissions (id, code, description) VALUES ('0553ed8b-ee7c-4754-b006-6423fe61cb89', 'revenue.manage', 'Gerir ContratoReceita');
-INSERT INTO public.permissions (id, code, description) VALUES ('82727b45-8eda-44a1-9f83-be3b42bc4bdf', 'consolidation.execute', 'Executar consolidação');
 INSERT INTO public.permissions (id, code, description) VALUES ('9752d1af-48c1-4a20-97df-beb0ea7e5035', 'simulation.request', 'Solicitar simulação');
 INSERT INTO public.permissions (id, code, description) VALUES ('e8be1dd0-e481-4623-ae03-32a61788e65e', 'recommendation.read', 'Ver recomendações/insights');
 INSERT INTO public.permissions (id, code, description) VALUES ('b43dfeac-1985-4a6c-a80d-7b341ce3fdc0', 'monitoring.read', 'Ver monitoramento');
 INSERT INTO public.permissions (id, code, description) VALUES ('49bef491-d174-4e3e-9d3f-f44031695248', 'dashboard.read', 'Ver dashboard');
-INSERT INTO public.permissions (id, code, description) VALUES ('fb12d9fb-26c5-4b4f-825e-489337aef7ba', 'dashboard.financial', 'Ver dashboard com margem');
 INSERT INTO public.permissions (id, code, description) VALUES ('73442b32-d026-422f-a1d1-1e3372d163e9', 'import.execute', 'Executar importação');
 INSERT INTO public.permissions (id, code, description) VALUES ('b8659986-2fde-4c5e-84d8-f05e00409745', 'audit.read', 'Ver auditoria');
 INSERT INTO public.permissions (id, code, description) VALUES ('d1752108-2581-41c4-b7b3-c57118f1bb92', 'journey.manage', 'Gerenciar jornada (driver)');
 INSERT INTO public.permissions (id, code, description) VALUES ('2d907640-b5d9-4772-9931-e140baa0b84f', 'tracking.read', 'Ver posição/ETA (passenger)');
 INSERT INTO public.permissions (id, code, description) VALUES ('5767e5fc-bf45-46c3-9e67-c9a8f7734e29', 'vehicle.manage', 'Alterar status operacional do veículo');
-INSERT INTO public.permissions (id, code, description) VALUES ('4e8f78e0-32ab-464e-8738-a8f14558a0d0', 'cost.fixed.read', 'Ver custos fixos por veículo');
-INSERT INTO public.permissions (id, code, description) VALUES ('346b9915-bf10-49f4-806b-2d2cd236e857', 'cost.fixed.update', 'Editar custos fixos');
-INSERT INTO public.permissions (id, code, description) VALUES ('f19024d1-8017-4074-b021-1c92880b13a0', 'cost.fixed.manage', 'Encerrar custos fixos');
 INSERT INTO public.permissions (id, code, description) VALUES ('1cc4e93d-2427-439b-afbb-ebd336b22bca', 'driver.update', 'Editar dados cadastrais do motorista');
-INSERT INTO public.permissions (id, code, description) VALUES ('660809c7-4d1e-4a40-bbf3-c6d23252430d', 'cost.driver.read', 'Ver custos mensais do motorista');
-INSERT INTO public.permissions (id, code, description) VALUES ('7a7ac8d9-69b9-4978-96fc-0235e6a27e11', 'cost.driver.create', 'Lançar custo mensal do motorista');
-INSERT INTO public.permissions (id, code, description) VALUES ('3495c08c-fd75-488a-a367-782d8974f527', 'cost.driver.correct', 'Corrigir custo mensal (ledger)');
 INSERT INTO public.permissions (id, code, description) VALUES ('4588f01d-9fd5-4f06-ae1d-2f60d15cecfe', 'route.publish', 'Publicar rotas e aprovar excedente de duração estimada');
 INSERT INTO public.permissions (id, code, description) VALUES ('c87ff371-9d24-47d9-a519-e5c898106e45', 'passenger.update', 'Atualizar passageiros e mover entre pontos de coleta');
 INSERT INTO public.permissions (id, code, description) VALUES ('3f90e072-b362-4a32-968e-fef0ef56cbcf', 'passenger.manage', 'Gerir ativação, reordenar pontos e estado de pontos de coleta');
 INSERT INTO public.permissions (id, code, description) VALUES ('267379c7-50e2-492d-b97a-357e26302245', 'tenant.create', 'Criar tenant (apenas plataforma)');
 INSERT INTO public.permissions (id, code, description) VALUES ('d5bfe441-612f-434d-b465-77f96fb93d24', 'tenant.manage', 'Editar tenant e configurações');
-INSERT INTO public.permissions (id, code, description) VALUES ('639927ca-1860-4b43-bb3f-59562b75c937', 'revenue_contract.values.read', 'Ver valores monetários do contrato de receita (unit_value / global_value)');
-INSERT INTO public.permissions (id, code, description) VALUES ('8604e292-55d3-4975-95d2-39d09b85d945', 'client.read', 'Ver clientes (fábricas / locais de trabalho)');
-INSERT INTO public.permissions (id, code, description) VALUES ('3a2f9afa-3213-41b8-9cac-6a3a2afc4834', 'client.create', 'Criar clientes');
-INSERT INTO public.permissions (id, code, description) VALUES ('ca32972a-3529-451b-8c9f-0423ed4d6214', 'client.update', 'Editar clientes');
-INSERT INTO public.permissions (id, code, description) VALUES ('a20d52a9-b8c4-4a3b-9b91-9c11066e6353', 'client.manage', 'Gerir clientes (ativar/desativar)');
 INSERT INTO public.permissions (id, code, description) VALUES ('7c1d5fac-7cff-46eb-badb-95ae9276789a', 'route.generate', 'Disparar motor de geração/encaixe de rotas e regenerar propostas');
 INSERT INTO public.permissions (id, code, description) VALUES ('e0ff6bc6-e9fb-41c6-a806-b6e9bf3a37a4', 'route.approve_proposal', 'Aprovar rota em estado de proposta (Proposta de Rota → operacional)');
 INSERT INTO public.permissions (id, code, description) VALUES ('1f6e30f0-4675-4f9a-91d5-222e5697c1d1', 'route.reject_proposal', 'Rejeitar rota em estado de proposta (sem persistência de motivo)');
 INSERT INTO public.permissions (id, code, description) VALUES ('5ae5c841-a842-4909-9f21-bae630949dc4', 'route.reorder_stops', 'Reordenar paradas na rota (motor 6.2)');
 INSERT INTO public.permissions (id, code, description) VALUES ('4023f8ea-3161-4412-9ae0-661f5d489dfe', 'passenger.bag.read', 'Listar e filtrar colaboradores sem rota (bolsa)');
 INSERT INTO public.permissions (id, code, description) VALUES ('a42278be-2352-4956-b4f8-7ef1ca231830', 'passenger.move_route', 'Mover colaborador entre rotas / da bolsa para rota');
-INSERT INTO public.permissions (id, code, description) VALUES ('957c1134-8d1f-45f6-a468-3b1d65f12ee1', 'consolidation.read', 'Ver consolidações e resultados');
 INSERT INTO public.permissions (id, code, description) VALUES ('b2f87c56-0649-4e03-bc82-76e125a53514', 'audit.export', 'Solicitar exportação da trilha de auditoria');
 INSERT INTO public.permissions (id, code, description) VALUES ('851c2a7d-8651-4314-ba0a-b1d623ababfa', 'cost.alert.review', 'Revisar alertas de consumo anômalo (km/L)');
 INSERT INTO public.permissions (id, code, description) VALUES ('cfb32644-a71c-4823-82fd-1fa842e511ca', 'occurrence.read', 'Visualizar ocorrências operacionais');
@@ -8653,10 +8464,10 @@ INSERT INTO public.permissions (id, code, description) VALUES ('bb2d3c6d-c6d5-45
 INSERT INTO public.roles (id, name, scope, description) VALUES ('2fa5d3b6-d36b-4d76-97bd-318dfabc9b3e', 'platform_admin', 'platform', 'Administrador da plataforma');
 INSERT INTO public.roles (id, name, scope, description) VALUES ('5f16f8c7-a9f6-4904-92e6-0b566b875883', 'platform_operations', 'platform', 'Suporte operacional');
 INSERT INTO public.roles (id, name, scope, description) VALUES ('9bd6842c-1c45-43aa-9d4b-f1725fc3fdb3', 'platform_finance', 'platform', 'Faturamento da plataforma');
+INSERT INTO public.roles (id, name, scope, description) VALUES ('532b3919-16ae-4d7b-8aba-4efc29271cfe', 'finance', 'tenant', 'Financeiro');
 INSERT INTO public.roles (id, name, scope, description) VALUES ('fb1e8da0-022d-4da5-aaad-b61e8cfb59d6', 'platform_analyst', 'platform', 'Analista cross-tenant');
 INSERT INTO public.roles (id, name, scope, description) VALUES ('d46d125b-d39e-4d6a-a796-d08780be86d3', 'tenant_admin', 'tenant', 'Administrador do tenant');
 INSERT INTO public.roles (id, name, scope, description) VALUES ('47b45781-7815-4a1a-9ed6-f69dd5a958b7', 'route_manager', 'tenant', 'Gerente de rotas');
-INSERT INTO public.roles (id, name, scope, description) VALUES ('532b3919-16ae-4d7b-8aba-4efc29271cfe', 'finance', 'tenant', 'Financeiro');
 INSERT INTO public.roles (id, name, scope, description) VALUES ('184f8918-e8dc-4661-bce4-02526497df4f', 'operations', 'tenant', 'Operador/frentista');
 INSERT INTO public.roles (id, name, scope, description) VALUES ('0f9f8831-aee0-4b96-a1d6-87d02f2faa7d', 'viewer', 'tenant', 'Somente leitura');
 INSERT INTO public.roles (id, name, scope, description) VALUES ('0e86795f-c3a5-41fa-b1cc-bc20993e1ba5', 'driver', 'tenant', 'Motorista');
@@ -8689,18 +8500,11 @@ INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('0ff4d9
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('d348bdd2-6366-4aa2-a0dd-087092e2ecb4', 'd46d125b-d39e-4d6a-a796-d08780be86d3', '0031518c-5da9-4614-8a62-75d5e4a8c273');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('51724827-1789-41fe-9649-5ae5ecff9d42', 'd46d125b-d39e-4d6a-a796-d08780be86d3', 'cac181fe-68ba-4826-88d3-7c9f72ba6cc9');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('78d33713-71b0-45e3-af22-51e2d58f2ec9', 'd46d125b-d39e-4d6a-a796-d08780be86d3', '1c1878d5-f019-4a50-bf34-c84a8e5a146b');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('aa1aa06e-994b-46e3-929c-0258e7dbeaf6', 'd46d125b-d39e-4d6a-a796-d08780be86d3', '04edc53f-0830-46dc-8c3c-f7a2cd588b4a');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('6649de30-6798-4477-83b4-c6c672929036', 'd46d125b-d39e-4d6a-a796-d08780be86d3', '43ffb232-f993-4e61-8379-35527eece4a6');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('43476406-7c2b-4927-88a7-1f5246709d50', 'd46d125b-d39e-4d6a-a796-d08780be86d3', 'dd3601af-197f-42bf-8d82-bc1d097eca79');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('12d11b25-a45b-4bee-8124-3d4d8dfadbdc', 'd46d125b-d39e-4d6a-a796-d08780be86d3', '81f10365-f768-40e4-811f-253fff68109b');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('39ac4e45-5f87-483b-a402-4249db281d2d', 'd46d125b-d39e-4d6a-a796-d08780be86d3', 'e7c0903c-0b9e-4b2d-9406-e36cdfc4017f');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('4780dfb6-a498-4f94-9a87-e279676ae50d', 'd46d125b-d39e-4d6a-a796-d08780be86d3', '0553ed8b-ee7c-4754-b006-6423fe61cb89');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('48a221bc-3413-494c-aa0d-5eb389c89bdc', 'd46d125b-d39e-4d6a-a796-d08780be86d3', '82727b45-8eda-44a1-9f83-be3b42bc4bdf');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('1e7d5adb-a5b7-401f-b2e7-38e8c48483f1', 'd46d125b-d39e-4d6a-a796-d08780be86d3', '9752d1af-48c1-4a20-97df-beb0ea7e5035');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('2e3ea82b-be0b-40a6-8e87-89b84a6ca1bb', 'd46d125b-d39e-4d6a-a796-d08780be86d3', 'e8be1dd0-e481-4623-ae03-32a61788e65e');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('f2944280-efaa-4fc9-99b2-4233c7257cad', 'd46d125b-d39e-4d6a-a796-d08780be86d3', 'b43dfeac-1985-4a6c-a80d-7b341ce3fdc0');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('34885575-2c8c-4be4-8db1-5e449f6e36dd', 'd46d125b-d39e-4d6a-a796-d08780be86d3', '49bef491-d174-4e3e-9d3f-f44031695248');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('56248bd7-f855-4b99-a416-c7b7e179aac3', 'd46d125b-d39e-4d6a-a796-d08780be86d3', 'fb12d9fb-26c5-4b4f-825e-489337aef7ba');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('de25f07a-6d1d-4b79-8e8f-a5306f5616fc', 'd46d125b-d39e-4d6a-a796-d08780be86d3', '73442b32-d026-422f-a1d1-1e3372d163e9');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('dac489af-77b9-4b7c-b0e4-f01a71fd4478', 'd46d125b-d39e-4d6a-a796-d08780be86d3', 'b8659986-2fde-4c5e-84d8-f05e00409745');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('7cf4bb04-ac4f-465e-bd4d-abf61d231e04', '47b45781-7815-4a1a-9ed6-f69dd5a958b7', '3663597b-3f63-49b1-8633-6aa68059b20b');
@@ -8723,31 +8527,13 @@ INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('2abcaf
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('265c4017-cece-4b7e-88cf-257e8272ad5d', '47b45781-7815-4a1a-9ed6-f69dd5a958b7', 'b43dfeac-1985-4a6c-a80d-7b341ce3fdc0');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('a8cd5bce-f697-41aa-b524-852a4db26b06', '47b45781-7815-4a1a-9ed6-f69dd5a958b7', '49bef491-d174-4e3e-9d3f-f44031695248');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('5762a7bf-8e45-492f-ab5a-f30447bd3975', '47b45781-7815-4a1a-9ed6-f69dd5a958b7', '73442b32-d026-422f-a1d1-1e3372d163e9');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('454fc352-f7e7-4ba9-8046-d17ce41cd25f', '532b3919-16ae-4d7b-8aba-4efc29271cfe', '3663597b-3f63-49b1-8633-6aa68059b20b');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('d1fd8b71-13af-46e9-a21e-be007ffadf9f', '532b3919-16ae-4d7b-8aba-4efc29271cfe', '5b665a9f-6835-46d0-a5a2-152826a008f7');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('6cac66ea-1136-4d1c-9ae5-a20f8428ce69', '532b3919-16ae-4d7b-8aba-4efc29271cfe', 'd7b58dee-0415-49aa-807e-ead1c465799b');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('d2e44bcd-5b42-4dea-b8d4-ee61ee34ffac', '532b3919-16ae-4d7b-8aba-4efc29271cfe', '76229b53-2dfd-4e94-8c6f-4470ee9ccebf');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('81a91ad8-fff0-47d7-80b6-25cfb75eac26', '532b3919-16ae-4d7b-8aba-4efc29271cfe', 'a977bef3-8a90-4700-9667-69a74b7aa891');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('cbb44a0e-052b-43f7-8247-24bf7d950bc9', '532b3919-16ae-4d7b-8aba-4efc29271cfe', 'dd5e959b-76e9-4643-99f5-8319250c74de');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('f38f63d2-a71a-40b3-8a8f-61627cc89e79', '532b3919-16ae-4d7b-8aba-4efc29271cfe', 'dd3601af-197f-42bf-8d82-bc1d097eca79');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('8a0564de-110d-4a21-8a21-cea582172012', '532b3919-16ae-4d7b-8aba-4efc29271cfe', '81f10365-f768-40e4-811f-253fff68109b');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('a6612d5b-23c1-4741-aebb-8144c60fc0f6', '532b3919-16ae-4d7b-8aba-4efc29271cfe', 'e7c0903c-0b9e-4b2d-9406-e36cdfc4017f');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('2fa0e1b0-a018-4ad3-a053-2f747833c70f', '532b3919-16ae-4d7b-8aba-4efc29271cfe', '0553ed8b-ee7c-4754-b006-6423fe61cb89');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('6781290b-7654-4627-b5c3-a04394045634', '532b3919-16ae-4d7b-8aba-4efc29271cfe', '82727b45-8eda-44a1-9f83-be3b42bc4bdf');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('65110251-da93-4bb3-89de-07da78eb6a1e', '532b3919-16ae-4d7b-8aba-4efc29271cfe', '9752d1af-48c1-4a20-97df-beb0ea7e5035');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('7ed12bf1-7d9b-4d1c-a87f-18051c27ddcc', '532b3919-16ae-4d7b-8aba-4efc29271cfe', 'e8be1dd0-e481-4623-ae03-32a61788e65e');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('1e689c0e-fb1b-4667-a05b-59343190ac8d', '532b3919-16ae-4d7b-8aba-4efc29271cfe', '49bef491-d174-4e3e-9d3f-f44031695248');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('c40c0259-2666-45fa-9d6c-565fbb33ee9d', '532b3919-16ae-4d7b-8aba-4efc29271cfe', 'fb12d9fb-26c5-4b4f-825e-489337aef7ba');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('acea81c3-fddf-48ee-8ae7-bdf973420333', '184f8918-e8dc-4661-bce4-02526497df4f', '3663597b-3f63-49b1-8633-6aa68059b20b');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('4227fbc5-065e-42b3-977a-fef6b4acbeaf', '184f8918-e8dc-4661-bce4-02526497df4f', 'd7b58dee-0415-49aa-807e-ead1c465799b');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('07ee045e-1f91-41b1-9fb7-6c36c446306a', '184f8918-e8dc-4661-bce4-02526497df4f', '76229b53-2dfd-4e94-8c6f-4470ee9ccebf');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('0d4d9f88-b653-42b5-89ca-19a48868f804', '184f8918-e8dc-4661-bce4-02526497df4f', 'a977bef3-8a90-4700-9667-69a74b7aa891');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('98f3563f-7e75-4c6f-9c24-5f061171f2a2', '184f8918-e8dc-4661-bce4-02526497df4f', 'dd5e959b-76e9-4643-99f5-8319250c74de');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('41800747-58db-4363-936c-64e249f7a48f', '184f8918-e8dc-4661-bce4-02526497df4f', '1c1878d5-f019-4a50-bf34-c84a8e5a146b');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('925053cd-4e0a-4760-ac07-b7755fbc1ce1', '184f8918-e8dc-4661-bce4-02526497df4f', '04edc53f-0830-46dc-8c3c-f7a2cd588b4a');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('a625ee0f-9d4a-4f00-9831-f3e612d798e5', '184f8918-e8dc-4661-bce4-02526497df4f', '43ffb232-f993-4e61-8379-35527eece4a6');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('2a461326-6e59-40a1-8219-06c493c75aa2', '184f8918-e8dc-4661-bce4-02526497df4f', 'dd3601af-197f-42bf-8d82-bc1d097eca79');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('8a1beb80-09f2-47ed-a8ed-63dfe182e6aa', '184f8918-e8dc-4661-bce4-02526497df4f', '81f10365-f768-40e4-811f-253fff68109b');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('099e917f-6ae4-4f2a-8fa3-ac6c61973020', '0f9f8831-aee0-4b96-a1d6-87d02f2faa7d', '3663597b-3f63-49b1-8633-6aa68059b20b');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('4fd54678-0575-4bcd-9598-59120f7e4cbb', '0f9f8831-aee0-4b96-a1d6-87d02f2faa7d', '5b665a9f-6835-46d0-a5a2-152826a008f7');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('fe1c0644-8934-4229-9f07-1e8d4ce160b4', '0f9f8831-aee0-4b96-a1d6-87d02f2faa7d', 'd7b58dee-0415-49aa-807e-ead1c465799b');
@@ -8769,31 +8555,12 @@ INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('23331a
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('14650611-695e-4251-a6bb-1ed5e4a089a5', '2fa5d3b6-d36b-4d76-97bd-318dfabc9b3e', '69f20212-be0f-401f-8772-5aa8265c07b1');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('380104c8-9a0a-4191-b4ed-2c7db9d97218', '2fa5d3b6-d36b-4d76-97bd-318dfabc9b3e', '97340aa4-f1b8-41d4-82fd-978d0b7455e7');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('9e848b4e-9b48-46b1-b330-745a976667b0', 'd46d125b-d39e-4d6a-a796-d08780be86d3', '5767e5fc-bf45-46c3-9e67-c9a8f7734e29');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('b093791a-69da-48e4-8e42-f27d5f3de82f', 'd46d125b-d39e-4d6a-a796-d08780be86d3', '4e8f78e0-32ab-464e-8738-a8f14558a0d0');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('f06312e1-8a89-4001-93f2-88ff17681146', 'd46d125b-d39e-4d6a-a796-d08780be86d3', '346b9915-bf10-49f4-806b-2d2cd236e857');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('6933cfb1-5c7e-4bcf-a697-287a192590a2', 'd46d125b-d39e-4d6a-a796-d08780be86d3', 'f19024d1-8017-4074-b021-1c92880b13a0');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('9dad0e6e-b34d-4a7b-a419-2e17acc77638', '184f8918-e8dc-4661-bce4-02526497df4f', '55428ba5-ae8f-43cc-8235-560f8c37a0a8');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('2b790cd7-4000-434d-ad5b-7cb232bcb7d0', '184f8918-e8dc-4661-bce4-02526497df4f', 'c944ca52-087e-4bc4-840e-c3048d957df9');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('95e89253-e9b0-4c38-9c8e-b435510b24f4', '184f8918-e8dc-4661-bce4-02526497df4f', '7170296e-ad45-49ef-a04a-60d6b2635ddb');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('f06967fb-d3a3-4026-b8aa-04a7c02f26fa', '184f8918-e8dc-4661-bce4-02526497df4f', '5767e5fc-bf45-46c3-9e67-c9a8f7734e29');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('89f538c9-da0d-4b8d-9085-5cc56f0c85af', '184f8918-e8dc-4661-bce4-02526497df4f', '4e8f78e0-32ab-464e-8738-a8f14558a0d0');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('ef32a7c6-31c5-4cf7-9911-ebfdf8c0aaec', '184f8918-e8dc-4661-bce4-02526497df4f', '346b9915-bf10-49f4-806b-2d2cd236e857');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('3f366aeb-1a75-4661-b963-732fa0abccc2', '184f8918-e8dc-4661-bce4-02526497df4f', 'f19024d1-8017-4074-b021-1c92880b13a0');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('109bedb7-b4f3-4b8f-8325-807d87ca2fca', '532b3919-16ae-4d7b-8aba-4efc29271cfe', '43ffb232-f993-4e61-8379-35527eece4a6');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('d27cfdf9-d4f9-4c1a-babc-54d7df02a0e2', '532b3919-16ae-4d7b-8aba-4efc29271cfe', '4e8f78e0-32ab-464e-8738-a8f14558a0d0');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('c371eeee-a8fa-4377-89c7-a1f095482c35', '532b3919-16ae-4d7b-8aba-4efc29271cfe', '346b9915-bf10-49f4-806b-2d2cd236e857');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('c4ce23af-8c45-46b2-9f21-2ef67e66f798', '532b3919-16ae-4d7b-8aba-4efc29271cfe', 'f19024d1-8017-4074-b021-1c92880b13a0');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('24f70400-fdd2-4995-904b-691083ade7d7', 'd46d125b-d39e-4d6a-a796-d08780be86d3', '1cc4e93d-2427-439b-afbb-ebd336b22bca');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('d221c83c-f444-4747-be12-f2d37b47c05f', 'd46d125b-d39e-4d6a-a796-d08780be86d3', '660809c7-4d1e-4a40-bbf3-c6d23252430d');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('ce2149ac-ae55-4910-bbf6-f13ac6d72685', 'd46d125b-d39e-4d6a-a796-d08780be86d3', '7a7ac8d9-69b9-4978-96fc-0235e6a27e11');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('223628d4-f591-46e0-8fe2-7456c4096f02', 'd46d125b-d39e-4d6a-a796-d08780be86d3', '3495c08c-fd75-488a-a367-782d8974f527');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('49ac190a-99d8-43d2-8262-5ada4d275a99', '47b45781-7815-4a1a-9ed6-f69dd5a958b7', '1cc4e93d-2427-439b-afbb-ebd336b22bca');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('8d4e27d5-6894-4db6-9a01-43a6ce4558ab', '47b45781-7815-4a1a-9ed6-f69dd5a958b7', '660809c7-4d1e-4a40-bbf3-c6d23252430d');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('ba262d97-4fe2-4102-93a8-4e3b7a72cc72', '184f8918-e8dc-4661-bce4-02526497df4f', '660809c7-4d1e-4a40-bbf3-c6d23252430d');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('22fc41b9-6ccc-4be2-8d76-aa3413010026', '184f8918-e8dc-4661-bce4-02526497df4f', '7a7ac8d9-69b9-4978-96fc-0235e6a27e11');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('f725ac23-7380-4a50-9168-aaad1813f842', '532b3919-16ae-4d7b-8aba-4efc29271cfe', '660809c7-4d1e-4a40-bbf3-c6d23252430d');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('adaa3bc3-3ebc-4aa9-bee3-3c76a8d8e827', '532b3919-16ae-4d7b-8aba-4efc29271cfe', '7a7ac8d9-69b9-4978-96fc-0235e6a27e11');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('632e055e-cc01-4fb9-9445-a98a00f37179', '532b3919-16ae-4d7b-8aba-4efc29271cfe', '3495c08c-fd75-488a-a367-782d8974f527');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('440b63e1-bc20-4db8-a65f-b1acdec99a06', 'd46d125b-d39e-4d6a-a796-d08780be86d3', '4588f01d-9fd5-4f06-ae1d-2f60d15cecfe');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('bf878847-ac6e-40a3-8b58-3dd342f757c5', '47b45781-7815-4a1a-9ed6-f69dd5a958b7', '4588f01d-9fd5-4f06-ae1d-2f60d15cecfe');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('05706167-64c4-43ed-b1df-c824d65717b0', 'd46d125b-d39e-4d6a-a796-d08780be86d3', 'c87ff371-9d24-47d9-a519-e5c898106e45');
@@ -8803,17 +8570,6 @@ INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('5cb2cb
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('5a36b291-82b3-422f-adc5-30b5799110d0', '2fa5d3b6-d36b-4d76-97bd-318dfabc9b3e', '267379c7-50e2-492d-b97a-357e26302245');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('548741ec-598e-4f05-bbf7-9e0f16d5a3f7', '2fa5d3b6-d36b-4d76-97bd-318dfabc9b3e', 'd5bfe441-612f-434d-b465-77f96fb93d24');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('ae5b2066-4bf5-4d54-b7b4-05ac437f9af8', 'd46d125b-d39e-4d6a-a796-d08780be86d3', 'd5bfe441-612f-434d-b465-77f96fb93d24');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('83b75f4a-27c1-468d-beb0-f6dec40b49f7', 'd46d125b-d39e-4d6a-a796-d08780be86d3', '639927ca-1860-4b43-bb3f-59562b75c937');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('5d1696f1-1c5a-46c9-9ede-07b8db8376c2', '532b3919-16ae-4d7b-8aba-4efc29271cfe', '639927ca-1860-4b43-bb3f-59562b75c937');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('f4454488-a50c-4ab8-a5d6-7b90feaff12e', 'd46d125b-d39e-4d6a-a796-d08780be86d3', '8604e292-55d3-4975-95d2-39d09b85d945');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('544c8968-6c09-4cd1-8b58-dc0b88f062e4', 'd46d125b-d39e-4d6a-a796-d08780be86d3', '3a2f9afa-3213-41b8-9cac-6a3a2afc4834');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('fbe25b4e-eb6c-4b67-aee3-683b205004eb', 'd46d125b-d39e-4d6a-a796-d08780be86d3', 'ca32972a-3529-451b-8c9f-0423ed4d6214');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('59cef34e-ae8d-4c00-a38c-79bd82d14096', 'd46d125b-d39e-4d6a-a796-d08780be86d3', 'a20d52a9-b8c4-4a3b-9b91-9c11066e6353');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('5420c926-9dc8-47f9-a56a-bbe56f69afd0', '47b45781-7815-4a1a-9ed6-f69dd5a958b7', '8604e292-55d3-4975-95d2-39d09b85d945');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('573751be-2a6d-47be-909c-b68d5a6b83bd', '47b45781-7815-4a1a-9ed6-f69dd5a958b7', '3a2f9afa-3213-41b8-9cac-6a3a2afc4834');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('317af10b-ba53-41da-acd5-083540e7121c', '47b45781-7815-4a1a-9ed6-f69dd5a958b7', 'ca32972a-3529-451b-8c9f-0423ed4d6214');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('57e25e36-c1b8-4776-be2f-385b30f07db9', '532b3919-16ae-4d7b-8aba-4efc29271cfe', '8604e292-55d3-4975-95d2-39d09b85d945');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('0f202c02-07f7-45ad-90dc-df771e87d45a', '0f9f8831-aee0-4b96-a1d6-87d02f2faa7d', '8604e292-55d3-4975-95d2-39d09b85d945');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('69149994-ad63-4cd8-b483-b760cf46bd69', '47b45781-7815-4a1a-9ed6-f69dd5a958b7', '7c1d5fac-7cff-46eb-badb-95ae9276789a');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('050f88e0-765a-4e35-9646-e62071e72a62', '47b45781-7815-4a1a-9ed6-f69dd5a958b7', 'e0ff6bc6-e9fb-41c6-a806-b6e9bf3a37a4');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('1a465bfb-d0cc-4e86-a09f-6f25f1373115', '47b45781-7815-4a1a-9ed6-f69dd5a958b7', '1f6e30f0-4675-4f9a-91d5-222e5697c1d1');
@@ -8826,48 +8582,36 @@ INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('faa57a
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('e40df9d7-b346-45b8-9f18-a076c4b9ef1a', 'd46d125b-d39e-4d6a-a796-d08780be86d3', '5ae5c841-a842-4909-9f21-bae630949dc4');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('da25eb1d-3c2c-43e6-84f6-d25acf87f08d', 'd46d125b-d39e-4d6a-a796-d08780be86d3', '4023f8ea-3161-4412-9ae0-661f5d489dfe');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('e2733698-8440-47f4-a5d7-123cf5958309', 'd46d125b-d39e-4d6a-a796-d08780be86d3', 'a42278be-2352-4956-b4f8-7ef1ca231830');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('cac7f93b-8be0-4dfb-9bb0-9f8fbd368ec2', 'd46d125b-d39e-4d6a-a796-d08780be86d3', '957c1134-8d1f-45f6-a468-3b1d65f12ee1');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('4ad61faa-504d-4624-abbd-602a1f68189f', '47b45781-7815-4a1a-9ed6-f69dd5a958b7', '957c1134-8d1f-45f6-a468-3b1d65f12ee1');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('9bab5024-a27e-44c0-97bc-d9d096a9caca', '532b3919-16ae-4d7b-8aba-4efc29271cfe', '957c1134-8d1f-45f6-a468-3b1d65f12ee1');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('0170ef96-4ae9-4591-bd48-1fcbc71fec39', '184f8918-e8dc-4661-bce4-02526497df4f', '957c1134-8d1f-45f6-a468-3b1d65f12ee1');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('780083e6-c1e5-44dc-a922-d1af49a5cfb6', 'd46d125b-d39e-4d6a-a796-d08780be86d3', 'b2f87c56-0649-4e03-bc82-76e125a53514');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('faf7596d-2109-44fe-bf05-8b1dc960b2dc', '2fa5d3b6-d36b-4d76-97bd-318dfabc9b3e', 'b8659986-2fde-4c5e-84d8-f05e00409745');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('7e17c5c6-0ccd-493a-98f2-261d6bc9685c', '2fa5d3b6-d36b-4d76-97bd-318dfabc9b3e', 'b2f87c56-0649-4e03-bc82-76e125a53514');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('b4d72fe7-10e0-4cab-9d43-3692d28a177e', '5f16f8c7-a9f6-4904-92e6-0b566b875883', 'b8659986-2fde-4c5e-84d8-f05e00409745');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('d1e46fa1-0a2e-430e-8c33-735b90d283ef', 'd46d125b-d39e-4d6a-a796-d08780be86d3', '851c2a7d-8651-4314-ba0a-b1d623ababfa');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('7e18c40f-093d-4685-bbe8-59d369c28bd8', '532b3919-16ae-4d7b-8aba-4efc29271cfe', '851c2a7d-8651-4314-ba0a-b1d623ababfa');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('152c0ac7-2953-41f4-80af-ccbdeaf826db', '184f8918-e8dc-4661-bce4-02526497df4f', '851c2a7d-8651-4314-ba0a-b1d623ababfa');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('a58ef869-c339-44fe-b5b1-042bea86be33', 'd46d125b-d39e-4d6a-a796-d08780be86d3', 'cfb32644-a71c-4823-82fd-1fa842e511ca');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('21271fad-fd9a-4643-98db-e3e67653fe31', '47b45781-7815-4a1a-9ed6-f69dd5a958b7', 'cfb32644-a71c-4823-82fd-1fa842e511ca');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('5a91b8de-1e9e-47c4-b735-0171f85d692a', '532b3919-16ae-4d7b-8aba-4efc29271cfe', 'cfb32644-a71c-4823-82fd-1fa842e511ca');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('a5ceb89c-f275-4f2e-a871-bd9be023f8c7', '184f8918-e8dc-4661-bce4-02526497df4f', 'cfb32644-a71c-4823-82fd-1fa842e511ca');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('1fb711ef-e2fe-420f-be56-268c0f5d078a', '0f9f8831-aee0-4b96-a1d6-87d02f2faa7d', 'cfb32644-a71c-4823-82fd-1fa842e511ca');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('88ef1ba5-3fe7-46e1-9286-f163de57740f', 'd46d125b-d39e-4d6a-a796-d08780be86d3', 'bb2d3c6d-c6d5-4579-b672-a47672bbdf0e');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('1f8f2bf1-1fca-4567-8420-8e2854681d03', '532b3919-16ae-4d7b-8aba-4efc29271cfe', 'bb2d3c6d-c6d5-4579-b672-a47672bbdf0e');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('f30b9941-8540-4036-a5b3-214a8cded52f', '184f8918-e8dc-4661-bce4-02526497df4f', 'bb2d3c6d-c6d5-4579-b672-a47672bbdf0e');
 
+
+INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('454fc352-f7e7-4ba9-8046-d17ce41cd25f', '532b3919-16ae-4d7b-8aba-4efc29271cfe', '3663597b-3f63-49b1-8633-6aa68059b20b');
+INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('d1fd8b71-13af-46e9-a21e-be007ffadf9f', '532b3919-16ae-4d7b-8aba-4efc29271cfe', '5b665a9f-6835-46d0-a5a2-152826a008f7');
+INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('6cac66ea-1136-4d1c-9ae5-a20f8428ce69', '532b3919-16ae-4d7b-8aba-4efc29271cfe', 'd7b58dee-0415-49aa-807e-ead1c465799b');
+INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('d2e44bcd-5b42-4dea-b8d4-ee61ee34ffac', '532b3919-16ae-4d7b-8aba-4efc29271cfe', '76229b53-2dfd-4e94-8c6f-4470ee9ccebf');
+INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('81a91ad8-fff0-47d7-80b6-25cfb75eac26', '532b3919-16ae-4d7b-8aba-4efc29271cfe', 'a977bef3-8a90-4700-9667-69a74b7aa891');
+INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('cbb44a0e-052b-43f7-8247-24bf7d950bc9', '532b3919-16ae-4d7b-8aba-4efc29271cfe', 'dd5e959b-76e9-4643-99f5-8319250c74de');
+INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('f38f63d2-a71a-40b3-8a8f-61627cc89e79', '532b3919-16ae-4d7b-8aba-4efc29271cfe', 'dd3601af-197f-42bf-8d82-bc1d097eca79');
+INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('65110251-da93-4bb3-89de-07da78eb6a1e', '532b3919-16ae-4d7b-8aba-4efc29271cfe', '9752d1af-48c1-4a20-97df-beb0ea7e5035');
+INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('7ed12bf1-7d9b-4d1c-a87f-18051c27ddcc', '532b3919-16ae-4d7b-8aba-4efc29271cfe', 'e8be1dd0-e481-4623-ae03-32a61788e65e');
+INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('1e689c0e-fb1b-4667-a05b-59343190ac8d', '532b3919-16ae-4d7b-8aba-4efc29271cfe', '49bef491-d174-4e3e-9d3f-f44031695248');
+INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('7e18c40f-093d-4685-bbe8-59d369c28bd8', '532b3919-16ae-4d7b-8aba-4efc29271cfe', '851c2a7d-8651-4314-ba0a-b1d623ababfa');
+INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('5a91b8de-1e9e-47c4-b735-0171f85d692a', '532b3919-16ae-4d7b-8aba-4efc29271cfe', 'cfb32644-a71c-4823-82fd-1fa842e511ca');
+INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('1f8f2bf1-1fca-4567-8420-8e2854681d03', '532b3919-16ae-4d7b-8aba-4efc29271cfe', 'bb2d3c6d-c6d5-4579-b672-a47672bbdf0e');
 
 --
 -- PostgreSQL database dump complete
 --
 
 
-DELETE FROM public.role_permissions
-WHERE permission_id IN (
-  SELECT id FROM public.permissions WHERE code IN (
-    'consolidation.execute', 'consolidation.read',
-    'cost.driver.correct', 'cost.driver.create', 'cost.driver.read',
-    'cost.fixed.create', 'cost.fixed.manage', 'cost.fixed.read', 'cost.fixed.update',
-    'cost.maintenance.create', 'cost.reversal.create',
-    'dashboard.financial',
-    'revenue.manage', 'revenue.read', 'revenue_contract.values.read'
-  )
-);
-DELETE FROM public.permissions WHERE code IN (
-  'consolidation.execute', 'consolidation.read',
-  'cost.driver.correct', 'cost.driver.create', 'cost.driver.read',
-  'cost.fixed.create', 'cost.fixed.manage', 'cost.fixed.read', 'cost.fixed.update',
-  'cost.maintenance.create', 'cost.reversal.create',
-  'dashboard.financial',
-  'revenue.manage', 'revenue.read', 'revenue_contract.values.read'
-);

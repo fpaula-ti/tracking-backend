@@ -5,7 +5,6 @@ import (
 	"math/rand"
 
 	"github.com/google/uuid"
-	"github.com/shopspring/decimal"
 )
 
 const earthRadiusM = 6371000.0
@@ -153,10 +152,14 @@ func NearestNeighborOrder(depot LatLng, points []PickupPoint) []PickupPoint {
 	return ordered
 }
 
-// EstimateSavings computes variable savings and confidence interval (RN-14.4, RN-14.1).
-func EstimateSavings(kmBefore, kmAfter float64, costPerKm decimal.Decimal) (decimal.Decimal, decimal.Decimal) {
-	deltaKm := decimal.NewFromFloat(kmBefore - kmAfter)
-	savings := costPerKm.Mul(deltaKm)
-	confidencePct := decimal.NewFromFloat(20.0)
-	return savings, confidencePct
+// EstimateFuelImpact computes liters before/after and confidence interval (RN-14.4, RN-14.1).
+func EstimateFuelImpact(kmBefore, kmAfter, kmPerLiter float64) (litersBefore, litersAfter, litersSaved, confidencePct float64) {
+	if kmPerLiter <= 0 {
+		return 0, 0, 0, 0
+	}
+	litersBefore = kmBefore / kmPerLiter
+	litersAfter = kmAfter / kmPerLiter
+	litersSaved = litersBefore - litersAfter
+	confidencePct = 20.0
+	return litersBefore, litersAfter, litersSaved, confidencePct
 }

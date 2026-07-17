@@ -24,6 +24,7 @@ import (
 
 	identityinfra "github.com/FlavioVilaca/tracking/internal/identity/infrastructure"
 	platformintegrationtest "github.com/FlavioVilaca/tracking/internal/platform/integrationtest"
+	"github.com/FlavioVilaca/tracking/internal/routeexecution/testfixtures"
 	platformmw "github.com/FlavioVilaca/tracking/internal/platform/middleware"
 	tenanthandler "github.com/FlavioVilaca/tracking/internal/tenant/handler"
 	"github.com/FlavioVilaca/tracking/internal/tenant/infrastructure"
@@ -91,15 +92,6 @@ var (
 	sharedPermCache *identityinfra.InMemoryPermissionCache
 )
 
-var tenantMigrations = []string{
-	"../../../db/migrations/0001_create_tenants.up.sql",
-	"../../../db/migrations/0002_create_auth_tables.up.sql",
-	"../../../db/migrations/0010_seed_tenant_permissions.up.sql",
-	"../../../db/migrations/0013_create_ibge_municipios.up.sql",
-	"../../../db/migrations/0014_seed_ibge_municipios.up.sql",
-	"../../../db/migrations/0015_tenants_ibge_municipio_fk.up.sql",
-}
-
 func TestMain(m *testing.M) {
 	ctx := context.Background()
 
@@ -111,7 +103,7 @@ func TestMain(m *testing.M) {
 	sharedPool = pool
 	sharedContainer = container
 
-	if err := platformintegrationtest.ApplyMigrations(ctx, pool, tenantMigrations); err != nil {
+	if err := platformintegrationtest.ApplyMigrations(ctx, pool, testfixtures.MigrationPathsRelative()); err != nil {
 		log.Fatalf("migrations: %v", err)
 	}
 

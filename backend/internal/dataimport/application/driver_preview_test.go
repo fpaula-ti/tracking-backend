@@ -22,8 +22,8 @@ func TestDriverImportPreview_DuplicateInFile_Blocks(t *testing.T) {
 	out, err := uc.Preview(context.Background(), application.DriverImportInput{
 		TenantID: uuid.New(),
 		Rows: []application.DriverImportRow{
-			{Name: "A", Document: &doc},
-			{Name: "B", Document: strPtr("52998224736")},
+			{Name: "A", Document: &doc, Phone: strPtr("11987654321"), Email: strPtr("a@test.com")},
+			{Name: "B", Document: strPtr("52998224736"), Phone: strPtr("11987654322"), Email: strPtr("b@test.com")},
 		},
 	})
 	require.NoError(t, err)

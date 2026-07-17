@@ -35,7 +35,6 @@ func NewCreatePassengerUseCase(
 type CreatePassengerInput struct {
 	TenantID uuid.UUID
 	Name     string
-	ClientID uuid.UUID
 	RouteID  *uuid.UUID
 	// PickupPointID optional; requires route (direct or via pickup).
 	PickupPointID           *uuid.UUID
@@ -108,12 +107,9 @@ func (uc *CreatePassengerUseCase) Execute(ctx context.Context, in CreatePassenge
 			return nil, err
 		}
 		capacityRouteID = &pp.RouteID
-		routeClient, vehicleID, err := uc.routeReader.GetRouteForPassengerValidation(ctx, in.TenantID, pp.RouteID)
+		vehicleID, err := uc.routeReader.GetRouteForPassengerValidation(ctx, in.TenantID, pp.RouteID)
 		if err != nil {
 			return nil, err
-		}
-		if routeClient != in.ClientID {
-			return nil, &domain.ClientMismatchError{}
 		}
 		if err := uc.checkCapacity(ctx, in.TenantID, pp.RouteID, vehicleID); err != nil {
 			return nil, err
@@ -123,12 +119,9 @@ func (uc *CreatePassengerUseCase) Execute(ctx context.Context, in CreatePassenge
 		}
 	} else if in.RouteID != nil {
 		capacityRouteID = in.RouteID
-		routeClient, vehicleID, err := uc.routeReader.GetRouteForPassengerValidation(ctx, in.TenantID, *in.RouteID)
+		vehicleID, err := uc.routeReader.GetRouteForPassengerValidation(ctx, in.TenantID, *in.RouteID)
 		if err != nil {
 			return nil, err
-		}
-		if routeClient != in.ClientID {
-			return nil, &domain.ClientMismatchError{}
 		}
 		if err := uc.checkCapacity(ctx, in.TenantID, *in.RouteID, vehicleID); err != nil {
 			return nil, err
@@ -154,7 +147,6 @@ func (uc *CreatePassengerUseCase) Execute(ctx context.Context, in CreatePassenge
 		TenantID:                in.TenantID,
 		Name:                    name,
 		Email:                   email,
-		ClientID:                in.ClientID,
 		RouteID:                 in.RouteID,
 		PickupPointID:           in.PickupPointID,
 		Document:                in.Document,

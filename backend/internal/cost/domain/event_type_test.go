@@ -13,10 +13,10 @@ func TestEventType_Valid(t *testing.T) {
 		want bool
 	}{
 		{EventFuelSupply, true},
-		{EventMaintenance, true},
-		{EventFixedCharge, true},
-		{EventReversal, true},
-		{EventAdjustment, true},
+		{EventType("maintenance"), false},
+		{EventType("fixed_charge"), false},
+		{EventType("reversal"), false},
+		{EventType("adjustment"), false},
 		{EventType("unknown"), false},
 		{EventType(""), false},
 	}

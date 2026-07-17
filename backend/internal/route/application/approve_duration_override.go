@@ -11,14 +11,14 @@ import (
 // ApproveDurationOverrideUseCase records RN-08.3 approval when duration exceeds tenant max.
 type ApproveDurationOverrideUseCase struct {
 	repo      domain.RouteRepository
-	client    domain.ClientReader
+	client    domain.TenantDestinationReader
 	tenantCfg domain.TenantConfigReader
 	detail    *RouteDetailBuilder
 }
 
 func NewApproveDurationOverrideUseCase(
 	repo domain.RouteRepository,
-	client domain.ClientReader,
+	client domain.TenantDestinationReader,
 	tenantCfg domain.TenantConfigReader,
 	detail *RouteDetailBuilder,
 ) *ApproveDurationOverrideUseCase {
@@ -36,12 +36,12 @@ func (uc *ApproveDurationOverrideUseCase) Execute(ctx context.Context, tenantID,
 	if rt.EstimatedTravelDurationMin == nil {
 		return RouteDetail{}, &domain.NoGeometryError{}
 	}
-	_, _, cStatus, err := uc.client.GetClientDestination(ctx, tenantID, rt.ClientID)
+	_, _, cStatus, err := uc.client.GetDestination(ctx, tenantID)
 	if err != nil {
 		return RouteDetail{}, err
 	}
 	if cStatus != "active" {
-		return RouteDetail{}, &domain.ClientInactiveError{}
+		return RouteDetail{}, &domain.TenantSuspendedError{}
 	}
 	cfg, err := uc.tenantCfg.GetConfig(ctx, tenantID)
 	if err != nil {

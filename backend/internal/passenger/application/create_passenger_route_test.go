@@ -14,15 +14,14 @@ import (
 
 func TestCreatePassenger_RouteOnly_NoPickupInTx(t *testing.T) {
 	tenantID := uuid.New()
-	clientID := uuid.New()
-	routeID := uuid.New()
+		routeID := uuid.New()
 	tx := &fakeTxRepo{nextUserID: uuid.New(), nextPassengerID: uuid.New()}
-	rr := &fakeRouteReader{clientID: clientID, vehicleID: uuid.New()}
+	rr := &fakeRouteReader{vehicleID: uuid.New()}
 	vr := &fakeVehicleReader{capacity: 5}
 
 	uc := application.NewCreatePassengerUseCase(newFakePassengerRepo(), &fakePickupRepo{byID: map[uuid.UUID]*domain.PickupPoint{}}, rr, vr, tx)
 	out, err := uc.Execute(context.Background(), application.CreatePassengerInput{
-		TenantID: tenantID, Name: "SemParada", ClientID: clientID, RouteID: &routeID,
+		TenantID: tenantID, Name: "SemParada", RouteID: &routeID,
 		ResidentialStreet: "Rua A", ResidentialCity: "City", ResidentialState: "SP",
 	})
 	require.NoError(t, err)

@@ -46,7 +46,6 @@ type Passenger struct {
 	ID                      uuid.UUID
 	TenantID                uuid.UUID
 	UserID                  uuid.UUID
-	ClientID                uuid.UUID
 	PickupPointID           *uuid.UUID // optional boarding stop on route
 	RouteID                 *uuid.UUID // direct route allocation; NULL = sem rota
 	RouteName               *string    // populated on list reads (join routes)
@@ -72,7 +71,6 @@ type Passenger struct {
 // PassengerFilter drives listing.
 type PassengerFilter struct {
 	TenantID uuid.UUID
-	ClientID *uuid.UUID
 	RouteID  *uuid.UUID
 	Status   *PassengerStatus
 	// HasRoute: nil = all; true = route_id IS NOT NULL; false = sem rota (route_id IS NULL).

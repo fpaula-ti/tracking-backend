@@ -42,7 +42,7 @@ func TestHMACJWTIssuer_ValidatesTokenSignedWithPreviousKID(t *testing.T) {
 		},
 		Role:        "tenant_admin",
 		Scope:       "tenant",
-		Permissions: []string{"client.read"},
+		Permissions: []string{"tenant.read"},
 	}
 
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, bc)
@@ -53,7 +53,7 @@ func TestHMACJWTIssuer_ValidatesTokenSignedWithPreviousKID(t *testing.T) {
 	out, err := issuer.ValidateToken(raw)
 	require.NoError(t, err)
 	require.Equal(t, uid, out.UserID)
-	require.Equal(t, []string{"client.read"}, out.Permissions)
+	require.Equal(t, []string{"tenant.read"}, out.Permissions)
 }
 
 func TestHMACJWTIssuer_InvalidTokenReturnsError(t *testing.T) {

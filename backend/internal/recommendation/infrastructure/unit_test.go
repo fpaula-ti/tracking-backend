@@ -35,8 +35,8 @@ func TestNilRepoErrors(t *testing.T) {
 	assert.Error(t, err)
 	assert.Error(t, repo.CarryForwardState(context.Background(), uuid.New(), nil))
 
-	var cons *recinfra.ConsolidationReaderPostgres
-	_, err = cons.GetLatestReliableRouteMetrics(context.Background(), uuid.New())
+	var fuel *recinfra.FuelEfficiencyReaderPostgres
+	_, err = fuel.ListRouteKmPerLiter(context.Background(), uuid.New(), time.Now(), time.Now())
 	assert.Error(t, err)
 
 	var routes *recinfra.RouteReaderPostgres

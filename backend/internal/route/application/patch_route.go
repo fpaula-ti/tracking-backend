@@ -17,7 +17,7 @@ type PatchRouteUseCase struct {
 	repo      domain.RouteRepository
 	vehicle   domain.VehicleReader
 	driver    domain.DriverReader
-	client    domain.ClientReader
+	client    domain.TenantDestinationReader
 	passenger domain.PassengerReader
 	detail    *RouteDetailBuilder
 	audit     auditdomain.Recorder
@@ -27,7 +27,7 @@ func NewPatchRouteUseCase(
 	repo domain.RouteRepository,
 	vehicle domain.VehicleReader,
 	driver domain.DriverReader,
-	client domain.ClientReader,
+	client domain.TenantDestinationReader,
 	passenger domain.PassengerReader,
 	detail *RouteDetailBuilder,
 	audit auditdomain.Recorder,
@@ -42,7 +42,6 @@ type PatchRouteInput struct {
 	ID              uuid.UUID
 	Name            *string
 	Code            *string
-	ClientID        *uuid.UUID
 	VehicleID       *uuid.UUID
 	DriverID        *uuid.UUID
 	ArrivalDeadline *string
@@ -92,11 +91,6 @@ func (uc *PatchRouteUseCase) Execute(ctx context.Context, in PatchRouteInput) (R
 		}
 		cur.Code = c
 	}
-	if in.ClientID != nil {
-		if *in.ClientID != cur.ClientID {
-			return RouteDetail{}, &domain.ClientIDImmutableError{}
-		}
-	}
 	if in.VehicleID != nil {
 		cur.VehicleID = *in.VehicleID
 	}
@@ -107,7 +101,7 @@ func (uc *PatchRouteUseCase) Execute(ctx context.Context, in PatchRouteInput) (R
 		cur.ArrivalDeadline = strings.TrimSpace(*in.ArrivalDeadline)
 	}
 
-	if err := validateRouteAssignments(ctx, in.TenantID, cur.ClientID, cur.VehicleID, cur.DriverID,
+	if err := validateRouteAssignments(ctx, in.TenantID, cur.VehicleID, cur.DriverID,
 		uc.repo, uc.vehicle, uc.driver, uc.client); err != nil {
 		return RouteDetail{}, err
 	}
@@ -170,6 +164,6 @@ func (uc *PatchRouteUseCase) archive(ctx context.Context, cur *domain.Route) (Ro
 }
 
 func patchHasNonStatusFields(in PatchRouteInput) bool {
-	return in.Name != nil || in.Code != nil || in.ClientID != nil || in.VehicleID != nil ||
+	return in.Name != nil || in.Code != nil || in.VehicleID != nil ||
 		in.DriverID != nil || in.ArrivalDeadline != nil
 }

@@ -47,7 +47,11 @@ func (uc *UpdateOccurrenceUseCase) Execute(ctx context.Context, in UpdateOccurre
 		o.Description = in.Description
 	}
 	if in.Category != "" {
-		o.Category = in.Category
+		category := domain.Category(in.Category)
+		if !category.Valid() {
+			return nil, domain.ErrInvalidOccurrenceCategory
+		}
+		o.Category = category
 	}
 	o.VehicleID = in.VehicleID
 	o.DriverID = in.DriverID

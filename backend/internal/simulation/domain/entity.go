@@ -16,7 +16,6 @@ const (
 	SimTypeMerge             SimulationType = "merge"
 	SimTypeSplit               SimulationType = "split"
 	SimTypeVehicleChange       SimulationType = "vehicle_change"
-	SimTypeFuelPriceScenario   SimulationType = "fuel_price_scenario"
 )
 
 type Status string
@@ -45,7 +44,6 @@ const (
 type RouteSimulation struct {
 	ID                   uuid.UUID
 	TenantID             uuid.UUID
-	ClientID             uuid.UUID
 	Name                 string
 	Description          string
 	SimulationType       SimulationType
@@ -72,9 +70,9 @@ type SimulationResult struct {
 	SimulationID             uuid.UUID
 	KmBefore                 *float64
 	KmAfter                  *float64
-	EstimatedCostBefore      *float64
-	EstimatedCostAfter       *float64
-	EstimatedSavings         *float64
+	EstimatedLitersBefore    *float64
+	EstimatedLitersAfter     *float64
+	EstimatedLitersSaved     *float64
 	ConfidenceIntervalPct    *float64
 	ProposedRoutes           ProposedRoutes
 	MapComparativeData       json.RawMessage
@@ -122,8 +120,8 @@ type ProposedRoutes struct {
 // DefaultDisclaimers returns mandatory estimate disclaimers (RN-14.1).
 func DefaultDisclaimers() []string {
 	return []string{
-		"Resultado é estimativa; trânsito e comportamento real podem alterar custos e tempos.",
-		"Intervalo de confiança típico: ±15–25% sobre a economia estimada.",
+		"Resultado é estimativa; trânsito e comportamento real podem alterar km, litros e tempos.",
+		"Intervalo de confiança típico: ±15–25% sobre os litros estimados.",
 		"Dados de entrada refletem o momento da geração; alterações posteriores exigem revisão.",
 	}
 }
@@ -134,7 +132,6 @@ func ValidSimulationTypes() []SimulationType {
 		SimTypeMerge,
 		SimTypeSplit,
 		SimTypeVehicleChange,
-		SimTypeFuelPriceScenario,
 	}
 }
 
@@ -149,7 +146,7 @@ func IsValidSimulationType(t SimulationType) bool {
 
 // NewRouteSimulation validates and constructs a simulation in generated status.
 func NewRouteSimulation(
-	tenantID, clientID uuid.UUID,
+	tenantID uuid.UUID,
 	name, description string,
 	simulationType SimulationType,
 	inputRouteIDs []uuid.UUID,
@@ -172,7 +169,6 @@ func NewRouteSimulation(
 	return &RouteSimulation{
 		ID:               uuid.New(),
 		TenantID:         tenantID,
-		ClientID:         clientID,
 		Name:             name,
 		Description:      description,
 		SimulationType:   simulationType,

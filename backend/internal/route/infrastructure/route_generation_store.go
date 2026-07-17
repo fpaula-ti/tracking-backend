@@ -22,18 +22,14 @@ func NewRouteGenerationStore(db *pgxpool.Pool) *RouteGenerationStorePostgres {
 
 func (s *RouteGenerationStorePostgres) InsertExecution(ctx context.Context, e *domain.RouteGenerationExecution) error {
 	const q = `
-		INSERT INTO route_generation_executions (id, tenant_id, client_id, created_by, status)
-		VALUES ($1, $2, $3, $4, $5)
+		INSERT INTO route_generation_executions (id, tenant_id, created_by, status)
+		VALUES ($1, $2, $3, $4)
 		RETURNING created_at, updated_at`
-	var client any
-	if e.ClientID != nil {
-		client = *e.ClientID
-	}
 	st := string(e.Status)
 	if st == "" {
 		st = string(domain.RouteGenerationExecutionPending)
 	}
-	return s.db.QueryRow(ctx, q, e.ID, e.TenantID, client, e.CreatedBy, st).Scan(&e.CreatedAt, &e.UpdatedAt)
+	return s.db.QueryRow(ctx, q, e.ID, e.TenantID, e.CreatedBy, st).Scan(&e.CreatedAt, &e.UpdatedAt)
 }
 
 func (s *RouteGenerationStorePostgres) InsertLink(ctx context.Context, tenantID, executionID, routeID uuid.UUID) error {
@@ -78,7 +74,7 @@ func (s *RouteGenerationStorePostgres) ListExecutions(ctx context.Context, tenan
 		return nil, 0, err
 	}
 	listQ := `
-		SELECT id, tenant_id, client_id, created_by, status, created_at, updated_at
+		SELECT id, tenant_id, created_by, status, created_at, updated_at
 		FROM route_generation_executions WHERE ` + wheres + `
 		ORDER BY created_at DESC, id DESC
 		LIMIT $` + fmt.Sprint(argPos) + ` OFFSET $` + fmt.Sprint(argPos+1)
@@ -91,12 +87,10 @@ func (s *RouteGenerationStorePostgres) ListExecutions(ctx context.Context, tenan
 	var out []domain.RouteGenerationExecution
 	for rows.Next() {
 		var e domain.RouteGenerationExecution
-		var clientID *uuid.UUID
 		var st string
-		if err := rows.Scan(&e.ID, &e.TenantID, &clientID, &e.CreatedBy, &st, &e.CreatedAt, &e.UpdatedAt); err != nil {
+		if err := rows.Scan(&e.ID, &e.TenantID, &e.CreatedBy, &st, &e.CreatedAt, &e.UpdatedAt); err != nil {
 			return nil, 0, err
 		}
-		e.ClientID = clientID
 		e.Status = domain.RouteGenerationExecutionStatus(st)
 		out = append(out, e)
 	}
@@ -105,22 +99,20 @@ func (s *RouteGenerationStorePostgres) ListExecutions(ctx context.Context, tenan
 
 func scanExecution(row pgx.Row) (*domain.RouteGenerationExecution, error) {
 	var e domain.RouteGenerationExecution
-	var clientID *uuid.UUID
 	var st string
-	if err := row.Scan(&e.ID, &e.TenantID, &clientID, &e.CreatedBy, &st, &e.CreatedAt, &e.UpdatedAt); err != nil {
+	if err := row.Scan(&e.ID, &e.TenantID, &e.CreatedBy, &st, &e.CreatedAt, &e.UpdatedAt); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, &domain.RouteGenerationExecutionNotFoundError{}
 		}
 		return nil, err
 	}
-	e.ClientID = clientID
 	e.Status = domain.RouteGenerationExecutionStatus(st)
 	return &e, nil
 }
 
 func (s *RouteGenerationStorePostgres) GetExecution(ctx context.Context, tenantID, executionID uuid.UUID) (*domain.RouteGenerationExecution, error) {
 	const q = `
-		SELECT id, tenant_id, client_id, created_by, status, created_at, updated_at
+		SELECT id, tenant_id, created_by, status, created_at, updated_at
 		FROM route_generation_executions WHERE tenant_id = $1 AND id = $2`
 	return scanExecution(s.db.QueryRow(ctx, q, tenantID, executionID))
 }

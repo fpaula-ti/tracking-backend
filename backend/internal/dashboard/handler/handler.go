@@ -16,35 +16,38 @@ import (
 
 const (
 	recommendationsType = "dashboard_recommendations_snapshot"
-	cnhAlertsType       = "dashboard_cnh_alerts"
 	fuelEfficiencyType  = "dashboard_fuel_efficiency"
+	savingsSourceType   = "dashboard_savings_source"
 )
 
 // Handler exposes operational `/dashboard/*` read APIs (module 19, fork scope).
 type Handler struct {
 	recommendationsUC *dashapp.GetRecommendationsSnapshotUseCase
-	cnhAlertsUC       *dashapp.GetCnhAlertsUseCase
 	fuelEfficiencyUC  *dashapp.GetFuelEfficiencyUseCase
+	savingsUC         *dashapp.ListPotentialSavingsSourcesUseCase
 }
 
 func New(
 	recommendationsUC *dashapp.GetRecommendationsSnapshotUseCase,
-	cnhAlertsUC *dashapp.GetCnhAlertsUseCase,
 	fuelEfficiencyUC *dashapp.GetFuelEfficiencyUseCase,
+	savingsUC ...*dashapp.ListPotentialSavingsSourcesUseCase,
 ) *Handler {
-	return &Handler{
+	h := &Handler{
 		recommendationsUC: recommendationsUC,
-		cnhAlertsUC:       cnhAlertsUC,
 		fuelEfficiencyUC:  fuelEfficiencyUC,
 	}
+	if len(savingsUC) > 0 {
+		h.savingsUC = savingsUC[0]
+	}
+	return h
 }
 
 // Routes mounts dashboard endpoints relative to `/api/v1/dashboard`.
 func (h *Handler) Routes() http.Handler {
 	r := chi.NewRouter()
 	r.Get("/recommendations-snapshot", h.getRecommendationsSnapshot)
-	r.Get("/cnh-alerts", h.getCnhAlerts)
 	r.Get("/fuel-efficiency", h.getFuelEfficiency)
+	r.Get("/potential-savings-sources", h.getPotentialSavingsSources)
 	return r
 }
 
@@ -126,40 +129,6 @@ func parseLimit(raw string, def, max int) int {
 	return v
 }
 
-func (h *Handler) getCnhAlerts(w http.ResponseWriter, r *http.Request) {
-	if h == nil || h.cnhAlertsUC == nil {
-		apierror.InternalServerError(w)
-		return
-	}
-	limit := parseLimit(r.URL.Query().Get("limit"), 10, 50)
-	tenantID := middleware.TenantIDFromContext(r.Context())
-	snap, err := h.cnhAlertsUC.Execute(r.Context(), tenantID, limit)
-	if err != nil {
-		apierror.Handle(w, err)
-		return
-	}
-	drivers := make([]map[string]any, 0, len(snap.Drivers))
-	for _, d := range snap.Drivers {
-		item := map[string]any{
-			"driver_id":             d.DriverID.String(),
-			"name":                  d.Name,
-			"cnh_number":            d.CNHNumber,
-			"cnh_expiry":            d.CNHExpiry,
-			"cnh_status":            d.CNHStatus,
-			"cnh_days_until_expiry": d.CNHDaysUntilExpiry,
-		}
-		drivers = append(drivers, item)
-	}
-	apierror.JSONData(w, http.StatusOK, map[string]any{
-		"type": cnhAlertsType,
-		"attributes": map[string]any{
-			"expired_count":  snap.ExpiredCount,
-			"expiring_count": snap.ExpiringCount,
-			"drivers":        drivers,
-		},
-	})
-}
-
 func (h *Handler) getFuelEfficiency(w http.ResponseWriter, r *http.Request) {
 	if h == nil || h.fuelEfficiencyUC == nil {
 		apierror.InternalServerError(w)
@@ -212,5 +181,75 @@ func (h *Handler) getFuelEfficiency(w http.ResponseWriter, r *http.Request) {
 	apierror.JSONData(w, http.StatusOK, map[string]any{
 		"type":       fuelEfficiencyType,
 		"attributes": attrs,
+	})
+}
+
+func (h *Handler) getPotentialSavingsSources(w http.ResponseWriter, r *http.Request) {
+	if h == nil || h.savingsUC == nil {
+		apierror.InternalServerError(w)
+		return
+	}
+	pq, err := parsePeriodQuery(r)
+	if err != nil {
+		if writePeriodQueryError(w, err) {
+			return
+		}
+		apierror.BadRequest(w, err.Error(), nil)
+		return
+	}
+	page := 1
+	perPage := 25
+	if v := r.URL.Query().Get("page"); v != "" {
+		if n, e := strconv.Atoi(v); e == nil && n > 0 {
+			page = n
+		}
+	}
+	if v := r.URL.Query().Get("per_page"); v != "" {
+		if n, e := strconv.Atoi(v); e == nil && n > 0 && n <= 100 {
+			perPage = n
+		}
+	}
+	tenantID := middleware.TenantIDFromContext(r.Context())
+	pageResult, err := h.savingsUC.Execute(r.Context(), dashapp.ListPotentialSavingsSourcesInput{
+		TenantID:    tenantID,
+		PeriodStart: pq.start,
+		PeriodEnd:   pq.end,
+		Page:        page,
+		PerPage:     perPage,
+	})
+	if err != nil {
+		if writePeriodQueryError(w, err) {
+			return
+		}
+		apierror.Handle(w, err)
+		return
+	}
+	items := make([]map[string]any, 0, len(pageResult.Items))
+	for _, item := range pageResult.Items {
+		attrs := map[string]any{
+			"simulation_id":   item.SimulationID.String(),
+			"title":           item.Title,
+			"created_at":      item.CreatedAt.UTC().Format(time.RFC3339),
+			"assumptions_ref": item.AssumptionsRef,
+		}
+		if item.EstimatedLitersSaved != nil {
+			attrs["estimated_liters_saved"] = *item.EstimatedLitersSaved
+		}
+		if item.DeltaKm != nil {
+			attrs["delta_km"] = *item.DeltaKm
+		}
+		items = append(items, map[string]any{
+			"type":       savingsSourceType,
+			"attributes": attrs,
+		})
+	}
+	apierror.JSON(w, http.StatusOK, map[string]any{
+		"data": items,
+		"pagination": map[string]any{
+			"page":        pageResult.Pagination.Page,
+			"per_page":    pageResult.Pagination.PerPage,
+			"total":       pageResult.Pagination.Total,
+			"total_pages": pageResult.Pagination.TotalPages,
+		},
 	})
 }

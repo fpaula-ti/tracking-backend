@@ -1,12 +1,12 @@
 # Migrações SQL (golang-migrate) — fork
 
-Schema do produto **rotas + combustível (litros)**. Histórico pré-fork foi **apagado**.
+Schema day-one do produto **rotas + combustível (litros)**. Uma única migration inicial; sem histórico.
 
 ## Ficheiros
 
 | Ficheiro | Conteúdo |
 |----------|----------|
-| `0001_init.up.sql` | Schema completo + seed RBAC + IBGE |
+| `0001_init.up.sql` | Schema completo + seed RBAC (sem permissões financeiras) + IBGE |
 | `0001_init.down.sql` | Drop das tabelas da aplicação |
 
 ## Comandos
@@ -31,10 +31,11 @@ go run ./cmd/migrate up
 
 Não há caminho de upgrade a partir do monorepo `tracking-passenger`. Use volume Docker novo.
 
-## Fora do schema
+## Escopo do schema
 
-- consolidação financeira, contratos de receita
-- `vehicle_fixed_costs`, `driver_monthly_costs`
-- permissões monetárias / consolidation / revenue
+- `operational_cost_events.event_type` = só `fuel_supply` (`amount` nullable)
+- Destino da fábrica em `tenants` (sem tabela `clients`)
+- Motorista mínimo (sem CNH/endereço); ocorrências com categorias de rota
+- Sem consolidação, contratos de receita, custos fixos/mensais
 
-`clients` permanece até o colapso Client → Tenant (ver `GUIA-LIMPEZA-E-MIGRACAO.md`).
+Papéis `finance` / `platform_finance` existem no catálogo RBAC (legado de nomes nos testes), mas **sem** permissões monetárias.

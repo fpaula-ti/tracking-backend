@@ -12,21 +12,13 @@ import (
 	"github.com/testcontainers/testcontainers-go"
 
 	platformintegrationtest "github.com/FlavioVilaca/tracking/internal/platform/integrationtest"
+	"github.com/FlavioVilaca/tracking/internal/routeexecution/testfixtures"
 )
 
 var (
 	sharedPool      *pgxpool.Pool
 	sharedContainer testcontainers.Container
 )
-
-var infraMigrations = []string{
-	"../../../db/migrations/0001_create_tenants.up.sql",
-	"../../../db/migrations/0002_create_auth_tables.up.sql",
-	"../../../db/migrations/0003_create_credentials_tables.up.sql",
-	"../../../db/migrations/0004_create_device_token_tables.up.sql",
-	"../../../db/migrations/0012_create_office_user_credentials.up.sql",
-	"../../../db/migrations/0018_users_sector.up.sql",
-}
 
 func TestMain(m *testing.M) {
 	ctx := context.Background()
@@ -39,7 +31,7 @@ func TestMain(m *testing.M) {
 	sharedPool = pool
 	sharedContainer = container
 
-	if err := platformintegrationtest.ApplyMigrations(ctx, pool, infraMigrations); err != nil {
+	if err := platformintegrationtest.ApplyMigrations(ctx, pool, testfixtures.MigrationPathsRelative()); err != nil {
 		log.Fatalf("migrations: %v", err)
 	}
 

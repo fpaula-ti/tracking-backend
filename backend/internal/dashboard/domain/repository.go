@@ -13,6 +13,5 @@ type DashboardRepository interface {
 	GetTopRoutesByCost(ctx context.Context, tenantID uuid.UUID, from, to time.Time, limit int, includeLowReliability bool) ([]RouteRanking, error)
 	GetRecommendationCounts(ctx context.Context, tenantID uuid.UUID) (RecommendationCounts, error)
 	GetPotentialSavingsSources(ctx context.Context, tenantID uuid.UUID, from, to time.Time, limit, offset int) (SavingsSourcesPage, error)
-	GetCnhAlerts(ctx context.Context, tenantID uuid.UUID, limit int) (CnhAlertsSnapshot, error)
 	GetFuelEfficiency(ctx context.Context, tenantID uuid.UUID, from, to time.Time, limit int, includeLowReliability bool) (FuelEfficiencySnapshot, error)
 }

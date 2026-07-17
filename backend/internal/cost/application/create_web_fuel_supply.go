@@ -19,7 +19,6 @@ type CreateWebFuelSupplyInput struct {
 	OccurredAt    time.Time
 	StationName   *string
 	InvoiceRef    *string
-	OccurrenceID  *uuid.UUID
 	ClientEventID uuid.UUID
 }
 
@@ -60,9 +59,6 @@ func (uc *CreateWebFuelSupplyUseCase) Execute(ctx context.Context, tenantID, cre
 	}
 	if in.InvoiceRef != nil {
 		payload["invoice_ref"] = *in.InvoiceRef
-	}
-	if in.OccurrenceID != nil {
-		payload["occurrence_id"] = in.OccurrenceID.String()
 	}
 	pb, err := json.Marshal(payload)
 	if err != nil {

@@ -69,16 +69,14 @@ func (b *ProposalPassengerBinderPostgres) CreatePickupAndAssignBagPassengers(ctx
 	const upd = `
 		UPDATE passengers
 		SET route_id = $3, pickup_point_id = $4, updated_at = now()
-		WHERE tenant_id = $1 AND id = $2 AND client_id = (
-			SELECT client_id FROM routes WHERE tenant_id = $1 AND id = $3
-		) AND route_id IS NULL AND status = 'active'`
+		WHERE tenant_id = $1 AND id = $2 AND route_id IS NULL AND status = 'active'`
 	for _, pid := range passengerIDs {
 		tag, err := tx.Exec(ctx, upd, tenantID, pid, routeID, pickupID)
 		if err != nil {
 			return uuid.Nil, err
 		}
 		if tag.RowsAffected() != 1 {
-			return uuid.Nil, fmt.Errorf("passenger %s not sem rota or wrong client", pid)
+			return uuid.Nil, fmt.Errorf("passenger %s not sem rota", pid)
 		}
 	}
 	if err := tx.Commit(ctx); err != nil {

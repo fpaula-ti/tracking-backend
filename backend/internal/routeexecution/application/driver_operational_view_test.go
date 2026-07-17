@@ -57,7 +57,7 @@ type opViewRouteRepo struct {
 func (r opViewRouteRepo) GetByID(context.Context, uuid.UUID, uuid.UUID) (*routedomain.Route, error) {
 	return r.rt, nil
 }
-func (opViewRouteRepo) ValidateRouteAssignments(context.Context, uuid.UUID, uuid.UUID, uuid.UUID, uuid.UUID) error {
+func (opViewRouteRepo) ValidateRouteAssignments(context.Context, uuid.UUID, uuid.UUID, uuid.UUID) error {
 	panic("ni")
 }
 func (opViewRouteRepo) Create(context.Context, *routedomain.Route) error { panic("ni") }
@@ -84,14 +84,14 @@ func (opViewRouteRepo) SetOperationalStatus(context.Context, uuid.UUID, uuid.UUI
 func (opViewRouteRepo) ListRoutesPendingInactive(context.Context, int) ([]routedomain.PendingRoute, error) {
 	panic("ni")
 }
-func (opViewRouteRepo) NextInternalCodeSequence(context.Context, uuid.UUID, uuid.UUID) (int, error) {
+func (opViewRouteRepo) NextInternalCodeSequence(context.Context, uuid.UUID) (int, error) {
 	panic("ni")
 }
 func (opViewRouteRepo) SetApprovalStatus(context.Context, uuid.UUID, uuid.UUID, routedomain.ApprovalStatus) error {
 	panic("ni")
 }
 func (opViewRouteRepo) HardDeleteProposalRoute(context.Context, uuid.UUID, uuid.UUID) error { panic("ni") }
-func (opViewRouteRepo) GetLatestRouteVehicleDriverDeadline(context.Context, uuid.UUID, uuid.UUID) (uuid.UUID, uuid.UUID, string, error) {
+func (opViewRouteRepo) GetLatestRouteVehicleDriverDeadline(context.Context, uuid.UUID) (uuid.UUID, uuid.UUID, string, error) {
 	panic("ni")
 }
 

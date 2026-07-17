@@ -21,13 +21,3 @@ type DriverRepository interface {
 	// SetInactiveRevokeTokens sets driver inactive and revokes refresh tokens in one transaction (RN-06.7).
 	SetInactiveRevokeTokens(ctx context.Context, tenantID, driverID, userID uuid.UUID) error
 }
-
-// DriverMonthlyCostRepository persists the immutable monthly cost ledger.
-type DriverMonthlyCostRepository interface {
-	Create(ctx context.Context, c *DriverMonthlyCost) error
-	GetActive(ctx context.Context, tenantID, driverID uuid.UUID, yearMonth string) (*DriverMonthlyCost, error)
-	GetMonthlyCostByID(ctx context.Context, tenantID, id uuid.UUID) (*DriverMonthlyCost, error)
-	ListByDriver(ctx context.Context, tenantID, driverID uuid.UUID, year *int, includeHistory bool) ([]DriverMonthlyCost, error)
-	// CorrectLedger marks the active row as superseded by a new active row (RN-06.8, dados-gestao-motoristas.md).
-	CorrectLedger(ctx context.Context, tenantID, driverID, oldCostID uuid.UUID, yearMonth string, amount string, notes *string, createdBy uuid.UUID) (*DriverMonthlyCost, error)
-}

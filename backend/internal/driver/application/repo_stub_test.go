@@ -30,16 +30,6 @@ type stubRepo struct {
 
 	plannedRoutes    int
 	plannedRoutesErr error
-
-	createCostErr    error
-	getActiveCost    *domain.DriverMonthlyCost
-	getActiveErr     error
-	getCostByID      *domain.DriverMonthlyCost
-	getCostByIDErr   error
-	listCosts        []domain.DriverMonthlyCost
-	listCostsErr     error
-	correctLedgerOut *domain.DriverMonthlyCost
-	correctLedgerErr error
 }
 
 func (s *stubRepo) CreateDriverWithAuth(_ context.Context, _ domain.CreateDriverAuthInput) (domain.CreateDriverAuthOutput, error) {
@@ -112,30 +102,6 @@ func (s *stubRepo) SetInactiveRevokeTokens(_ context.Context, _, _ uuid.UUID, _ 
 		s.getDriver.Status = domain.DriverStatusInactive
 	}
 	return nil
-}
-
-func (s *stubRepo) Create(_ context.Context, c *domain.DriverMonthlyCost) error {
-	if s.createCostErr != nil {
-		return s.createCostErr
-	}
-	c.CreatedAt = time.Now().UTC()
-	return nil
-}
-
-func (s *stubRepo) GetActive(_ context.Context, _, _ uuid.UUID, _ string) (*domain.DriverMonthlyCost, error) {
-	return s.getActiveCost, s.getActiveErr
-}
-
-func (s *stubRepo) GetMonthlyCostByID(_ context.Context, _, _ uuid.UUID) (*domain.DriverMonthlyCost, error) {
-	return s.getCostByID, s.getCostByIDErr
-}
-
-func (s *stubRepo) ListByDriver(_ context.Context, _, _ uuid.UUID, _ *int, _ bool) ([]domain.DriverMonthlyCost, error) {
-	return s.listCosts, s.listCostsErr
-}
-
-func (s *stubRepo) CorrectLedger(_ context.Context, _, _, _ uuid.UUID, _ string, _ string, _ *string, _ uuid.UUID) (*domain.DriverMonthlyCost, error) {
-	return s.correctLedgerOut, s.correctLedgerErr
 }
 
 type stubUserRepo struct {
@@ -240,6 +206,9 @@ func sampleDriver(tenantID, id uuid.UUID) *domain.Driver {
 		TenantID: tenantID,
 		UserID:   uuid.New(),
 		Name:     "Test Driver",
+		Document: "52998224725",
+		Email:    "driver@test.com",
+		Phone:    "5511987654321",
 		Status:   domain.DriverStatusActive,
 	}
 }

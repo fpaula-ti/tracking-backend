@@ -4,7 +4,6 @@ package infrastructure_test
 
 import (
 	"context"
-	"os"
 	"testing"
 	"time"
 
@@ -18,6 +17,7 @@ import (
 	identityinfra "github.com/FlavioVilaca/tracking/internal/identity/infrastructure"
 	notifdomain "github.com/FlavioVilaca/tracking/internal/platform/notification/domain"
 	notifinfra "github.com/FlavioVilaca/tracking/internal/platform/notification/infrastructure"
+	"github.com/FlavioVilaca/tracking/internal/routeexecution/testfixtures"
 )
 
 type recordingMessaging struct {
@@ -55,22 +55,20 @@ func setupPushIntegrationPool(t *testing.T) (*pgxpool.Pool, uuid.UUID, uuid.UUID
 	}
 	require.NoError(t, pingErr)
 
-	for _, f := range []string{
-		"../../../../db/migrations/0001_create_tenants.up.sql",
-		"../../../../db/migrations/0002_create_auth_tables.up.sql",
-		"../../../../db/migrations/0004_create_device_token_tables.up.sql",
-	} {
-		sql, readErr := os.ReadFile(f)
-		require.NoError(t, readErr)
-		_, execErr := pool.Exec(ctx, string(sql))
-		require.NoError(t, execErr)
-	}
+	require.NoError(t, testfixtures.ApplyTrackingMigrations(ctx, pool))
 
 	tenantID := uuid.New()
 	userID := uuid.New()
 	_, err = pool.Exec(ctx, `
-		INSERT INTO tenants (id, name, legal_name, document, email, phone, status, timezone)
-		VALUES ($1, 'Push', 'Push LTDA', '11222333000199', 'push@test.local', '11999990000', 'active', 'America/Sao_Paulo')`, tenantID)
+		INSERT INTO tenants (
+			id, name, legal_name, document, email, phone, slug,
+			address_street, address_number, address_city, address_state, address_zip,
+			lat, lng, status, timezone, ibge_municipio_id
+		) VALUES (
+			$1, 'Push', 'Push LTDA', '11222333000199', 'push@test.local', '11999990000', 'push-tenant',
+			'Rua Push', '1', 'São Paulo', 'SP', '01310100',
+			-23.5505200, -46.6333080, 'active', 'America/Sao_Paulo', 3550308
+		)`, tenantID)
 	require.NoError(t, err)
 	_, err = pool.Exec(ctx, `INSERT INTO users (id, tenant_id, name, status) VALUES ($1, $2, 'Pax', 'active')`, userID, tenantID)
 	require.NoError(t, err)

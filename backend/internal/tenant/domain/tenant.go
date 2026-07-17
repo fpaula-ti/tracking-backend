@@ -26,22 +26,33 @@ func AllowedTenantStatuses() []string {
 	return []string{string(TenantStatusActive), string(TenantStatusSuspended)}
 }
 
-// Tenant is a transportation company using the platform.
+// Tenant is a factory/industry served by transport routes (not a transportation company).
 // It is the isolation root: every business table references tenant_id.
 type Tenant struct {
-	ID              uuid.UUID
-	Name            string
-	LegalName       string
-	Document        string // CNPJ — 14 digits only, no formatting
-	Email           string
-	Phone           string
-	Status          TenantStatus
-	Timezone        string // IANA timezone string (Brazil allowlist at API boundary)
-	IbgeMunicipioID int    // FK → ibge_municipios.codigo_ibge
-	AddressCity     string // Nome do município (preenchido no SELECT com JOIN)
-	AddressState    string // UF (preenchido no SELECT com JOIN)
-	CreatedAt       time.Time
-	UpdatedAt       time.Time
+	ID                  uuid.UUID
+	Name                string
+	LegalName           string
+	Document            string // CNPJ — 14 digits only, no formatting
+	Email               string
+	Phone               string
+	Slug                string // kebab-case; immutable after creation; globally unique
+	AddressStreet       string
+	AddressNumber       string
+	AddressComplement   string
+	AddressNeighborhood string
+	AddressCity         string  // factory address city
+	AddressState        string  // factory address UF
+	AddressZip          string  // CEP — 8 digits
+	Lat                 float64 // factory destination latitude
+	Lng                 float64 // factory destination longitude
+	Notes               string
+	Status              TenantStatus
+	Timezone            string // IANA timezone string (Brazil allowlist at API boundary)
+	IbgeMunicipioID     int    // FK → ibge_municipios.codigo_ibge
+	IbgeMunicipioName   string // nome do município IBGE (JOIN)
+	IbgeUF              string // UF do município IBGE (JOIN)
+	CreatedAt           time.Time
+	UpdatedAt           time.Time
 }
 
 // IsActive reports whether the tenant is in the active state.

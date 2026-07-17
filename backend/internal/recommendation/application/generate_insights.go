@@ -13,17 +13,17 @@ import (
 
 // GenerateInsightsUseCase runs batch insight generation per tenant (RN-15.1, D5).
 type GenerateInsightsUseCase struct {
-	consolidation domain.ConsolidationReader
-	occupancy     domain.OccupancyReader
-	routes        domain.RouteReader
-	repo          domain.InsightRepository
-	tenants       domain.TenantLister
-	thresholds    domain.Thresholds
-	clock         domain.Clock
+	fuelEfficiency domain.FuelEfficiencyReader
+	occupancy      domain.OccupancyReader
+	routes         domain.RouteReader
+	repo           domain.InsightRepository
+	tenants        domain.TenantLister
+	thresholds     domain.Thresholds
+	clock          domain.Clock
 }
 
 func NewGenerateInsightsUseCase(
-	consolidation domain.ConsolidationReader,
+	fuelEfficiency domain.FuelEfficiencyReader,
 	occupancy domain.OccupancyReader,
 	routes domain.RouteReader,
 	repo domain.InsightRepository,
@@ -35,13 +35,13 @@ func NewGenerateInsightsUseCase(
 		thresholds = domain.DefaultThresholds()
 	}
 	return &GenerateInsightsUseCase{
-		consolidation: consolidation,
-		occupancy:     occupancy,
-		routes:        routes,
-		repo:          repo,
-		tenants:       tenants,
-		thresholds:    thresholds,
-		clock:         clock,
+		fuelEfficiency: fuelEfficiency,
+		occupancy:      occupancy,
+		routes:         routes,
+		repo:           repo,
+		tenants:        tenants,
+		thresholds:     thresholds,
+		clock:          clock,
 	}
 }
 
@@ -75,6 +75,7 @@ func (uc *GenerateInsightsUseCase) Run(ctx context.Context, tenantID uuid.UUID, 
 	validFrom := now
 	validUntil := now.Add(24 * time.Hour)
 	jobID := fmt.Sprintf("rec-gen-%s", now.Format("20060102T150405"))
+	windowFrom := now.Add(-time.Duration(uc.thresholds.WindowDays) * 24 * time.Hour)
 
 	var insights []domain.Insight
 
@@ -87,12 +88,12 @@ func (uc *GenerateInsightsUseCase) Run(ctx context.Context, tenantID uuid.UUID, 
 		insights = append(insights, domain.DetectOversizedVehicle(tenantID, occ, uc.thresholds, validFrom, validUntil, jobID)...)
 	}
 
-	if uc.consolidation != nil {
-		metrics, err := uc.consolidation.GetLatestReliableRouteMetrics(ctx, tenantID)
+	if uc.fuelEfficiency != nil {
+		metrics, err := uc.fuelEfficiency.ListRouteKmPerLiter(ctx, tenantID, windowFrom, validUntil)
 		if err != nil {
 			return 0, err
 		}
-		insights = append(insights, domain.DetectHighCostPerKm(tenantID, metrics, uc.thresholds, validFrom, validUntil, jobID)...)
+		insights = append(insights, domain.DetectLowKmPerLiter(tenantID, metrics, uc.thresholds, validFrom, validUntil, jobID)...)
 	}
 
 	if uc.routes != nil {

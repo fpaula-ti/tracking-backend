@@ -19,6 +19,14 @@ import (
 // pgUniqueViolation is the PostgreSQL error code for unique constraint violation.
 const pgUniqueViolation = "23505"
 
+const tenantSelectColumns = `t.id, t.name, t.legal_name, t.document, t.email, t.phone,
+	t.slug, t.address_street, t.address_number, t.address_complement, t.address_neighborhood,
+	t.address_city, t.address_state, t.address_zip, t.lat::float8, t.lng::float8, t.notes,
+	t.status, t.timezone, t.ibge_municipio_id, m.nome, m.uf, t.created_at, t.updated_at`
+
+const tenantFromJoin = `FROM tenants t
+	INNER JOIN ibge_municipios m ON m.codigo_ibge = t.ibge_municipio_id`
+
 // TenantRepositoryPostgres implements domain.TenantRepository using pgx.
 type TenantRepositoryPostgres struct {
 	db *pgxpool.Pool
@@ -38,16 +46,27 @@ func (r *TenantRepositoryPostgres) Create(ctx context.Context, t *domain.Tenant,
 	defer tx.Rollback(ctx) //nolint:errcheck
 
 	const insertTenant = `
-		INSERT INTO tenants (id, name, legal_name, document, email, phone, status, timezone, ibge_municipio_id)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+		INSERT INTO tenants (
+			id, name, legal_name, document, email, phone, slug,
+			address_street, address_number, address_complement, address_neighborhood,
+			address_city, address_state, address_zip, lat, lng, notes,
+			status, timezone, ibge_municipio_id
+		)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)
 		RETURNING created_at, updated_at`
 
 	err = tx.QueryRow(ctx, insertTenant,
-		t.ID, t.Name, t.LegalName, t.Document, t.Email,
-		t.Phone, string(t.Status), t.Timezone, t.IbgeMunicipioID,
+		t.ID, t.Name, t.LegalName, t.Document, t.Email, t.Phone, t.Slug,
+		t.AddressStreet, t.AddressNumber, t.AddressComplement, t.AddressNeighborhood,
+		t.AddressCity, t.AddressState, t.AddressZip, t.Lat, t.Lng, t.Notes,
+		string(t.Status), t.Timezone, t.IbgeMunicipioID,
 	).Scan(&t.CreatedAt, &t.UpdatedAt)
 	if err != nil {
 		if isUniqueViolation(err) {
+			var pgErr *pgconn.PgError
+			if errors.As(err, &pgErr) && pgErr.ConstraintName == "uq_tenants_slug" {
+				return &domain.DuplicateSlugError{Slug: t.Slug}
+			}
 			return &domain.DuplicateDocumentError{Document: t.Document}
 		}
 		return err
@@ -73,11 +92,7 @@ func (r *TenantRepositoryPostgres) Create(ctx context.Context, t *domain.Tenant,
 
 // GetByID returns the tenant with the given id, or *domain.TenantNotFoundError.
 func (r *TenantRepositoryPostgres) GetByID(ctx context.Context, id uuid.UUID) (*domain.Tenant, error) {
-	const q = `SELECT t.id, t.name, t.legal_name, t.document, t.email, t.phone, t.status, t.timezone,
-	                  t.ibge_municipio_id, m.nome, m.uf, t.created_at, t.updated_at
-	           FROM tenants t
-	           INNER JOIN ibge_municipios m ON m.codigo_ibge = t.ibge_municipio_id
-	           WHERE t.id = $1`
+	q := `SELECT ` + tenantSelectColumns + ` ` + tenantFromJoin + ` WHERE t.id = $1`
 
 	t, err := scanTenant(r.db.QueryRow(ctx, q, id))
 	if err != nil {
@@ -91,11 +106,7 @@ func (r *TenantRepositoryPostgres) GetByID(ctx context.Context, id uuid.UUID) (*
 
 // GetByDocument returns the tenant with the given CNPJ, or *domain.TenantNotFoundError.
 func (r *TenantRepositoryPostgres) GetByDocument(ctx context.Context, document string) (*domain.Tenant, error) {
-	const q = `SELECT t.id, t.name, t.legal_name, t.document, t.email, t.phone, t.status, t.timezone,
-	                  t.ibge_municipio_id, m.nome, m.uf, t.created_at, t.updated_at
-	           FROM tenants t
-	           INNER JOIN ibge_municipios m ON m.codigo_ibge = t.ibge_municipio_id
-	           WHERE t.document = $1`
+	q := `SELECT ` + tenantSelectColumns + ` ` + tenantFromJoin + ` WHERE t.document = $1`
 
 	t, err := scanTenant(r.db.QueryRow(ctx, q, document))
 	if err != nil {
@@ -137,6 +148,21 @@ func (r *TenantRepositoryPostgres) IsNormalizedLegalNameTaken(ctx context.Contex
 	return taken, nil
 }
 
+// IsSlugTaken implements domain.TenantRepository.
+func (r *TenantRepositoryPostgres) IsSlugTaken(ctx context.Context, slug string, excludeID *uuid.UUID) (bool, error) {
+	const q = `
+		SELECT EXISTS (
+			SELECT 1 FROM tenants
+			WHERE slug = $1
+			  AND ($2::uuid IS NULL OR id <> $2)
+		)`
+	var taken bool
+	if err := r.db.QueryRow(ctx, q, slug, excludeID).Scan(&taken); err != nil {
+		return false, err
+	}
+	return taken, nil
+}
+
 // List returns a filtered, paginated slice of tenants plus the total count.
 func (r *TenantRepositoryPostgres) List(ctx context.Context, f domain.TenantFilter) ([]domain.Tenant, int, error) {
 	var statusVal *string
@@ -154,13 +180,10 @@ func (r *TenantRepositoryPostgres) List(ctx context.Context, f domain.TenantFilt
 		offset = 0
 	}
 
-	const q = `SELECT t.id, t.name, t.legal_name, t.document, t.email, t.phone, t.status, t.timezone,
-	                  t.ibge_municipio_id, m.nome, m.uf, t.created_at, t.updated_at
-	           FROM tenants t
-	           INNER JOIN ibge_municipios m ON m.codigo_ibge = t.ibge_municipio_id
-	           WHERE ($1::varchar IS NULL OR t.status = $1)
-	           ORDER BY t.created_at DESC
-	           LIMIT $2 OFFSET $3`
+	q := `SELECT ` + tenantSelectColumns + ` ` + tenantFromJoin + `
+		WHERE ($1::varchar IS NULL OR t.status = $1)
+		ORDER BY t.created_at DESC
+		LIMIT $2 OFFSET $3`
 
 	rows, err := r.db.Query(ctx, q, statusVal, limit, offset)
 	if err != nil {
@@ -189,16 +212,21 @@ func (r *TenantRepositoryPostgres) List(ctx context.Context, f domain.TenantFilt
 	return tenants, total, nil
 }
 
-// Update persists editable fields on a tenant.
+// Update persists editable fields on a tenant (slug is immutable).
 func (r *TenantRepositoryPostgres) Update(ctx context.Context, t *domain.Tenant) error {
 	const q = `UPDATE tenants
 	           SET name=$2, legal_name=$3, email=$4, phone=$5,
-	               timezone=$6, ibge_municipio_id=$7, updated_at=now()
+	               address_street=$6, address_number=$7, address_complement=$8,
+	               address_neighborhood=$9, address_city=$10, address_state=$11,
+	               address_zip=$12, lat=$13, lng=$14, notes=$15,
+	               timezone=$16, ibge_municipio_id=$17, updated_at=now()
 	           WHERE id=$1
 	           RETURNING updated_at`
 
 	return r.db.QueryRow(ctx, q,
 		t.ID, t.Name, t.LegalName, t.Email, t.Phone,
+		t.AddressStreet, t.AddressNumber, t.AddressComplement, t.AddressNeighborhood,
+		t.AddressCity, t.AddressState, t.AddressZip, t.Lat, t.Lng, t.Notes,
 		t.Timezone, t.IbgeMunicipioID,
 	).Scan(&t.UpdatedAt)
 }
@@ -209,8 +237,7 @@ func (r *TenantRepositoryPostgres) UpdateStatus(ctx context.Context, id uuid.UUI
 		UPDATE tenants t SET status = $2, updated_at = now()
 		FROM ibge_municipios m
 		WHERE t.id = $1 AND m.codigo_ibge = t.ibge_municipio_id
-		RETURNING t.id, t.name, t.legal_name, t.document, t.email, t.phone, t.status, t.timezone,
-		          t.ibge_municipio_id, m.nome, m.uf, t.created_at, t.updated_at`
+		RETURNING ` + tenantSelectColumns
 
 	t, err := scanTenant(r.db.QueryRow(ctx, q, id, string(status)))
 	if err != nil {
@@ -271,12 +298,16 @@ func scanTenant(row scanner) (*domain.Tenant, error) {
 	var t domain.Tenant
 	var status string
 	var phone *string
+	var addressNumber, addressComplement, addressNeighborhood, addressZip, notes *string
 	var createdAt, updatedAt time.Time
 
 	err := row.Scan(
 		&t.ID, &t.Name, &t.LegalName, &t.Document,
-		&t.Email, &phone, &status, &t.Timezone,
-		&t.IbgeMunicipioID, &t.AddressCity, &t.AddressState, &createdAt, &updatedAt,
+		&t.Email, &phone, &t.Slug,
+		&t.AddressStreet, &addressNumber, &addressComplement, &addressNeighborhood,
+		&t.AddressCity, &t.AddressState, &addressZip, &t.Lat, &t.Lng, &notes,
+		&status, &t.Timezone,
+		&t.IbgeMunicipioID, &t.IbgeMunicipioName, &t.IbgeUF, &createdAt, &updatedAt,
 	)
 	if err != nil {
 		return nil, err
@@ -287,6 +318,21 @@ func scanTenant(row scanner) (*domain.Tenant, error) {
 	t.UpdatedAt = updatedAt
 	if phone != nil {
 		t.Phone = *phone
+	}
+	if addressNumber != nil {
+		t.AddressNumber = *addressNumber
+	}
+	if addressComplement != nil {
+		t.AddressComplement = *addressComplement
+	}
+	if addressNeighborhood != nil {
+		t.AddressNeighborhood = *addressNeighborhood
+	}
+	if addressZip != nil {
+		t.AddressZip = *addressZip
+	}
+	if notes != nil {
+		t.Notes = *notes
 	}
 
 	return &t, nil

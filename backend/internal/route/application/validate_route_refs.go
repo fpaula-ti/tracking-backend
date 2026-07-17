@@ -10,13 +10,13 @@ import (
 
 func validateRouteAssignments(
 	ctx context.Context,
-	tenantID, clientID, vehicleID, driverID uuid.UUID,
+	tenantID, vehicleID, driverID uuid.UUID,
 	repo domain.RouteRepository,
 	vehicle domain.VehicleReader,
 	driver domain.DriverReader,
-	client domain.ClientReader,
+	tenantDest domain.TenantDestinationReader,
 ) error {
-	if err := repo.ValidateRouteAssignments(ctx, tenantID, clientID, vehicleID, driverID); err != nil {
+	if err := repo.ValidateRouteAssignments(ctx, tenantID, vehicleID, driverID); err != nil {
 		return err
 	}
 	_, vStatus, err := vehicle.GetVehicleCapacityAndStatus(ctx, tenantID, vehicleID)
@@ -33,12 +33,12 @@ func validateRouteAssignments(
 	if dStatus != "active" {
 		return &domain.DriverInactiveError{}
 	}
-	_, _, cStatus, err := client.GetClientDestination(ctx, tenantID, clientID)
+	_, _, tStatus, err := tenantDest.GetDestination(ctx, tenantID)
 	if err != nil {
 		return err
 	}
-	if cStatus != "active" {
-		return &domain.ClientInactiveError{}
+	if tStatus != "active" {
+		return &domain.TenantSuspendedError{}
 	}
 	return nil
 }

@@ -41,12 +41,9 @@ func (uc *MovePickupPointUseCase) Execute(ctx context.Context, tenantID, passeng
 	if err != nil {
 		return nil, err
 	}
-	routeClient, vehicleID, err := uc.routeReader.GetRouteForPassengerValidation(ctx, tenantID, pp.RouteID)
+	vehicleID, err := uc.routeReader.GetRouteForPassengerValidation(ctx, tenantID, pp.RouteID)
 	if err != nil {
 		return nil, err
-	}
-	if routeClient != p.ClientID {
-		return nil, &domain.ClientMismatchError{}
 	}
 	sameRoute := p.RouteID != nil && *p.RouteID == pp.RouteID
 	if !sameRoute {

@@ -25,53 +25,33 @@ func NewPassengerTxRepository(db *pgxpool.Pool) *PassengerTxRepositoryPostgres {
 func (r *PassengerTxRepositoryPostgres) CreatePassenger(ctx context.Context, in domain.CreatePassengerTxInput) (*domain.CreatePassengerTxResult, error) {
 	routeID := in.RouteID
 	if in.PickupPointID != nil {
-		var routeClient uuid.UUID
 		var ppRouteID uuid.UUID
 		err := r.db.QueryRow(ctx, `
-			SELECT r.client_id, pp.route_id FROM pickup_points pp
-			INNER JOIN routes r ON r.id = pp.route_id AND r.tenant_id = pp.tenant_id
+			SELECT pp.route_id FROM pickup_points pp
 			WHERE pp.id = $1 AND pp.tenant_id = $2`,
 			*in.PickupPointID, in.TenantID,
-		).Scan(&routeClient, &ppRouteID)
+		).Scan(&ppRouteID)
 		if err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return nil, &domain.PickupPointNotFoundError{}
 			}
 			return nil, err
 		}
-		if routeClient != in.ClientID {
-			return nil, &domain.ClientMismatchError{}
-		}
 		if routeID != nil && *routeID != ppRouteID {
 			return nil, &domain.ValidationError{Field: "route_id", Rule: "mismatch", Message: "route_id does not match pickup point route"}
 		}
 		routeID = &ppRouteID
 	} else if routeID != nil {
-		var routeClient uuid.UUID
-		err := r.db.QueryRow(ctx, `
-			SELECT client_id FROM routes WHERE id = $1 AND tenant_id = $2`,
-			*routeID, in.TenantID,
-		).Scan(&routeClient)
-		if err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
-				return nil, &domain.ValidationError{Field: "route_id", Rule: "invalid", Message: "route not found for tenant"}
-			}
-			return nil, err
-		}
-		if routeClient != in.ClientID {
-			return nil, &domain.ClientMismatchError{}
-		}
-	} else {
 		var ok bool
 		err := r.db.QueryRow(ctx, `
-			SELECT EXISTS(SELECT 1 FROM clients WHERE id = $1 AND tenant_id = $2 AND status = 'active')`,
-			in.ClientID, in.TenantID,
+			SELECT EXISTS(SELECT 1 FROM routes WHERE id = $1 AND tenant_id = $2)`,
+			*routeID, in.TenantID,
 		).Scan(&ok)
 		if err != nil {
 			return nil, err
 		}
 		if !ok {
-			return nil, &domain.ValidationError{Field: "client_id", Rule: "invalid", Message: "client not found or inactive for tenant"}
+			return nil, &domain.ValidationError{Field: "route_id", Rule: "invalid", Message: "route not found for tenant"}
 		}
 	}
 
@@ -117,14 +97,14 @@ func (r *PassengerTxRepositoryPostgres) CreatePassenger(ctx context.Context, in 
 
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO passengers (
-			id, tenant_id, user_id, client_id, route_id, pickup_point_id, name, document,
+			id, tenant_id, user_id, route_id, pickup_point_id, name, document,
 			residential_street, residential_number, residential_neighborhood,
 			residential_city, residential_state, residential_zip,
 			residential_lat, residential_lng, geocode_quality, photo_url, status, notes
 		) VALUES (
-			$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,'active',$19
+			$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,'active',$18
 		)`,
-		passengerID, in.TenantID, userID, in.ClientID, routeID, in.PickupPointID, in.Name, in.Document,
+		passengerID, in.TenantID, userID, routeID, in.PickupPointID, in.Name, in.Document,
 		in.ResidentialStreet, in.ResidentialNumber, in.ResidentialNeighborhood,
 		in.ResidentialCity, in.ResidentialState, in.ResidentialZip,
 		in.ResidentialLat, in.ResidentialLng, string(in.GeocodeQuality), in.PhotoURL, in.Notes,

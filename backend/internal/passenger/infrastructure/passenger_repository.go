@@ -35,7 +35,7 @@ func NewPassengerRepository(db *pgxpool.Pool) *PassengerRepositoryPostgres {
 }
 
 const passengerSelectCols = `
-		p.id, p.tenant_id, p.user_id, p.client_id, p.pickup_point_id, p.route_id,
+		p.id, p.tenant_id, p.user_id, p.pickup_point_id, p.route_id,
 		p.name, p.document, p.residential_street, p.residential_number, p.residential_neighborhood,
 		p.residential_city, p.residential_state, p.residential_zip,
 		p.residential_lat, p.residential_lng, p.geocode_quality, p.photo_url, p.status, p.notes,
@@ -44,15 +44,15 @@ const passengerSelectCols = `
 func (r *PassengerRepositoryPostgres) Create(ctx context.Context, p *domain.Passenger) error {
 	const q = `
 		INSERT INTO passengers (
-			id, tenant_id, user_id, client_id, route_id, pickup_point_id, name, document,
+			id, tenant_id, user_id, route_id, pickup_point_id, name, document,
 			residential_street, residential_number, residential_neighborhood,
 			residential_city, residential_state, residential_zip,
 			residential_lat, residential_lng, geocode_quality, photo_url, status, notes
 		) VALUES (
-			$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20
+			$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19
 		) RETURNING created_at, updated_at`
 	err := r.db.QueryRow(ctx, q,
-		p.ID, p.TenantID, p.UserID, p.ClientID, p.RouteID, p.PickupPointID, p.Name, p.Document,
+		p.ID, p.TenantID, p.UserID, p.RouteID, p.PickupPointID, p.Name, p.Document,
 		p.ResidentialStreet, p.ResidentialNumber, p.ResidentialNeighborhood,
 		p.ResidentialCity, p.ResidentialState, p.ResidentialZip,
 		p.ResidentialLat, p.ResidentialLng, string(p.GeocodeQuality), p.PhotoURL, string(p.Status), p.Notes,
@@ -84,7 +84,7 @@ func scanPassengerRowWithTotal(row rowScanner) (*domain.Passenger, int, error) {
 	var routeName, routeCode *string
 	var total int
 	if err := row.Scan(
-		&p.ID, &p.TenantID, &p.UserID, &p.ClientID, &p.PickupPointID, &p.RouteID,
+		&p.ID, &p.TenantID, &p.UserID, &p.PickupPointID, &p.RouteID,
 		&p.Name, &doc, &p.ResidentialStreet, &num, &neigh,
 		&p.ResidentialCity, &p.ResidentialState, &zip,
 		&rlat, &rlng, &gq, &photo, &st, &notes,
@@ -117,7 +117,7 @@ func scanPassengerRow(row rowScanner) (*domain.Passenger, error) {
 	var rlat, rlng *float64
 	var gq, st string
 	if err := row.Scan(
-		&p.ID, &p.TenantID, &p.UserID, &p.ClientID, &p.PickupPointID, &p.RouteID,
+		&p.ID, &p.TenantID, &p.UserID, &p.PickupPointID, &p.RouteID,
 		&p.Name, &doc, &p.ResidentialStreet, &num, &neigh,
 		&p.ResidentialCity, &p.ResidentialState, &zip,
 		&rlat, &rlng, &gq, &photo, &st, &notes,
@@ -164,11 +164,6 @@ func (r *PassengerRepositoryPostgres) List(ctx context.Context, filter domain.Pa
 		args = append(args, string(*filter.Status))
 		argPos++
 	}
-	if filter.ClientID != nil {
-		wheres += fmt.Sprintf(" AND p.client_id = $%d", argPos)
-		args = append(args, *filter.ClientID)
-		argPos++
-	}
 	if filter.HasRoute != nil {
 		if *filter.HasRoute {
 			wheres += " AND p.route_id IS NOT NULL"
@@ -205,7 +200,7 @@ func (r *PassengerRepositoryPostgres) List(ctx context.Context, filter domain.Pa
 	}
 
 	listQ := `
-		SELECT p.id, p.tenant_id, p.user_id, p.client_id, p.pickup_point_id, p.route_id,
+		SELECT p.id, p.tenant_id, p.user_id, p.pickup_point_id, p.route_id,
 		       p.name, p.document, p.residential_street, p.residential_number, p.residential_neighborhood,
 		       p.residential_city, p.residential_state, p.residential_zip,
 		       p.residential_lat, p.residential_lng, p.geocode_quality, p.photo_url, p.status, p.notes,

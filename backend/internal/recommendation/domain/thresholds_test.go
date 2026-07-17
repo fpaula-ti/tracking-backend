@@ -26,11 +26,11 @@ func TestSeverityFromOccupancy(t *testing.T) {
 	assert.Equal(t, domain.SeverityInfo, domain.SeverityFromOccupancy(35, th))
 }
 
-func TestSeverityFromCostRatio(t *testing.T) {
+func TestSeverityFromKmPerLiterRatio(t *testing.T) {
 	t.Parallel()
-	assert.Equal(t, domain.SeverityCritical, domain.SeverityFromCostRatio(2.5))
-	assert.Equal(t, domain.SeverityWarning, domain.SeverityFromCostRatio(1.6))
-	assert.Equal(t, domain.SeverityInfo, domain.SeverityFromCostRatio(1.2))
+	assert.Equal(t, domain.SeverityCritical, domain.SeverityFromKmPerLiterRatio(0.4))
+	assert.Equal(t, domain.SeverityWarning, domain.SeverityFromKmPerLiterRatio(0.6))
+	assert.Equal(t, domain.SeverityInfo, domain.SeverityFromKmPerLiterRatio(0.8))
 }
 
 func TestNewInsight_invalidType(t *testing.T) {

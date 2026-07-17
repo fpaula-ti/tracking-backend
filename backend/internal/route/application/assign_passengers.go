@@ -44,7 +44,7 @@ func (uc *AssignPassengersUseCase) Execute(ctx context.Context, in AssignPasseng
 	if rt == nil {
 		return &domain.RouteNotFoundError{}
 	}
-	eligible, err := uc.pass.ListMotorEligiblePassengers(ctx, in.TenantID, rt.ClientID, in.PassengerIDs)
+	eligible, err := uc.pass.ListMotorEligiblePassengers(ctx, in.TenantID, in.PassengerIDs)
 	if err != nil {
 		return err
 	}

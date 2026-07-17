@@ -14,8 +14,7 @@ import (
 
 func TestRouteImportPreview_MissingVehicle_Blocks(t *testing.T) {
 	tenantID := uuid.New()
-	clientID := uuid.New()
-	plate := "ABC1234"
+		plate := "ABC1234"
 	deadline := "08:00"
 	driverDoc := "12345678901"
 	uc := application.NewRouteImportUseCase(
@@ -27,7 +26,6 @@ func TestRouteImportPreview_MissingVehicle_Blocks(t *testing.T) {
 	)
 	out, err := uc.Preview(context.Background(), application.RouteImportInput{
 		TenantID: tenantID,
-		ClientID: clientID,
 		Rows: []application.RouteImportRow{{
 			RouteCode:           "R1",
 			RouteName:           "Rota",
@@ -46,8 +44,7 @@ func TestRouteImportPreview_MissingVehicle_Blocks(t *testing.T) {
 
 func TestRouteImportPreview_ValidRow_CanCommit(t *testing.T) {
 	tenantID := uuid.New()
-	clientID := uuid.New()
-	plate := "ABC1234"
+		plate := "ABC1234"
 	deadline := "08:00"
 	driverDoc := "12345678901"
 	uc := application.NewRouteImportUseCase(
@@ -59,7 +56,6 @@ func TestRouteImportPreview_ValidRow_CanCommit(t *testing.T) {
 	)
 	out, err := uc.Preview(context.Background(), application.RouteImportInput{
 		TenantID: tenantID,
-		ClientID: clientID,
 		Rows: []application.RouteImportRow{{
 			RouteCode:           "R1",
 			RouteName:           "Rota",

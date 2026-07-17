@@ -67,15 +67,12 @@ func (r *listPickupRepo) Delete(context.Context, uuid.UUID, uuid.UUID) error { r
 func TestCreatePickupPointUseCase_HappyPath(t *testing.T) {
 	tenantID := uuid.New()
 	routeID := uuid.New()
-	clientID := uuid.New()
-	passID := uuid.New()
+		passID := uuid.New()
 	repo := &listPickupRepo{byRoute: map[uuid.UUID][]domain.PickupPoint{}, byID: map[uuid.UUID]*domain.PickupPoint{}}
 	assigner := &fakePickupCreateAssigner{repo: repo}
 	rr := &fakeRouteReader{
-		clientID: clientID, vehicleID: uuid.New(),
 	}
 	rrAnchor := &fakeRouteReader{
-		clientID: clientID, vehicleID: uuid.New(),
 	}
 	_ = rrAnchor
 	uc := application.NewCreatePickupPointUseCase(repo, &fakeRouteReaderWithAnchor{fakeRouteReader: *rr, clientLat: -23.55, clientLng: -46.63}, fakeTenantCfg{minM: 50}, assigner)
@@ -97,7 +94,6 @@ type fakeRouteReaderWithAnchor struct {
 
 func (f *fakeRouteReaderWithAnchor) GetRoutePickupAnchorContext(context.Context, uuid.UUID, uuid.UUID) (*domain.RoutePickupAnchorContext, error) {
 	return &domain.RoutePickupAnchorContext{
-		ClientID: f.clientID, VehicleID: f.vehicleID, ClientLat: f.clientLat, ClientLng: f.clientLng,
 	}, nil
 }
 
@@ -113,7 +109,7 @@ func TestListAndGetPickupPointUseCases(t *testing.T) {
 			ppID: {ID: ppID, TenantID: tenantID, RouteID: routeID, ReferenceName: "P", Lat: -23.5, Lng: -46.6, SequenceOrder: 1},
 		},
 	}
-	rr := &fakeRouteReader{clientID: uuid.New(), vehicleID: uuid.New()}
+	rr := &fakeRouteReader{vehicleID: uuid.New()}
 
 	listUC := application.NewListPickupPointsByRouteUseCase(repo, rr)
 	list, err := listUC.Execute(context.Background(), tenantID, routeID)
@@ -139,7 +135,7 @@ func TestUpdatePickupPointUseCase_UpdatesLatLng(t *testing.T) {
 		},
 	}
 	rr := &fakeRouteReaderWithAnchor{
-		fakeRouteReader: fakeRouteReader{clientID: uuid.New(), vehicleID: uuid.New()},
+		fakeRouteReader: fakeRouteReader{vehicleID: uuid.New()},
 		clientLat:       -23.5, clientLng: -46.6,
 	}
 	lat, lng := -23.551, -46.631
@@ -156,7 +152,7 @@ func TestCreatePickupPointUseCase_InvalidCoordinates(t *testing.T) {
 	repo := &listPickupRepo{byRoute: map[uuid.UUID][]domain.PickupPoint{}, byID: map[uuid.UUID]*domain.PickupPoint{}}
 	uc := application.NewCreatePickupPointUseCase(
 		repo,
-		&fakeRouteReaderWithAnchor{fakeRouteReader: fakeRouteReader{clientID: uuid.New(), vehicleID: uuid.New()}},
+		&fakeRouteReaderWithAnchor{fakeRouteReader: fakeRouteReader{vehicleID: uuid.New()}},
 		fakeTenantCfg{minM: 50},
 		&fakePickupCreateAssigner{repo: repo},
 	)

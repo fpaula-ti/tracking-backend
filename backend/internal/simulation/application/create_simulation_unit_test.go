@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -87,7 +86,7 @@ type fakeRoutes struct {
 	routes []domain.RouteInput
 }
 
-func (f *fakeRoutes) GetRoutesForSimulation(_ context.Context, _, _ uuid.UUID, ids []uuid.UUID) ([]domain.RouteInput, error) {
+func (f *fakeRoutes) GetRoutesForSimulation(_ context.Context, _ uuid.UUID, ids []uuid.UUID) ([]domain.RouteInput, error) {
 	if len(f.routes) != len(ids) {
 		return f.routes, nil
 	}
@@ -120,19 +119,18 @@ func (f *fakeJobs) EnqueueGeneration(context.Context, uuid.UUID, uuid.UUID) erro
 func TestCreateSimulationUseCase_happyPath(t *testing.T) {
 	t.Parallel()
 	tenantID := uuid.New()
-	clientID := uuid.New()
-	routeID := uuid.New()
+		routeID := uuid.New()
 	vehicleID := uuid.New()
 	repo := &fakeRepo{}
 	routes := &fakeRoutes{routes: []domain.RouteInput{{
-		ID: routeID, ClientID: clientID, VehicleID: vehicleID, TotalKm: 10, UpdatedAt: time.Now().UTC(),
+		ID: routeID, VehicleID: vehicleID, TotalKm: 10, UpdatedAt: time.Now().UTC(),
 	}}}
 	passengers := &fakePassengers{}
 	vehicles := &fakeVehicles{cap: map[uuid.UUID]int{vehicleID: 10}}
 	jobs := &fakeJobs{}
 	uc := application.NewCreateSimulationUseCase(repo, routes, passengers, vehicles, jobs, nil)
 	sim, err := uc.Execute(context.Background(), application.CreateSimulationInput{
-		TenantID: tenantID, ClientID: clientID, Name: "Test", SimulationType: domain.SimTypeMerge,
+		TenantID: tenantID, Name: "Test", SimulationType: domain.SimTypeMerge,
 		InputRouteIDs: []uuid.UUID{routeID}, CreatedBy: uuid.New(),
 	})
 	require.NoError(t, err)
@@ -141,34 +139,20 @@ func TestCreateSimulationUseCase_happyPath(t *testing.T) {
 	assert.NotEmpty(t, repo.snaps)
 }
 
-func TestCreateSimulationUseCase_crossClientRoute(t *testing.T) {
-	t.Parallel()
-	routeID := uuid.New()
-	repo := &fakeRepo{}
-	routes := &fakeRoutes{routes: nil}
-	uc := application.NewCreateSimulationUseCase(repo, routes, &fakePassengers{}, &fakeVehicles{cap: map[uuid.UUID]int{}}, nil, nil)
-	_, err := uc.Execute(context.Background(), application.CreateSimulationInput{
-		TenantID: uuid.New(), ClientID: uuid.New(), Name: "x", SimulationType: domain.SimTypeMerge,
-		InputRouteIDs: []uuid.UUID{routeID}, CreatedBy: uuid.New(),
-	})
-	assert.ErrorIs(t, err, domain.ErrCrossClientRoute)
-}
-
 func TestCreateSimulationUseCase_capacityExceeded(t *testing.T) {
 	t.Parallel()
 	tenantID := uuid.New()
-	clientID := uuid.New()
-	routeID := uuid.New()
+		routeID := uuid.New()
 	vehicleID := uuid.New()
 	repo := &fakeRepo{}
-	routes := &fakeRoutes{routes: []domain.RouteInput{{ID: routeID, ClientID: clientID, VehicleID: vehicleID, TotalKm: 5, UpdatedAt: time.Now().UTC()}}}
+	routes := &fakeRoutes{routes: []domain.RouteInput{{ID: routeID, VehicleID: vehicleID, TotalKm: 5, UpdatedAt: time.Now().UTC()}}}
 	passengers := &fakePassengers{items: []domain.PassengerInput{
 		{RouteID: routeID}, {RouteID: routeID}, {RouteID: routeID},
 	}}
 	vehicles := &fakeVehicles{cap: map[uuid.UUID]int{vehicleID: 2}}
 	uc := application.NewCreateSimulationUseCase(repo, routes, passengers, vehicles, nil, nil)
 	_, err := uc.Execute(context.Background(), application.CreateSimulationInput{
-		TenantID: tenantID, ClientID: clientID, Name: "cap", SimulationType: domain.SimTypeMerge,
+		TenantID: tenantID, Name: "cap", SimulationType: domain.SimTypeMerge,
 		InputRouteIDs: []uuid.UUID{routeID}, CreatedBy: uuid.New(),
 	})
 	assert.ErrorIs(t, err, domain.ErrCapacityExceeded)
@@ -190,8 +174,8 @@ func TestPatchSimulationUseCase_invalidTransition(t *testing.T) {
 
 type fakeBaseline struct{}
 
-func (fakeBaseline) LatestCostPerKm(context.Context, uuid.UUID, uuid.UUID) (decimal.Decimal, bool, error) {
-	return decimal.NewFromFloat(3.5), true, nil
+func (fakeBaseline) FleetKmPerLiter(context.Context, uuid.UUID) (float64, bool, error) {
+	return 3.5, true, nil
 }
 
 type fakeRouting struct{}
@@ -204,11 +188,10 @@ func TestGenerateSimulationUseCase_savesResult(t *testing.T) {
 	t.Parallel()
 	tenantID := uuid.New()
 	simID := uuid.New()
-	clientID := uuid.New()
-	routeID := uuid.New()
+		routeID := uuid.New()
 	repo := &fakeRepo{sims: map[uuid.UUID]*domain.RouteSimulation{
 		simID: {
-			ID: simID, TenantID: tenantID, ClientID: clientID, Status: domain.StatusGenerated,
+			ID: simID, TenantID: tenantID, Status: domain.StatusGenerated,
 			InputRouteIDs: []uuid.UUID{routeID}, Parameters: json.RawMessage(`{"max_routes":1}`),
 		},
 	}}
@@ -222,7 +205,7 @@ func TestGenerateSimulationUseCase_savesResult(t *testing.T) {
 	require.NoError(t, uc.Run(context.Background(), tenantID, simID))
 	require.NotNil(t, repo.result)
 	assert.NotNil(t, repo.result.KmBefore)
-	assert.NotNil(t, repo.result.EstimatedSavings)
+	assert.NotNil(t, repo.result.EstimatedLitersSaved)
 	assert.NotEmpty(t, repo.result.Disclaimers)
 }
 
@@ -284,18 +267,17 @@ func (r *recordingSimAudit) Record(_ context.Context, ev auditdomain.Event) {
 func TestCreateSimulationUseCase_recordsAudit(t *testing.T) {
 	t.Parallel()
 	tenantID := uuid.New()
-	clientID := uuid.New()
-	routeID := uuid.New()
+		routeID := uuid.New()
 	vehicleID := uuid.New()
 	repo := &fakeRepo{}
 	routes := &fakeRoutes{routes: []domain.RouteInput{{
-		ID: routeID, ClientID: clientID, VehicleID: vehicleID, TotalKm: 10, UpdatedAt: time.Now().UTC(),
+		ID: routeID, VehicleID: vehicleID, TotalKm: 10, UpdatedAt: time.Now().UTC(),
 	}}}
 	audit := &recordingSimAudit{}
 	uc := application.NewCreateSimulationUseCase(repo, routes, &fakePassengers{}, &fakeVehicles{cap: map[uuid.UUID]int{vehicleID: 10}}, &fakeJobs{}, audit)
 	createdBy := uuid.New()
 	_, err := uc.Execute(context.Background(), application.CreateSimulationInput{
-		TenantID: tenantID, ClientID: clientID, Name: "Audit", SimulationType: domain.SimTypeMerge,
+		TenantID: tenantID, Name: "Audit", SimulationType: domain.SimTypeMerge,
 		InputRouteIDs: []uuid.UUID{routeID}, CreatedBy: createdBy,
 	})
 	require.NoError(t, err)

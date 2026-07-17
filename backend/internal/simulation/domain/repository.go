@@ -5,12 +5,10 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/shopspring/decimal"
 )
 
 // SimulationFilter lists simulations for a tenant.
 type SimulationFilter struct {
-	ClientID *uuid.UUID
 	Status   *Status
 	Limit    int
 	Offset   int
@@ -28,7 +26,6 @@ type StatusTransition struct {
 // RouteInput is read-model data for an input route (M08).
 type RouteInput struct {
 	ID               uuid.UUID
-	ClientID         uuid.UUID
 	VehicleID        uuid.UUID
 	ArrivalDeadline  time.Time
 	MaxDurationMin   int
@@ -68,9 +65,9 @@ type RoutingEngine interface {
 	RouteGeometry(ctx context.Context, ordered []LatLng) (polyline string, km, durationMin float64, err error)
 }
 
-// RouteReader loads routes scoped to a client (M08).
+// RouteReader loads routes scoped to a tenant (M08).
 type RouteReader interface {
-	GetRoutesForSimulation(ctx context.Context, tenantID, clientID uuid.UUID, ids []uuid.UUID) ([]RouteInput, error)
+	GetRoutesForSimulation(ctx context.Context, tenantID uuid.UUID, ids []uuid.UUID) ([]RouteInput, error)
 }
 
 // PassengerReader loads active passengers for routes (M07).
@@ -83,9 +80,9 @@ type VehicleReader interface {
 	GetCapacities(ctx context.Context, tenantID uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]int, error)
 }
 
-// FinancialBaselineReader reads latest cost/km baseline (M13).
-type FinancialBaselineReader interface {
-	LatestCostPerKm(ctx context.Context, tenantID, routeID uuid.UUID) (decimal.Decimal, bool, error)
+// FuelBaselineReader reads fleet km/L baseline for fuel impact estimates.
+type FuelBaselineReader interface {
+	FleetKmPerLiter(ctx context.Context, tenantID uuid.UUID) (kmPerLiter float64, ok bool, err error)
 }
 
 // StaleDataDetector compares snapshots against live entity timestamps.

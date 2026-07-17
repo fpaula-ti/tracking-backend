@@ -22,10 +22,9 @@ func TestPostgres_journeyExecutionEvents_roundTrip(t *testing.T) {
 	ctx := context.Background()
 	tid := testfixtures.SeedTenant(t, pool, "PgRE", testfixtures.FreshTenantCNPJ())
 	drvUser := testfixtures.SeedUser(t, pool, tid)
-	cid := testfixtures.SeedClient(t, pool, tid, testfixtures.FreshClientCNPJ())
 	vid := testfixtures.SeedVehicle(t, pool, tid, testfixtures.FreshPlate("PG"), 18, "active")
 	did := testfixtures.SeedDriver(t, pool, tid, drvUser, "active")
-	rid := testfixtures.SeedPublishedRoute(t, pool, tid, cid, vid, did)
+	rid := testfixtures.SeedPublishedRoute(t, pool, tid, vid, did)
 
 	repo := NewPostgres(pool)
 
@@ -186,10 +185,9 @@ func TestPostgres_ListPassengerIDsBoardingResolvedForExecution(t *testing.T) {
 
 	tid := testfixtures.SeedTenant(t, pool, "BoardRes", testfixtures.FreshTenantCNPJ())
 	uDrv := testfixtures.SeedUser(t, pool, tid)
-	cid := testfixtures.SeedClient(t, pool, tid, testfixtures.FreshClientCNPJ())
 	vid := testfixtures.SeedVehicle(t, pool, tid, testfixtures.FreshPlate("BRD"), 20, "active")
 	did := testfixtures.SeedDriver(t, pool, tid, uDrv, "active")
-	rid := testfixtures.SeedPublishedRoute(t, pool, tid, cid, vid, did)
+	rid := testfixtures.SeedPublishedRoute(t, pool, tid, vid, did)
 
 	repo := NewPostgres(pool)
 	opDay := time.Date(2026, 9, 10, 0, 0, 0, 0, time.UTC)
@@ -243,9 +241,9 @@ func TestPostgres_ListPassengerIDsBoardingResolvedForExecution(t *testing.T) {
 		{p3, u3, "PaxC"},
 	} {
 		_, err = pool.Exec(ctx,
-			`INSERT INTO passengers (id, tenant_id, user_id, client_id, route_id, pickup_point_id, name, residential_street, residential_city, residential_state, status)
+			`INSERT INTO passengers (id, tenant_id, user_id, route_id, pickup_point_id, name, residential_street, residential_city, residential_state, status)
 			 VALUES ($1,$2,$3,$4,$7,$5,$6,'Rua','City','SP','active')`,
-			row.id, tid, row.userID, cid, ppID, row.name, rid,
+			row.id, tid, row.userID, ppID, row.name, rid,
 		)
 		require.NoError(t, err)
 	}
@@ -303,11 +301,10 @@ func TestPostgres_ListOpenInterruptedContingencyForOperationalDate(t *testing.T)
 	tid := testfixtures.SeedTenant(t, pool, "OpenCont", testfixtures.FreshTenantCNPJ())
 	uA := testfixtures.SeedUser(t, pool, tid)
 	uB := testfixtures.SeedUser(t, pool, tid)
-	cid := testfixtures.SeedClient(t, pool, tid, testfixtures.FreshClientCNPJ())
 	vid := testfixtures.SeedVehicle(t, pool, tid, testfixtures.FreshPlate("OPN"), 18, "active")
 	didA := testfixtures.SeedDriver(t, pool, tid, uA, "active")
 	didB := testfixtures.SeedDriver(t, pool, tid, uB, "active")
-	rid := testfixtures.SeedPublishedRoute(t, pool, tid, cid, vid, didA)
+	rid := testfixtures.SeedPublishedRoute(t, pool, tid, vid, didA)
 	repo := NewPostgres(pool)
 	opDay := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
 	ended := time.Now().UTC().Add(-time.Hour)

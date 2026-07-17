@@ -67,7 +67,7 @@ func TestGeocodePickupAddressUseCase_InvalidResultCoords(t *testing.T) {
 func TestCreatePickupPointUseCase_EmptyPassengerIDs(t *testing.T) {
 	repo := &listPickupRepo{byRoute: map[uuid.UUID][]domain.PickupPoint{}, byID: map[uuid.UUID]*domain.PickupPoint{}}
 	uc := application.NewCreatePickupPointUseCase(
-		repo, &fakeRouteReaderWithAnchor{fakeRouteReader: fakeRouteReader{clientID: uuid.New(), vehicleID: uuid.New()}},
+		repo, &fakeRouteReaderWithAnchor{fakeRouteReader: fakeRouteReader{vehicleID: uuid.New()}},
 		fakeTenantCfg{minM: 50}, &fakePickupCreateAssigner{repo: repo},
 	)
 	_, err := uc.Execute(context.Background(), application.CreatePickupPointInput{
@@ -81,7 +81,7 @@ func TestCreatePickupPointUseCase_EmptyPassengerIDs(t *testing.T) {
 func TestCreatePickupPointUseCase_InvalidReferenceName(t *testing.T) {
 	repo := &listPickupRepo{byRoute: map[uuid.UUID][]domain.PickupPoint{}, byID: map[uuid.UUID]*domain.PickupPoint{}}
 	uc := application.NewCreatePickupPointUseCase(
-		repo, &fakeRouteReaderWithAnchor{fakeRouteReader: fakeRouteReader{clientID: uuid.New(), vehicleID: uuid.New()}},
+		repo, &fakeRouteReaderWithAnchor{fakeRouteReader: fakeRouteReader{vehicleID: uuid.New()}},
 		fakeTenantCfg{minM: 50}, &fakePickupCreateAssigner{repo: repo},
 	)
 	_, err := uc.Execute(context.Background(), application.CreatePickupPointInput{
@@ -174,16 +174,15 @@ func TestMovePassengerToRoute_InactivePassenger(t *testing.T) {
 
 func TestMovePassengerToRoute_CapacityExceeded(t *testing.T) {
 	tenantID := uuid.New()
-	clientID := uuid.New()
-	routeID := uuid.New()
+		routeID := uuid.New()
 	passID := uuid.New()
 	prepo := newFakePassengerRepo()
 	prepo.byID[passID] = &domain.Passenger{
-		ID: passID, TenantID: tenantID, ClientID: clientID, Status: domain.PassengerStatusActive,
+		ID: passID, TenantID: tenantID, Status: domain.PassengerStatusActive,
 	}
 	prepo.countByRoute[routeID] = 5
 	uc := application.NewMovePassengerToRouteUseCase(
-		prepo, &fakePickupRepo{}, &fakeRouteReader{clientID: clientID, vehicleID: uuid.New()},
+		prepo, &fakePickupRepo{}, &fakeRouteReader{vehicleID: uuid.New()},
 		&fakeVehicleReader{capacity: 5}, &fakeRouteApproval{}, &fakeRouteMover{},
 	)
 	_, err := uc.Execute(context.Background(), application.MovePassengerToRouteInput{
@@ -195,20 +194,19 @@ func TestMovePassengerToRoute_CapacityExceeded(t *testing.T) {
 
 func TestMovePassengerToRoute_PickupRouteMismatch(t *testing.T) {
 	tenantID := uuid.New()
-	clientID := uuid.New()
-	targetRoute := uuid.New()
+		targetRoute := uuid.New()
 	otherRoute := uuid.New()
 	pickupID := uuid.New()
 	passID := uuid.New()
 	prepo := newFakePassengerRepo()
 	prepo.byID[passID] = &domain.Passenger{
-		ID: passID, TenantID: tenantID, ClientID: clientID, Status: domain.PassengerStatusActive,
+		ID: passID, TenantID: tenantID, Status: domain.PassengerStatusActive,
 	}
 	ppRepo := &fakePickupRepo{byID: map[uuid.UUID]*domain.PickupPoint{
 		pickupID: {ID: pickupID, TenantID: tenantID, RouteID: otherRoute},
 	}}
 	uc := application.NewMovePassengerToRouteUseCase(
-		prepo, ppRepo, &fakeRouteReader{clientID: clientID, vehicleID: uuid.New()},
+		prepo, ppRepo, &fakeRouteReader{vehicleID: uuid.New()},
 		&fakeVehicleReader{capacity: 10}, &fakeRouteApproval{}, &fakeRouteMover{},
 	)
 	_, err := uc.Execute(context.Background(), application.MovePassengerToRouteInput{
@@ -221,14 +219,13 @@ func TestMovePassengerToRoute_PickupRouteMismatch(t *testing.T) {
 
 func TestMovePassengerToRoute_MarksSourceRouteApproval(t *testing.T) {
 	tenantID := uuid.New()
-	clientID := uuid.New()
-	sourceRoute := uuid.New()
+		sourceRoute := uuid.New()
 	targetRoute := uuid.New()
 	pickupID := uuid.New()
 	passID := uuid.New()
 	prepo := newFakePassengerRepo()
 	prepo.byID[passID] = &domain.Passenger{
-		ID: passID, TenantID: tenantID, ClientID: clientID, Status: domain.PassengerStatusActive,
+		ID: passID, TenantID: tenantID, Status: domain.PassengerStatusActive,
 		RouteID: &sourceRoute, PickupPointID: &pickupID,
 	}
 	ppRepo := &fakePickupRepo{byID: map[uuid.UUID]*domain.PickupPoint{
@@ -236,7 +233,7 @@ func TestMovePassengerToRoute_MarksSourceRouteApproval(t *testing.T) {
 	}}
 	apr := &fakeRouteApproval{}
 	uc := application.NewMovePassengerToRouteUseCase(
-		prepo, ppRepo, &fakeRouteReader{clientID: clientID, vehicleID: uuid.New()},
+		prepo, ppRepo, &fakeRouteReader{vehicleID: uuid.New()},
 		&fakeVehicleReader{capacity: 10}, apr, &fakeRouteMover{},
 	)
 	_, err := uc.Execute(context.Background(), application.MovePassengerToRouteInput{

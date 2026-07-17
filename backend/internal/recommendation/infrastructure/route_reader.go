@@ -28,7 +28,6 @@ func (r *RouteReaderPostgres) GetActiveRoutesWithPickups(ctx context.Context, te
 		SELECT
 			r.id,
 			r.vehicle_id,
-			r.client_id,
 			COALESCE(r.code, r.internal_code, ''),
 			r.arrival_deadline
 		FROM routes r
@@ -44,14 +43,13 @@ func (r *RouteReaderPostgres) GetActiveRoutesWithPickups(ctx context.Context, te
 	type routeRow struct {
 		id       uuid.UUID
 		vehicle  uuid.UUID
-		client   uuid.UUID
 		code     string
 		deadline time.Time
 	}
 	var routeRows []routeRow
 	for rows.Next() {
 		var rr routeRow
-		if err := rows.Scan(&rr.id, &rr.vehicle, &rr.client, &rr.code, &rr.deadline); err != nil {
+		if err := rows.Scan(&rr.id, &rr.vehicle, &rr.code, &rr.deadline); err != nil {
 			return nil, err
 		}
 		routeRows = append(routeRows, rr)
@@ -72,7 +70,6 @@ func (r *RouteReaderPostgres) GetActiveRoutesWithPickups(ctx context.Context, te
 		out = append(out, domain.RouteWithPickups{
 			RouteID:         rr.id,
 			VehicleID:       rr.vehicle,
-			ClientID:        rr.client,
 			RouteCode:       rr.code,
 			ArrivalDeadline: rr.deadline,
 			Pickups:         pickups,

@@ -25,7 +25,7 @@ func (s *stubRouteRepo) cloneRoute() *domain.Route {
 	return &cp
 }
 
-func (s *stubRouteRepo) ValidateRouteAssignments(context.Context, uuid.UUID, uuid.UUID, uuid.UUID, uuid.UUID) error {
+func (s *stubRouteRepo) ValidateRouteAssignments(context.Context, uuid.UUID, uuid.UUID, uuid.UUID) error {
 	return nil
 }
 func (s *stubRouteRepo) Create(context.Context, *domain.Route) error { return nil }
@@ -75,7 +75,7 @@ func (s *stubRouteRepo) SetOperationalStatus(_ context.Context, _, _ uuid.UUID, 
 func (s *stubRouteRepo) ListRoutesPendingInactive(context.Context, int) ([]domain.PendingRoute, error) {
 	return nil, nil
 }
-func (s *stubRouteRepo) NextInternalCodeSequence(context.Context, uuid.UUID, uuid.UUID) (int, error) {
+func (s *stubRouteRepo) NextInternalCodeSequence(context.Context, uuid.UUID) (int, error) {
 	return 1, nil
 }
 func (s *stubRouteRepo) SetApprovalStatus(_ context.Context, _, _ uuid.UUID, st domain.ApprovalStatus) error {
@@ -85,7 +85,7 @@ func (s *stubRouteRepo) SetApprovalStatus(_ context.Context, _, _ uuid.UUID, st 
 	return nil
 }
 func (s *stubRouteRepo) HardDeleteProposalRoute(context.Context, uuid.UUID, uuid.UUID) error { return nil }
-func (s *stubRouteRepo) GetLatestRouteVehicleDriverDeadline(context.Context, uuid.UUID, uuid.UUID) (uuid.UUID, uuid.UUID, string, error) {
+func (s *stubRouteRepo) GetLatestRouteVehicleDriverDeadline(context.Context, uuid.UUID) (uuid.UUID, uuid.UUID, string, error) {
 	return uuid.Nil, uuid.Nil, "", nil
 }
 
@@ -100,12 +100,12 @@ func (s *stubPickupReader) CountPickupPointsByRoute(context.Context, uuid.UUID, 
 	return len(s.stops), nil
 }
 
-type stubClientReader struct{}
+type stubTenantDestReader struct{}
 
-func (stubClientReader) GetClientDestination(context.Context, uuid.UUID, uuid.UUID) (float64, float64, string, error) {
+func (stubTenantDestReader) GetDestination(context.Context, uuid.UUID) (float64, float64, string, error) {
 	return -23.5, -46.6, "active", nil
 }
-func (stubClientReader) GetSlugAndStatus(context.Context, uuid.UUID, uuid.UUID) (string, string, error) {
+func (stubTenantDestReader) GetSlugAndStatus(context.Context, uuid.UUID) (string, string, error) {
 	return "slug", "active", nil
 }
 
@@ -149,26 +149,26 @@ func (stubPassengerReader) CountActivePassengersForRoutes(context.Context, uuid.
 func (stubPassengerReader) CountActivePassengersPerPickupPoint(context.Context, uuid.UUID, uuid.UUID) (map[uuid.UUID]int, error) {
 	return map[uuid.UUID]int{}, nil
 }
-func (stubPassengerReader) CountActiveBagPassengersByClient(context.Context, uuid.UUID, uuid.UUID) (int, error) {
+func (stubPassengerReader) CountActiveBagPassengersByTenant(context.Context, uuid.UUID) (int, error) {
 	return 0, nil
 }
-func (stubPassengerReader) ListActiveBagPassengerIDsByClient(context.Context, uuid.UUID, uuid.UUID) ([]uuid.UUID, error) {
+func (stubPassengerReader) ListActiveBagPassengerIDsByTenant(context.Context, uuid.UUID) ([]uuid.UUID, error) {
 	return nil, nil
 }
-func (stubPassengerReader) ListMotorEligiblePassengers(context.Context, uuid.UUID, uuid.UUID, []uuid.UUID) ([]domain.MotorPassenger, error) {
+func (stubPassengerReader) ListMotorEligiblePassengers(context.Context, uuid.UUID, []uuid.UUID) ([]domain.MotorPassenger, error) {
 	return nil, nil
 }
 
 func TestCalculateGeometry_HappyPath(t *testing.T) {
 	tenantID := uuid.New()
 	routeID := uuid.New()
-	rt := &domain.Route{ID: routeID, TenantID: tenantID, ClientID: uuid.New(), Status: domain.RouteStatusDraft}
+	rt := &domain.Route{ID: routeID, TenantID: tenantID, Status: domain.RouteStatusDraft}
 	stops := []domain.RoutePickupStop{{Lat: -23.55, Lng: -46.63}}
 	detail := application.NewRouteDetailBuilder(stubTenantCfg{}, stubVehicleReader{}, stubPassengerReader{}, &stubPickupReader{stops: stops})
 	uc := application.NewCalculateGeometryUseCase(
 		&stubRouteRepo{route: rt},
 		&stubPickupReader{stops: stops},
-		stubClientReader{},
+		stubTenantDestReader{},
 		stubTenantCfg{},
 		stubRoutingEngine{res: domain.RouteGeometryResult{
 			EncodedPolyline: "abc", DistanceKm: 10, DurationMin: 30, Engine: domain.RoutingEngineOSRM,
@@ -183,12 +183,12 @@ func TestCalculateGeometry_HappyPath(t *testing.T) {
 func TestCalculateGeometry_NoPickupPoints(t *testing.T) {
 	tenantID := uuid.New()
 	routeID := uuid.New()
-	rt := &domain.Route{ID: routeID, TenantID: tenantID, ClientID: uuid.New(), Status: domain.RouteStatusDraft}
+	rt := &domain.Route{ID: routeID, TenantID: tenantID, Status: domain.RouteStatusDraft}
 	detail := application.NewRouteDetailBuilder(stubTenantCfg{}, stubVehicleReader{}, stubPassengerReader{}, &stubPickupReader{})
 	uc := application.NewCalculateGeometryUseCase(
 		&stubRouteRepo{route: rt},
 		&stubPickupReader{},
-		stubClientReader{},
+		stubTenantDestReader{},
 		stubTenantCfg{},
 		stubRoutingEngine{},
 		detail,
@@ -201,12 +201,12 @@ func TestCalculateGeometry_NoPickupPoints(t *testing.T) {
 func TestCalculateGeometry_ArchivedRoute(t *testing.T) {
 	tenantID := uuid.New()
 	routeID := uuid.New()
-	rt := &domain.Route{ID: routeID, TenantID: tenantID, ClientID: uuid.New(), Status: domain.RouteStatusArchived}
+	rt := &domain.Route{ID: routeID, TenantID: tenantID, Status: domain.RouteStatusArchived}
 	detail := application.NewRouteDetailBuilder(stubTenantCfg{}, stubVehicleReader{}, stubPassengerReader{}, &stubPickupReader{})
 	uc := application.NewCalculateGeometryUseCase(
 		&stubRouteRepo{route: rt},
 		&stubPickupReader{},
-		stubClientReader{},
+		stubTenantDestReader{},
 		stubTenantCfg{},
 		stubRoutingEngine{},
 		detail,
@@ -219,32 +219,32 @@ func TestCalculateGeometry_ArchivedRoute(t *testing.T) {
 func TestCalculateGeometry_ClientInactive(t *testing.T) {
 	tenantID := uuid.New()
 	routeID := uuid.New()
-	rt := &domain.Route{ID: routeID, TenantID: tenantID, ClientID: uuid.New(), Status: domain.RouteStatusDraft}
+	rt := &domain.Route{ID: routeID, TenantID: tenantID, Status: domain.RouteStatusDraft}
 	stops := []domain.RoutePickupStop{{Lat: -23.55, Lng: -46.63}}
 	detail := application.NewRouteDetailBuilder(stubTenantCfg{}, stubVehicleReader{}, stubPassengerReader{}, &stubPickupReader{stops: stops})
 	uc := application.NewCalculateGeometryUseCase(
 		&stubRouteRepo{route: rt},
 		&stubPickupReader{stops: stops},
-		stubClientReaderConfig{status: "inactive"},
+		stubTenantDestReaderConfig{status: "inactive"},
 		stubTenantCfg{},
 		stubRoutingEngine{},
 		detail,
 	)
 	_, err := uc.Execute(context.Background(), tenantID, routeID)
-	var ci *domain.ClientInactiveError
+	var ci *domain.TenantSuspendedError
 	require.ErrorAs(t, err, &ci)
 }
 
 func TestCalculateGeometry_RoutingEngineUnavailable(t *testing.T) {
 	tenantID := uuid.New()
 	routeID := uuid.New()
-	rt := &domain.Route{ID: routeID, TenantID: tenantID, ClientID: uuid.New(), Status: domain.RouteStatusDraft}
+	rt := &domain.Route{ID: routeID, TenantID: tenantID, Status: domain.RouteStatusDraft}
 	stops := []domain.RoutePickupStop{{Lat: -23.55, Lng: -46.63}}
 	detail := application.NewRouteDetailBuilder(stubTenantCfg{}, stubVehicleReader{}, stubPassengerReader{}, &stubPickupReader{stops: stops})
 	uc := application.NewCalculateGeometryUseCase(
 		&stubRouteRepo{route: rt},
 		&stubPickupReader{stops: stops},
-		stubClientReader{},
+		stubTenantDestReader{},
 		stubTenantCfg{},
 		failingRoutingEngine{},
 		detail,
@@ -270,7 +270,7 @@ func TestAssignPassengers_NoSelection(t *testing.T) {
 func TestGenerateRoutes_InvalidMode(t *testing.T) {
 	uc := application.NewGenerateRoutesUseCase(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	_, err := uc.Execute(context.Background(), application.GenerateRoutesInput{
-		TenantID: uuid.New(), UserID: uuid.New(), ClientID: uuid.New(),
+		TenantID: uuid.New(), UserID: uuid.New(),
 		Mode: "invalid", PassengerIDs: []uuid.UUID{uuid.New()},
 	})
 	var ve *domain.ValidationError
@@ -280,7 +280,7 @@ func TestGenerateRoutes_InvalidMode(t *testing.T) {
 func TestGenerateRoutes_NoPassengersSelected(t *testing.T) {
 	uc := application.NewGenerateRoutesUseCase(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	_, err := uc.Execute(context.Background(), application.GenerateRoutesInput{
-		TenantID: uuid.New(), UserID: uuid.New(), ClientID: uuid.New(),
+		TenantID: uuid.New(), UserID: uuid.New(),
 		Mode: domain.GenerateModeCreate,
 	})
 	var nps *domain.NoPassengersSelectedError
@@ -292,7 +292,7 @@ func TestGroupMotorPassengers_Merge50m(t *testing.T) {
 	// exercise assign grouping via exported behavior through AssignPassengers with stub binder
 	binder := &recordingBinder{}
 	repo := &stubRouteRepo{route: &domain.Route{
-		ID: uuid.New(), TenantID: uuid.New(), ClientID: uuid.New(), VehicleID: uuid.New(),
+		ID: uuid.New(), TenantID: uuid.New(), VehicleID: uuid.New(),
 	}}
 	pass := &stubPassengerReaderWithEligible{
 		eligible: []domain.MotorPassenger{
@@ -314,7 +314,7 @@ type stubPassengerReaderWithEligible struct {
 	eligible []domain.MotorPassenger
 }
 
-func (s *stubPassengerReaderWithEligible) ListMotorEligiblePassengers(context.Context, uuid.UUID, uuid.UUID, []uuid.UUID) ([]domain.MotorPassenger, error) {
+func (s *stubPassengerReaderWithEligible) ListMotorEligiblePassengers(context.Context, uuid.UUID, []uuid.UUID) ([]domain.MotorPassenger, error) {
 	return s.eligible, nil
 }
 

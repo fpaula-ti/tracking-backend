@@ -42,9 +42,6 @@ func (uc *RouteImportUseCase) Preview(ctx context.Context, in RouteImportInput) 
 	if err := validateRowsLimit("rows", len(in.Rows)); err != nil {
 		return nil, err
 	}
-	if in.ClientID == uuid.Nil {
-		return nil, &domain.ValidationError{Field: "client_id", Rule: "required", Message: "client_id is required"}
-	}
 
 	rows := make([]PreviewRow, 0, len(in.Rows))
 	seenPassenger := map[string]int{}
@@ -119,10 +116,7 @@ func (uc *RouteImportUseCase) Preview(ctx context.Context, in RouteImportInput) 
 			if err != nil {
 				return nil, err
 			}
-			if existing != nil && existing.ClientID != in.ClientID {
-				item.Blocking = true
-				item.Errors = append(item.Errors, "existing passenger belongs to another client")
-			}
+			_ = existing
 		}
 
 		rows = append(rows, item)
@@ -142,7 +136,7 @@ func (uc *RouteImportUseCase) Preview(ctx context.Context, in RouteImportInput) 
 		if vehicle == nil {
 			continue
 		}
-		existingRoute, err := uc.lookup.FindRouteByCodeAndClient(ctx, in.TenantID, in.ClientID, baseRow.RouteCode)
+		existingRoute, err := uc.lookup.FindRouteByCode(ctx, in.TenantID, baseRow.RouteCode)
 		if err != nil {
 			return nil, err
 		}
@@ -223,7 +217,7 @@ func (uc *RouteImportUseCase) Execute(ctx context.Context, in RouteImportInput) 
 		if err != nil {
 			return nil, err
 		}
-		existingRoute, err := uc.lookup.FindRouteByCodeAndClient(ctx, in.TenantID, in.ClientID, first.RouteCode)
+		existingRoute, err := uc.lookup.FindRouteByCode(ctx, in.TenantID, first.RouteCode)
 		if err != nil {
 			return nil, err
 		}
@@ -233,7 +227,6 @@ func (uc *RouteImportUseCase) Execute(ctx context.Context, in RouteImportInput) 
 				TenantID:        in.TenantID,
 				Name:            strings.TrimSpace(first.RouteName),
 				Code:            strings.TrimSpace(first.RouteCode),
-				ClientID:        in.ClientID,
 				VehicleID:       vehicle.ID,
 				DriverID:        driver.ID,
 				ArrivalDeadline: strings.TrimSpace(valueOrEmpty(first.ArrivalDeadline)),
@@ -270,7 +263,6 @@ func (uc *RouteImportUseCase) Execute(ctx context.Context, in RouteImportInput) 
 				createOut, err := uc.createPaxUC.Execute(ctx, passengerapp.CreatePassengerInput{
 					TenantID:                in.TenantID,
 					Name:                    strings.TrimSpace(row.PassengerName),
-					ClientID:                in.ClientID,
 					RouteID:                 &routeID,
 					PickupPointID:           nil,
 					Document:                trimPtr(row.PassengerDocument),

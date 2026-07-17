@@ -4,6 +4,7 @@ package infrastructure
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -179,13 +180,13 @@ func TestRepository_GetByID_TenantIsolation(t *testing.T) {
 		ID:            uuid.New(),
 		TenantID:      tenantA,
 		VehicleID:     vehicleA,
-		EventType:     costd.EventMaintenance,
+		EventType:     costd.EventFuelSupply,
 		OccurredAt:    time.Now().UTC(),
-		Amount:        "200.00",
+		Amount:        "0",
 		Currency:      "BRL",
 		Source:        "web",
 		CreatedBy:     userA,
-		Payload:       []byte(`{"category":"tires","description":"swap"}`),
+		Payload:       []byte(`{"liters":40,"odometer_km":12000}`),
 		ClientEventID: uuid.New(),
 	}
 	inserted, created, err := repo.InsertOrGet(ctx, ev)
@@ -209,7 +210,7 @@ func TestRepository_GetLastFuelOdometerKm_NoHistory(t *testing.T) {
 	require.Nil(t, last)
 }
 
-func TestRepository_GetLastFuelOdometerKm_IgnoresMaintenance(t *testing.T) {
+func TestRepository_GetLastFuelOdometerKm_OnlyFuel(t *testing.T) {
 	pool := requireSharedPool(t)
 
 	tenantID := testfixtures.SeedTenant(t, pool, "RepoCostOdoM", testfixtures.FreshTenantCNPJ())
@@ -219,45 +220,24 @@ func TestRepository_GetLastFuelOdometerKm_IgnoresMaintenance(t *testing.T) {
 	ctx := context.Background()
 	occ := time.Now().UTC().Truncate(time.Millisecond)
 
-	maint := costd.CostEvent{
-		ID:            uuid.New(),
-		TenantID:      tenantID,
-		VehicleID:     vehicleID,
-		EventType:     costd.EventMaintenance,
-		OccurredAt:    occ,
-		Amount:        "300.00",
-		Currency:      "BRL",
-		Source:        "web",
-		CreatedBy:     userID,
-		Payload:       []byte(`{"category":"engine","odometer_km":99999}`),
-		ClientEventID: uuid.New(),
-	}
-	_, created, err := repo.InsertOrGet(ctx, maint)
-	require.NoError(t, err)
-	require.True(t, created)
-
-	last, err := repo.GetLastFuelOdometerKm(ctx, tenantID, vehicleID)
-	require.NoError(t, err)
-	require.Nil(t, last)
-
 	fuel := costd.CostEvent{
 		ID:            uuid.New(),
 		TenantID:      tenantID,
 		VehicleID:     vehicleID,
 		EventType:     costd.EventFuelSupply,
 		OccurredAt:    occ.Add(time.Minute),
-		Amount:        "50.00",
+		Amount:        "0",
 		Currency:      "BRL",
 		Source:        "web",
 		CreatedBy:     userID,
-		Payload:       []byte(`{"liters":10,"odometer_km":12000,"total_amount":50}`),
+		Payload:       []byte(`{"liters":10,"odometer_km":12000}`),
 		ClientEventID: uuid.New(),
 	}
-	_, created, err = repo.InsertOrGet(ctx, fuel)
+	_, created, err := repo.InsertOrGet(ctx, fuel)
 	require.NoError(t, err)
 	require.True(t, created)
 
-	last, err = repo.GetLastFuelOdometerKm(ctx, tenantID, vehicleID)
+	last, err := repo.GetLastFuelOdometerKm(ctx, tenantID, vehicleID)
 	require.NoError(t, err)
 	require.NotNil(t, last)
 	require.InDelta(t, 12000, *last, 0.01)
@@ -274,19 +254,17 @@ func TestRepository_ListFilters(t *testing.T) {
 	ctx := context.Background()
 	base := time.Now().UTC().Truncate(time.Millisecond)
 
-	seed := func(vehicleID uuid.UUID, et costd.EventType, at time.Time, cid uuid.UUID) {
+	seed := func(vehicleID uuid.UUID, at time.Time, odometer float64, cid uuid.UUID) {
 		t.Helper()
-		payload := []byte(`{"liters":1,"odometer_km":1000,"total_amount":10}`)
-		if et == costd.EventMaintenance {
-			payload = []byte(`{"category":"tires"}`)
-		}
+		payload, err := json.Marshal(map[string]any{"liters": 1.0, "odometer_km": odometer})
+		require.NoError(t, err)
 		ev := costd.CostEvent{
 			ID:            uuid.New(),
 			TenantID:      tenantID,
 			VehicleID:     vehicleID,
-			EventType:     et,
+			EventType:     costd.EventFuelSupply,
 			OccurredAt:    at,
-			Amount:        "10.00",
+			Amount:        "0",
 			Currency:      "BRL",
 			Source:        "web",
 			CreatedBy:     userID,
@@ -297,9 +275,9 @@ func TestRepository_ListFilters(t *testing.T) {
 		require.NoError(t, err)
 		require.True(t, created)
 	}
-	seed(vehicleA, costd.EventFuelSupply, base.Add(-2*time.Hour), uuid.New())
-	seed(vehicleA, costd.EventMaintenance, base.Add(-1*time.Hour), uuid.New())
-	seed(vehicleB, costd.EventFuelSupply, base, uuid.New())
+	seed(vehicleA, base.Add(-2*time.Hour), 1000, uuid.New())
+	seed(vehicleA, base.Add(-1*time.Hour), 1100, uuid.New())
+	seed(vehicleB, base, 2000, uuid.New())
 
 	fuel := costd.EventFuelSupply
 	list, total, err := repo.List(ctx, tenantID, costd.ListFilter{
@@ -307,8 +285,8 @@ func TestRepository_ListFilters(t *testing.T) {
 		EventType: &fuel,
 	})
 	require.NoError(t, err)
-	require.Equal(t, int64(1), total)
-	require.Len(t, list, 1)
+	require.Equal(t, int64(2), total)
+	require.Len(t, list, 2)
 	require.Equal(t, vehicleA, list[0].VehicleID)
 
 	from := base.Add(-90 * time.Minute)
@@ -317,5 +295,5 @@ func TestRepository_ListFilters(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, int64(1), total)
 	require.Len(t, list, 1)
-	require.Equal(t, costd.EventMaintenance, list[0].EventType)
+	require.Equal(t, costd.EventFuelSupply, list[0].EventType)
 }

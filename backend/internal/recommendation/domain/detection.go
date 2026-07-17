@@ -6,23 +6,11 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/shopspring/decimal"
 )
-
-type RouteMetrics struct {
-	RouteID        uuid.UUID
-	VehicleID      uuid.UUID
-	ClientID       uuid.UUID
-	RouteCode      string
-	CostPerKm      decimal.Decimal
-	UsefulKm       decimal.Decimal
-	LowReliability bool
-}
 
 type RouteOccupancy struct {
 	RouteID          uuid.UUID
 	VehicleID        uuid.UUID
-	ClientID         uuid.UUID
 	RouteCode        string
 	ActivePassengers int
 	VehicleCapacity  int
@@ -36,7 +24,6 @@ type LatLng struct {
 type RouteWithPickups struct {
 	RouteID         uuid.UUID
 	VehicleID       uuid.UUID
-	ClientID        uuid.UUID
 	RouteCode       string
 	ArrivalDeadline time.Time
 	Pickups         []LatLng
@@ -67,7 +54,7 @@ func DetectLowOccupancy(
 			"window_days":        th.WindowDays,
 			"route_code":         o.RouteCode,
 		}
-		prefill := BuildSimulationPrefill(o.ClientID, "merge", []uuid.UUID{o.RouteID})
+		prefill := BuildSimulationPrefill("merge", []uuid.UUID{o.RouteID})
 		ctx := BuildContext(metrics, th, prefill, nil)
 		title := fmt.Sprintf("Rota %s com baixa ocupação (%.0f%%)", o.RouteCode, pct)
 		summary := fmt.Sprintf(
@@ -88,19 +75,19 @@ func DetectLowOccupancy(
 	return insights
 }
 
-func DetectHighCostPerKm(
+func DetectLowKmPerLiter(
 	tenantID uuid.UUID,
-	metrics []RouteMetrics,
+	metrics []RouteFuelMetrics,
 	th Thresholds,
 	from, until time.Time,
 	jobID string,
 ) []Insight {
-	reliable := make([]RouteMetrics, 0, len(metrics))
+	reliable := make([]RouteFuelMetrics, 0, len(metrics))
 	for _, m := range metrics {
 		if m.LowReliability {
 			continue
 		}
-		if m.UsefulKm.IsZero() || m.CostPerKm.IsZero() {
+		if m.UsefulKm <= 0 || m.KmPerLiter <= 0 {
 			continue
 		}
 		reliable = append(reliable, m)
@@ -108,36 +95,35 @@ func DetectHighCostPerKm(
 	if len(reliable) == 0 {
 		return nil
 	}
-	mean, stdDev := fleetCostStats(reliable)
+	mean, stdDev := fleetKmPerLiterStats(reliable)
 	if mean <= 0 {
 		return nil
 	}
-	threshold := mean + th.HighCostStdDevFactor*stdDev
+	threshold := mean - th.HighCostStdDevFactor*stdDev
 
 	var insights []Insight
 	for _, m := range reliable {
-		cpk, _ := m.CostPerKm.Float64()
-		if cpk <= threshold {
+		if m.KmPerLiter >= threshold {
 			continue
 		}
-		ratio := cpk / mean
-		impact := cpk - mean
+		ratio := m.KmPerLiter / mean
+		impact := mean - m.KmPerLiter
 		metricsMap := map[string]any{
-			"cost_per_km":        cpk,
-			"fleet_mean_cost_km": mean,
-			"fleet_stddev":       stdDev,
-			"threshold_cost_km":  threshold,
-			"route_code":         m.RouteCode,
+			"km_per_liter":         m.KmPerLiter,
+			"fleet_mean_km_per_l":  mean,
+			"fleet_stddev":         stdDev,
+			"threshold_km_per_l":   threshold,
+			"route_code":           m.RouteCode,
 		}
-		prefill := BuildSimulationPrefill(m.ClientID, "reorganization", []uuid.UUID{m.RouteID})
+		prefill := BuildSimulationPrefill("reorganization", []uuid.UUID{m.RouteID})
 		ctx := BuildContext(metricsMap, th, prefill, nil)
-		title := fmt.Sprintf("Rota %s com custo/km elevado", m.RouteCode)
+		title := fmt.Sprintf("Rota %s com baixa eficiência (km/L)", m.RouteCode)
 		summary := fmt.Sprintf(
-			"Custo/km de R$ %.2f acima da média da frota (R$ %.2f). Revise rota e abastecimentos.",
-			cpk, mean,
+			"Consumo de %.2f km/L abaixo da média da frota (%.2f km/L). Revise rota e abastecimentos.",
+			m.KmPerLiter, mean,
 		)
 		ins, err := NewInsight(
-			tenantID, InsightHighCostPerKm, SeverityFromCostRatio(ratio),
+			tenantID, InsightLowKmPerLiter, SeverityFromKmPerLiterRatio(ratio),
 			title, summary, ctx, []uuid.UUID{m.RouteID}, from, until,
 		)
 		if err != nil {
@@ -169,10 +155,6 @@ func DetectGeoOverlap(
 				continue
 			}
 			routeIDs := SortRouteIDs([]uuid.UUID{routes[i].RouteID, routes[j].RouteID})
-			clientID := routes[i].ClientID
-			if clientID != routes[j].ClientID {
-				clientID = routes[i].ClientID
-			}
 			metricsMap := map[string]any{
 				"overlap_points":      overlap,
 				"min_overlap_points":  th.MinOverlapPoints,
@@ -181,7 +163,7 @@ func DetectGeoOverlap(
 				"route_code_a":        routes[i].RouteCode,
 				"route_code_b":        routes[j].RouteCode,
 			}
-			prefill := BuildSimulationPrefill(clientID, "merge", routeIDs)
+			prefill := BuildSimulationPrefill("merge", routeIDs)
 			ctx := BuildContext(metricsMap, th, prefill, []uuid.UUID{routes[i].RouteID, routes[j].RouteID})
 			title := fmt.Sprintf("Sobreposição geográfica: %s e %s", routes[i].RouteCode, routes[j].RouteCode)
 			summary := fmt.Sprintf(
@@ -227,7 +209,7 @@ func DetectOversizedVehicle(
 			"threshold_spare_pct": th.OversizedSparePct,
 			"route_code":        o.RouteCode,
 		}
-		prefill := BuildSimulationPrefill(o.ClientID, "vehicle_change", []uuid.UUID{o.RouteID})
+		prefill := BuildSimulationPrefill("vehicle_change", []uuid.UUID{o.RouteID})
 		ctx := BuildContext(metricsMap, th, prefill, nil)
 		title := fmt.Sprintf("Veículo superdimensionado na rota %s", o.RouteCode)
 		summary := fmt.Sprintf(
@@ -283,14 +265,13 @@ func HaversineMeters(lat1, lng1, lat2, lng2 float64) float64 {
 	return earthRadiusM * c
 }
 
-func fleetCostStats(metrics []RouteMetrics) (mean, stdDev float64) {
+func fleetKmPerLiterStats(metrics []RouteFuelMetrics) (mean, stdDev float64) {
 	if len(metrics) == 0 {
 		return 0, 0
 	}
 	sum := 0.0
 	for _, m := range metrics {
-		v, _ := m.CostPerKm.Float64()
-		sum += v
+		sum += m.KmPerLiter
 	}
 	mean = sum / float64(len(metrics))
 	if len(metrics) == 1 {
@@ -298,8 +279,7 @@ func fleetCostStats(metrics []RouteMetrics) (mean, stdDev float64) {
 	}
 	variance := 0.0
 	for _, m := range metrics {
-		v, _ := m.CostPerKm.Float64()
-		d := v - mean
+		d := m.KmPerLiter - mean
 		variance += d * d
 	}
 	variance /= float64(len(metrics))

@@ -30,6 +30,7 @@ import (
 	identityapp "github.com/FlavioVilaca/tracking/internal/identity/application"
 	identityinfra "github.com/FlavioVilaca/tracking/internal/identity/infrastructure"
 	platformintegrationtest "github.com/FlavioVilaca/tracking/internal/platform/integrationtest"
+	"github.com/FlavioVilaca/tracking/internal/routeexecution/testfixtures"
 	"github.com/FlavioVilaca/tracking/internal/platform/middleware"
 )
 
@@ -42,17 +43,6 @@ var (
 	plateCounter      int32
 )
 
-var driverMigrations = []string{
-	"../../../db/migrations/0001_create_tenants.up.sql",
-	"../../../db/migrations/0002_create_auth_tables.up.sql",
-	"../../../db/migrations/0003_create_credentials_tables.up.sql",
-	"../../../db/migrations/0004_create_device_token_tables.up.sql",
-	"../../../db/migrations/0005_create_clients_tables.up.sql",
-	"../../../db/migrations/0006_create_vehicles_tables.up.sql",
-	"../../../db/migrations/0007_create_drivers_tables.up.sql",
-	"../../../db/migrations/0008_create_routes_tables.up.sql",
-}
-
 func TestMain(m *testing.M) {
 	ctx := context.Background()
 
@@ -63,7 +53,7 @@ func TestMain(m *testing.M) {
 	}
 	sharedContainer = container
 
-	if err := platformintegrationtest.ApplyMigrations(ctx, pool, driverMigrations); err != nil {
+	if err := platformintegrationtest.ApplyMigrations(ctx, pool, testfixtures.MigrationPathsRelative()); err != nil {
 		pool.Close()
 		_ = container.Terminate(ctx)
 		log.Fatalf("migrations: %v", err)
@@ -168,10 +158,6 @@ func newHarnessForTenant(t *testing.T, tenantID, userID uuid.UUID, role string) 
 		driverapp.NewPatchDriverStatusUseCase(driverRepo),
 		driverapp.NewResetDriverPasswordUseCase(driverRepo, adminReset),
 		driverapp.NewRegeneratePersonalCodeUseCase(driverRepo, credRepo),
-		driverapp.NewCreateMonthlyCostUseCase(driverRepo, driverRepo),
-		driverapp.NewListMonthlyCostsUseCase(driverRepo, driverRepo),
-		driverapp.NewGetMonthlyCostUseCase(driverRepo, driverRepo),
-		driverapp.NewCorrectMonthlyCostUseCase(driverRepo, driverRepo),
 		sharedPermCache,
 	)
 
@@ -248,14 +234,28 @@ func decodeErrorCode(t *testing.T, resp *http.Response) string {
 	return code
 }
 
-func (h *harness) createDriver(name string, extra ...map[string]any) (driverID uuid.UUID, personalCode string) {
-	h.t.Helper()
-	body := map[string]any{"name": name}
+func freshDriverEmail() string {
+	return fmt.Sprintf("driver-%s@test.com", uuid.New())
+}
+
+func driverBody(name string, extra ...map[string]any) map[string]any {
+	body := map[string]any{
+		"name":     name,
+		"document": freshDocument(),
+		"phone":    "11987654321",
+		"email":    freshDriverEmail(),
+	}
 	if len(extra) > 0 {
 		for k, v := range extra[0] {
 			body[k] = v
 		}
 	}
+	return body
+}
+
+func (h *harness) createDriver(name string, extra ...map[string]any) (driverID uuid.UUID, personalCode string) {
+	h.t.Helper()
+	body := driverBody(name, extra...)
 	resp := doJSON(h.t, http.MethodPost, h.URL("/api/v1/drivers"), body)
 	defer resp.Body.Close()
 	require.Equalf(h.t, http.StatusCreated, resp.StatusCode, "create driver %s", name)
@@ -263,18 +263,6 @@ func (h *harness) createDriver(name string, extra ...map[string]any) (driverID u
 	pc, _ := data["personal_code"].(string)
 	dr := data["driver"].(map[string]any)
 	return uuid.MustParse(dr["id"].(string)), pc
-}
-
-func seedClient(t *testing.T, tenantID uuid.UUID) uuid.UUID {
-	t.Helper()
-	id := uuid.New()
-	_, err := sharedPool.Exec(context.Background(),
-		`INSERT INTO clients (id, tenant_id, name, slug, address_street, address_city, address_state, lat, lng, status)
-		 VALUES ($1, $2, 'Client', $3, 'Rua A', 'City', 'SP', -23.5, -46.6, 'active')`,
-		id, tenantID, fmt.Sprintf("cli-%s", id),
-	)
-	require.NoError(t, err)
-	return id
 }
 
 func seedVehicleRow(t *testing.T, tenantID uuid.UUID, plate string) uuid.UUID {
@@ -289,14 +277,13 @@ func seedVehicleRow(t *testing.T, tenantID uuid.UUID, plate string) uuid.UUID {
 	return id
 }
 
-func seedPublishedRoute(t *testing.T, tenantID, clientID, vehicleID, driverID uuid.UUID) {
+func seedPublishedRoute(t *testing.T, tenantID, vehicleID, driverID uuid.UUID) {
 	t.Helper()
 	routeID := uuid.New()
 	_, err := sharedPool.Exec(context.Background(),
-		`INSERT INTO routes (id, tenant_id, client_id, vehicle_id, driver_id, internal_code, code, name, arrival_deadline, status)
+		`INSERT INTO routes (id, tenant_id, vehicle_id, driver_id, internal_code, code, name, arrival_deadline, status)
 		 VALUES ($1, $2, $3, $4, $5, $6, $7, 'Route 1', '08:00', 'published')`,
-		routeID, tenantID, clientID, vehicleID, driverID,
-		fmt.Sprintf("R-%s-1", clientID.String()[:8]),
+		routeID, tenantID, vehicleID, driverID, fmt.Sprintf("R-%s-1", tenantID.String()[:8]),
 		fmt.Sprintf("ROUTE-%s", routeID.String()[:8]),
 	)
 	require.NoError(t, err)
@@ -307,7 +294,7 @@ func seedPublishedRoute(t *testing.T, tenantID, clientID, vehicleID, driverID uu
 func TestCreateDriver_HappyPath_MultiTable(t *testing.T) {
 	h := newHarness(t, "tenant_admin")
 
-	resp := doJSON(t, http.MethodPost, h.URL("/api/v1/drivers"), map[string]any{"name": "João Motorista"})
+	resp := doJSON(t, http.MethodPost, h.URL("/api/v1/drivers"), driverBody("João Motorista"))
 	defer resp.Body.Close()
 	require.Equal(t, http.StatusCreated, resp.StatusCode)
 
@@ -340,7 +327,7 @@ func TestCreateDriver_DuplicateDocumentSecondRequest(t *testing.T) {
 	h := newHarness(t, "tenant_admin")
 
 	doc := freshDocument()
-	b1 := map[string]any{"name": "A", "document": doc}
+	b1 := driverBody("A", map[string]any{"document": doc})
 	r1 := doJSON(t, http.MethodPost, h.URL("/api/v1/drivers"), b1)
 	require.Equal(t, http.StatusCreated, r1.StatusCode)
 	r1.Body.Close()
@@ -348,7 +335,7 @@ func TestCreateDriver_DuplicateDocumentSecondRequest(t *testing.T) {
 	var userCountAfterFirst int64
 	require.NoError(t, sharedPool.QueryRow(context.Background(), `SELECT COUNT(*) FROM users`).Scan(&userCountAfterFirst))
 
-	b2 := map[string]any{"name": "B", "document": doc}
+	b2 := driverBody("B", map[string]any{"document": doc})
 	r2 := doJSON(t, http.MethodPost, h.URL("/api/v1/drivers"), b2)
 	defer r2.Body.Close()
 	require.Equal(t, http.StatusConflict, r2.StatusCode)
@@ -369,11 +356,18 @@ func TestCreateDriver_InvalidJSON_400(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, resp.StatusCode)
 }
 
-func TestCreateDriver_InvalidCNHExpiry_400(t *testing.T) {
+func TestCreateDriver_MissingRequiredFields_400(t *testing.T) {
 	h := newHarness(t, "tenant_admin")
-	resp := doJSON(t, http.MethodPost, h.URL("/api/v1/drivers"), map[string]any{
-		"name": "Bad CNH", "cnh_expiry": "not-a-date",
-	})
+	resp := doJSON(t, http.MethodPost, h.URL("/api/v1/drivers"), map[string]any{"name": "Incomplete"})
+	defer resp.Body.Close()
+	require.Equal(t, http.StatusBadRequest, resp.StatusCode)
+}
+
+func TestCreateDriver_InvalidCPF_400(t *testing.T) {
+	h := newHarness(t, "tenant_admin")
+	resp := doJSON(t, http.MethodPost, h.URL("/api/v1/drivers"), driverBody("Bad CPF", map[string]any{
+		"document": "123",
+	}))
 	defer resp.Body.Close()
 	require.Equal(t, http.StatusBadRequest, resp.StatusCode)
 }
@@ -410,106 +404,17 @@ func TestRBAC_ViewerCannotPatchStatus(t *testing.T) {
 	require.Equal(t, http.StatusForbidden, resp.StatusCode)
 }
 
-func TestRBAC_ViewerCannotListMonthlyCosts(t *testing.T) {
-	h := newHarness(t, "viewer")
-
-	driverUser := uuid.New()
-	driverID := uuid.New()
-	costID := uuid.New()
-	ctx := context.Background()
-	_, err := sharedPool.Exec(ctx,
-		`INSERT INTO users (id, tenant_id, name, email, status) VALUES ($1,$2,'Driver User',NULL,'active')`,
-		driverUser, h.tenant,
-	)
-	require.NoError(t, err)
-	_, err = sharedPool.Exec(ctx,
-		`INSERT INTO drivers (id, tenant_id, user_id, name, status) VALUES ($1,$2,$3,'Seeded','active')`,
-		driverID, h.tenant, driverUser,
-	)
-	require.NoError(t, err)
-	_, err = sharedPool.Exec(ctx,
-		`INSERT INTO driver_monthly_costs (id, tenant_id, driver_id, year_month, amount, created_by)
-		 VALUES ($1,$2,$3,'2026-06', 10.00, $4)`,
-		costID, h.tenant, driverID, h.user,
-	)
-	require.NoError(t, err)
-
-	resp := doJSON(t, http.MethodGet, h.URL("/api/v1/drivers/"+driverID.String()+"/monthly-costs"), nil)
-	defer resp.Body.Close()
-	require.Equal(t, http.StatusForbidden, resp.StatusCode)
-}
-
-func TestCreateMonthlyCost_Duplicate409(t *testing.T) {
+func TestGetDriver_NoPersonalCodeInResponse(t *testing.T) {
 	h := newHarness(t, "tenant_admin")
-	did, _ := h.createDriver("Cost")
-
-	b := map[string]any{"year_month": "2026-04", "amount": "100.00"}
-	r1 := doJSON(t, http.MethodPost, h.URL("/api/v1/drivers/"+did.String()+"/monthly-costs"), b)
-	r1.Body.Close()
-	require.Equal(t, http.StatusCreated, r1.StatusCode)
-
-	r2 := doJSON(t, http.MethodPost, h.URL("/api/v1/drivers/"+did.String()+"/monthly-costs"), b)
-	defer r2.Body.Close()
-	require.Equal(t, http.StatusConflict, r2.StatusCode)
-	assert.Equal(t, "MONTHLY_COST_EXISTS", decodeErrorCode(t, r2))
-}
-
-func TestCreateMonthlyCost_InvalidAmount_400(t *testing.T) {
-	h := newHarness(t, "tenant_admin")
-	did, _ := h.createDriver("Amt")
-
-	resp := doJSON(t, http.MethodPost, h.URL("/api/v1/drivers/"+did.String()+"/monthly-costs"), map[string]any{
-		"year_month": "2026-04", "amount": "not-a-number",
-	})
-	defer resp.Body.Close()
-	require.Equal(t, http.StatusBadRequest, resp.StatusCode)
-}
-
-func TestCorrectMonthlyCost_Ledger(t *testing.T) {
-	h := newHarness(t, "tenant_admin")
-	did, _ := h.createDriver("Led")
-
-	c1 := doJSON(t, http.MethodPost, h.URL("/api/v1/drivers/"+did.String()+"/monthly-costs"), map[string]any{"year_month": "2026-05", "amount": "50.00"})
-	require.Equal(t, http.StatusCreated, c1.StatusCode)
-	row1 := decodeData(t, c1)
-	c1.Body.Close()
-	oldID := uuid.MustParse(row1["id"].(string))
-
-	c2 := doJSON(t, http.MethodPut, h.URL("/api/v1/drivers/"+did.String()+"/monthly-costs/"+oldID.String()), map[string]any{"amount": "75.50", "notes": "fix"})
-	require.Equal(t, http.StatusOK, c2.StatusCode)
-	row2 := decodeData(t, c2)
-	c2.Body.Close()
-	newID := uuid.MustParse(row2["id"].(string))
-
-	var sup *uuid.UUID
-	err := sharedPool.QueryRow(context.Background(),
-		`SELECT superseded_by_id FROM driver_monthly_costs WHERE id = $1`, oldID).Scan(&sup)
-	require.NoError(t, err)
-	require.NotNil(t, sup)
-	assert.Equal(t, newID, *sup)
-
-	var activeCount int64
-	require.NoError(t, sharedPool.QueryRow(context.Background(),
-		`SELECT COUNT(*) FROM driver_monthly_costs WHERE tenant_id = $1 AND driver_id = $2 AND year_month = '2026-05' AND superseded_by_id IS NULL`,
-		h.tenant, did).Scan(&activeCount))
-	assert.EqualValues(t, 1, activeCount)
-
-	c3 := doJSON(t, http.MethodPut, h.URL("/api/v1/drivers/"+did.String()+"/monthly-costs/"+oldID.String()), map[string]any{"amount": "1", "notes": "x"})
-	defer c3.Body.Close()
-	require.Equal(t, http.StatusUnprocessableEntity, c3.StatusCode)
-}
-
-func TestGetDriver_CNHExpiredAndNoPersonalCode(t *testing.T) {
-	h := newHarness(t, "tenant_admin")
-	did, _ := h.createDriver("CNH", map[string]any{"cnh_expiry": "2000-01-15"})
+	did, _ := h.createDriver("Detail")
 
 	gr := doJSON(t, http.MethodGet, h.URL("/api/v1/drivers/"+did.String()), nil)
 	defer gr.Body.Close()
 	require.Equal(t, http.StatusOK, gr.StatusCode)
 	detail := decodeData(t, gr)
-	assert.Equal(t, true, detail["cnh_expired"])
 	_, hasPC := detail["personal_code"]
 	assert.False(t, hasPC)
+	assert.Equal(t, "Detail", detail["name"])
 }
 
 // ─── List / get / update ─────────────────────────────────────────────────────
@@ -581,21 +486,19 @@ func TestUpdateDriver_HappyPath(t *testing.T) {
 	did, _ := h.createDriver("Before Update")
 
 	resp := doJSON(t, http.MethodPut, h.URL("/api/v1/drivers/"+did.String()), map[string]any{
-		"name": "After Update", "address_city": "Campinas", "base_lat": -22.9, "base_lng": -47.0,
+		"name": "After Update", "document": freshDocument(), "phone": "11999998888", "email": freshDriverEmail(),
 	})
 	defer resp.Body.Close()
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 	data := decodeData(t, resp)
 	assert.Equal(t, "After Update", data["name"])
-	assert.Equal(t, "Campinas", data["address_city"])
-	assert.Equal(t, true, data["has_base_address"])
 }
 
 func TestUpdateDriver_InvalidName_400(t *testing.T) {
 	h := newHarness(t, "tenant_admin")
 	did, _ := h.createDriver("Keep Name")
 
-	resp := doJSON(t, http.MethodPut, h.URL("/api/v1/drivers/"+did.String()), map[string]any{"name": "   "})
+	resp := doJSON(t, http.MethodPut, h.URL("/api/v1/drivers/"+did.String()), driverBody("Keep Name", map[string]any{"name": "   "}))
 	defer resp.Body.Close()
 	require.Equal(t, http.StatusBadRequest, resp.StatusCode)
 }
@@ -607,7 +510,7 @@ func TestUpdateDriver_DuplicateDocument_409(t *testing.T) {
 	id1, _ := h.createDriver("Driver A", map[string]any{"document": doc1})
 	_, _ = h.createDriver("Driver B", map[string]any{"document": doc2})
 
-	resp := doJSON(t, http.MethodPut, h.URL("/api/v1/drivers/"+id1.String()), map[string]any{"document": doc2})
+	resp := doJSON(t, http.MethodPut, h.URL("/api/v1/drivers/"+id1.String()), driverBody("Driver A", map[string]any{"document": doc2}))
 	defer resp.Body.Close()
 	require.Equal(t, http.StatusConflict, resp.StatusCode)
 	assert.Equal(t, "DUPLICATE_DOCUMENT", decodeErrorCode(t, resp))
@@ -641,9 +544,8 @@ func TestPatchDriverStatus_SameStatus_422(t *testing.T) {
 func TestPatchDriverInactive_WithPlannedRoutesWarning(t *testing.T) {
 	h := newHarness(t, "tenant_admin")
 	did, _ := h.createDriver("Planned Routes")
-	clientID := seedClient(t, h.tenant)
 	vehicleID := seedVehicleRow(t, h.tenant, freshPlate())
-	seedPublishedRoute(t, h.tenant, clientID, vehicleID, did)
+	seedPublishedRoute(t, h.tenant, vehicleID, did)
 
 	resp := doJSON(t, http.MethodPatch, h.URL("/api/v1/drivers/"+did.String()), map[string]any{"status": "inactive"})
 	defer resp.Body.Close()
@@ -691,102 +593,6 @@ func TestRegenerateCode_HappyPath(t *testing.T) {
 	assert.NotEqual(t, oldCode, newCode)
 }
 
-func TestListMonthlyCosts_HappyPath(t *testing.T) {
-	h := newHarness(t, "tenant_admin")
-	did, _ := h.createDriver("Costs List")
-
-	cr := doJSON(t, http.MethodPost, h.URL("/api/v1/drivers/"+did.String()+"/monthly-costs"), map[string]any{
-		"year_month": "2026-07", "amount": "200.00",
-	})
-	cr.Body.Close()
-	require.Equal(t, http.StatusCreated, cr.StatusCode)
-
-	resp := doJSON(t, http.MethodGet, h.URL("/api/v1/drivers/"+did.String()+"/monthly-costs"), nil)
-	defer resp.Body.Close()
-	require.Equal(t, http.StatusOK, resp.StatusCode)
-	items := decodeDataList(t, resp)
-	require.Len(t, items, 1)
-	row := items[0].(map[string]any)
-	assert.Equal(t, "2026-07", row["year_month"])
-}
-
-func TestListMonthlyCosts_InvalidYear_400(t *testing.T) {
-	h := newHarness(t, "tenant_admin")
-	did, _ := h.createDriver("Bad Year")
-
-	resp := doJSON(t, http.MethodGet, h.URL("/api/v1/drivers/"+did.String()+"/monthly-costs?year=abc"), nil)
-	defer resp.Body.Close()
-	require.Equal(t, http.StatusBadRequest, resp.StatusCode)
-}
-
-func TestListMonthlyCosts_IncludeHistory(t *testing.T) {
-	h := newHarness(t, "tenant_admin")
-	did, _ := h.createDriver("History")
-
-	c1 := doJSON(t, http.MethodPost, h.URL("/api/v1/drivers/"+did.String()+"/monthly-costs"), map[string]any{
-		"year_month": "2026-08", "amount": "10.00",
-	})
-	row1 := decodeData(t, c1)
-	c1.Body.Close()
-	oldID := row1["id"].(string)
-
-	c2 := doJSON(t, http.MethodPut, h.URL("/api/v1/drivers/"+did.String()+"/monthly-costs/"+oldID), map[string]any{
-		"amount": "20.00",
-	})
-	c2.Body.Close()
-	require.Equal(t, http.StatusOK, c2.StatusCode)
-
-	resp := doJSON(t, http.MethodGet, h.URL("/api/v1/drivers/"+did.String()+"/monthly-costs?include_history=true"), nil)
-	defer resp.Body.Close()
-	require.Equal(t, http.StatusOK, resp.StatusCode)
-	items := decodeDataList(t, resp)
-	assert.GreaterOrEqual(t, len(items), 2)
-}
-
-func TestGetMonthlyCost_HappyPath(t *testing.T) {
-	h := newHarness(t, "tenant_admin")
-	did, _ := h.createDriver("Get Cost")
-
-	cr := doJSON(t, http.MethodPost, h.URL("/api/v1/drivers/"+did.String()+"/monthly-costs"), map[string]any{
-		"year_month": "2026-09", "amount": "99.00",
-	})
-	row := decodeData(t, cr)
-	cr.Body.Close()
-	costID := row["id"].(string)
-
-	resp := doJSON(t, http.MethodGet, h.URL("/api/v1/drivers/"+did.String()+"/monthly-costs/"+costID), nil)
-	defer resp.Body.Close()
-	require.Equal(t, http.StatusOK, resp.StatusCode)
-	got := decodeData(t, resp)
-	assert.Equal(t, "2026-09", got["year_month"])
-}
-
-func TestGetMonthlyCost_NotFound_404(t *testing.T) {
-	h := newHarness(t, "tenant_admin")
-	did, _ := h.createDriver("No Cost")
-
-	resp := doJSON(t, http.MethodGet, h.URL("/api/v1/drivers/"+did.String()+"/monthly-costs/"+uuid.New().String()), nil)
-	defer resp.Body.Close()
-	require.Equal(t, http.StatusNotFound, resp.StatusCode)
-}
-
-func TestGetMonthlyCost_WrongDriver_404(t *testing.T) {
-	h := newHarness(t, "tenant_admin")
-	did1, _ := h.createDriver("Driver 1")
-	did2, _ := h.createDriver("Driver 2")
-
-	cr := doJSON(t, http.MethodPost, h.URL("/api/v1/drivers/"+did1.String()+"/monthly-costs"), map[string]any{
-		"year_month": "2026-10", "amount": "50.00",
-	})
-	row := decodeData(t, cr)
-	cr.Body.Close()
-	costID := row["id"].(string)
-
-	resp := doJSON(t, http.MethodGet, h.URL("/api/v1/drivers/"+did2.String()+"/monthly-costs/"+costID), nil)
-	defer resp.Body.Close()
-	require.Equal(t, http.StatusNotFound, resp.StatusCode)
-}
-
 // ─── Repository edge cases (infrastructure coverage) ─────────────────────────
 
 func TestRepository_ListClampsPaginationDefaults(t *testing.T) {
@@ -811,17 +617,6 @@ func TestRepository_ListClampsPaginationDefaults(t *testing.T) {
 	assert.GreaterOrEqual(t, totalHigh, 1)
 }
 
-func TestRepository_CorrectLedger_NotFound(t *testing.T) {
-	h := newHarness(t, "tenant_admin")
-	did, _ := h.createDriver("Ledger NF")
-	repo := driverinfra.NewRepository(sharedPool)
-
-	_, err := repo.CorrectLedger(context.Background(), h.tenant, did, uuid.New(), "2026-11", "10.00", nil, h.user)
-	require.Error(t, err)
-	var nfe *driverdomain.MonthlyCostNotFoundError
-	assert.ErrorAs(t, err, &nfe)
-}
-
 func TestRepository_GetByUserID(t *testing.T) {
 	h := newHarness(t, "tenant_admin")
 	did, _ := h.createDriver("By User ID")
@@ -833,22 +628,4 @@ func TestRepository_GetByUserID(t *testing.T) {
 	got, err := repo.GetByUserID(context.Background(), h.tenant, byID.UserID)
 	require.NoError(t, err)
 	assert.Equal(t, did, got.ID)
-}
-
-func TestRepository_GetActive(t *testing.T) {
-	h := newHarness(t, "tenant_admin")
-	did, _ := h.createDriver("Active Cost")
-	repo := driverinfra.NewRepository(sharedPool)
-
-	resp := doJSON(t, http.MethodPost, h.URL(fmt.Sprintf("/api/v1/drivers/%s/monthly-costs", did)), map[string]any{
-		"year_month": "2026-06",
-		"amount":     "1500.00",
-	})
-	defer resp.Body.Close()
-	require.Equal(t, http.StatusCreated, resp.StatusCode)
-
-	active, err := repo.GetActive(context.Background(), h.tenant, did, "2026-06")
-	require.NoError(t, err)
-	assert.Equal(t, "2026-06", active.YearMonth)
-	assert.Equal(t, "1500.00", active.Amount)
 }

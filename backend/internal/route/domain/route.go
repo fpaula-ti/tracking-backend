@@ -65,7 +65,6 @@ func (s ApprovalStatus) Valid() bool {
 type Route struct {
 	ID                         uuid.UUID
 	TenantID                   uuid.UUID
-	ClientID                   uuid.UUID
 	VehicleID                  uuid.UUID
 	DriverID                   uuid.UUID
 	InternalCode               string
@@ -96,7 +95,6 @@ type RouteFilter struct {
 	Status            *RouteStatus
 	OperationalStatus *OperationalStatus
 	ApprovalStatus    *ApprovalStatus
-	ClientID          *uuid.UUID
 	VehicleID         *uuid.UUID
 	DriverID          *uuid.UUID
 	Search            string

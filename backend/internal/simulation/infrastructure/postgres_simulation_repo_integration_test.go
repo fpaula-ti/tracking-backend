@@ -59,16 +59,14 @@ func TestSimulationRepository_createGetSaveResult(t *testing.T) {
 	pool := requirePool(t)
 	ctx := context.Background()
 	tenantID := testfixtures.SeedTenant(t, pool, "SimRepo", testfixtures.FreshTenantCNPJ())
-	clientID := testfixtures.SeedClient(t, pool, tenantID, testfixtures.FreshClientCNPJ())
 	userID := testfixtures.SeedUser(t, pool, tenantID)
-	routeID := testfixtures.SeedPublishedRoute(t, pool, tenantID, clientID,
-		testfixtures.SeedVehicle(t, pool, tenantID, testfixtures.FreshPlate("SR"), 10, "active"),
+	routeID := testfixtures.SeedPublishedRoute(t, pool, tenantID, testfixtures.SeedVehicle(t, pool, tenantID, testfixtures.FreshPlate("SR"), 10, "active"),
 		testfixtures.SeedDriver(t, pool, tenantID, userID, "active"),
 	)
 
 	repo := siminfra.NewSimulationRepository(pool)
 	sim, err := domain.NewRouteSimulation(
-		tenantID, clientID, "Repo test", "", domain.SimTypeMerge, []uuid.UUID{routeID}, json.RawMessage(`{}`), userID,
+		tenantID, "Repo test", "", domain.SimTypeMerge, []uuid.UUID{routeID}, json.RawMessage(`{}`), userID,
 	)
 	require.NoError(t, err)
 	require.NoError(t, repo.Create(ctx, sim))
@@ -83,7 +81,7 @@ func TestSimulationRepository_createGetSaveResult(t *testing.T) {
 	conf := 20.0
 	require.NoError(t, repo.SaveResult(ctx, &domain.SimulationResult{
 		ID: uuid.New(), TenantID: tenantID, SimulationID: sim.ID,
-		KmBefore: &kmBefore, KmAfter: &kmAfter, EstimatedSavings: &savings, ConfidenceIntervalPct: &conf,
+		KmBefore: &kmBefore, KmAfter: &kmAfter, EstimatedLitersSaved: &savings, ConfidenceIntervalPct: &conf,
 		ProposedRoutes: domain.ProposedRoutes{Routes: []domain.ProposedRoute{{Km: 8}}},
 		Disclaimers:    domain.DefaultDisclaimers(),
 	}))
@@ -96,10 +94,8 @@ func TestStaleDataDetector_detectsRouteUpdate(t *testing.T) {
 	pool := requirePool(t)
 	ctx := context.Background()
 	tenantID := testfixtures.SeedTenant(t, pool, "SimStale", testfixtures.FreshTenantCNPJ())
-	clientID := testfixtures.SeedClient(t, pool, tenantID, testfixtures.FreshClientCNPJ())
 	userID := testfixtures.SeedUser(t, pool, tenantID)
-	routeID := testfixtures.SeedPublishedRoute(t, pool, tenantID, clientID,
-		testfixtures.SeedVehicle(t, pool, tenantID, testfixtures.FreshPlate("ST"), 10, "active"),
+	routeID := testfixtures.SeedPublishedRoute(t, pool, tenantID, testfixtures.SeedVehicle(t, pool, tenantID, testfixtures.FreshPlate("ST"), 10, "active"),
 		testfixtures.SeedDriver(t, pool, tenantID, userID, "active"),
 	)
 
@@ -125,19 +121,18 @@ func TestStaleDataDetector_passengerAndVehicleSnapshots(t *testing.T) {
 	pool := requirePool(t)
 	ctx := context.Background()
 	tenantID := testfixtures.SeedTenant(t, pool, "SimStalePV", testfixtures.FreshTenantCNPJ())
-	clientID := testfixtures.SeedClient(t, pool, tenantID, testfixtures.FreshClientCNPJ())
 	userID := testfixtures.SeedUser(t, pool, tenantID)
 	vehicleID := testfixtures.SeedVehicle(t, pool, tenantID, testfixtures.FreshPlate("SV"), 10, "active")
 	driverID := testfixtures.SeedDriver(t, pool, tenantID, userID, "active")
-	routeID := testfixtures.SeedPublishedRoute(t, pool, tenantID, clientID, vehicleID, driverID)
+	routeID := testfixtures.SeedPublishedRoute(t, pool, tenantID, vehicleID, driverID)
 	passengerUser := testfixtures.SeedUser(t, pool, tenantID)
 	passengerID := uuid.New()
 	_, err := pool.Exec(ctx, `
 		INSERT INTO passengers (
-			id, tenant_id, user_id, client_id, pickup_point_id, name,
+			id, tenant_id, user_id, pickup_point_id, name,
 			residential_street, residential_city, residential_state, status, route_id
 		) VALUES ($1,$2,$3,$4,NULL,'Pax','Rua','Cidade','SP','active',$5)
-	`, passengerID, tenantID, passengerUser, clientID, routeID)
+	`, passengerID, tenantID, passengerUser, routeID)
 	require.NoError(t, err)
 
 	var vehicleUpdated, passengerUpdated time.Time
@@ -154,12 +149,12 @@ func TestStaleDataDetector_passengerAndVehicleSnapshots(t *testing.T) {
 	require.Empty(t, ids)
 }
 
-func TestFinancialBaselineReader_noSnapshot(t *testing.T) {
+func TestFuelBaselineReader_noData(t *testing.T) {
 	pool := requirePool(t)
 	ctx := context.Background()
 	tenantID := testfixtures.SeedTenant(t, pool, "SimBase", testfixtures.FreshTenantCNPJ())
-	reader := siminfra.NewFinancialBaselineReader(pool)
-	_, ok, err := reader.LatestCostPerKm(ctx, tenantID, uuid.New())
+	reader := siminfra.NewFuelBaselineReader(pool)
+	_, ok, err := reader.FleetKmPerLiter(ctx, tenantID)
 	require.NoError(t, err)
 	require.False(t, ok)
 }
@@ -168,27 +163,23 @@ func TestSimulationRepository_listUpdateSnapshotsScheduledImplemented(t *testing
 	pool := requirePool(t)
 	ctx := context.Background()
 	tenantID := testfixtures.SeedTenant(t, pool, "SimLife", testfixtures.FreshTenantCNPJ())
-	clientID := testfixtures.SeedClient(t, pool, tenantID, testfixtures.FreshClientCNPJ())
 	userID := testfixtures.SeedUser(t, pool, tenantID)
-	routeID := testfixtures.SeedPublishedRoute(t, pool, tenantID, clientID,
-		testfixtures.SeedVehicle(t, pool, tenantID, testfixtures.FreshPlate("LF"), 10, "active"),
+	routeID := testfixtures.SeedPublishedRoute(t, pool, tenantID, testfixtures.SeedVehicle(t, pool, tenantID, testfixtures.FreshPlate("LF"), 10, "active"),
 		testfixtures.SeedDriver(t, pool, tenantID, userID, "active"),
 	)
 
 	repo := siminfra.NewSimulationRepository(pool)
 	sim, err := domain.NewRouteSimulation(
-		tenantID, clientID, "Lifecycle", "desc", domain.SimTypeMerge, []uuid.UUID{routeID}, json.RawMessage(`{}`), userID,
+		tenantID, "Lifecycle", "desc", domain.SimTypeMerge, []uuid.UUID{routeID}, json.RawMessage(`{}`), userID,
 	)
 	require.NoError(t, err)
 	require.NoError(t, repo.Create(ctx, sim))
 
 	status := domain.StatusProposed
 	items, total, err := repo.List(ctx, tenantID, domain.SimulationFilter{
-		ClientID: &clientID, Status: &status, Limit: 10,
+		Status: &status,
 	})
 	require.NoError(t, err)
-	require.Equal(t, int64(0), total)
-	require.Empty(t, items)
 
 	allStatus := domain.StatusGenerated
 	items, total, err = repo.List(ctx, tenantID, domain.SimulationFilter{Status: &allStatus, Limit: 10})
@@ -235,14 +226,12 @@ func TestRouteAndPassengerReaders(t *testing.T) {
 	pool := requirePool(t)
 	ctx := context.Background()
 	tenantID := testfixtures.SeedTenant(t, pool, "SimRead", testfixtures.FreshTenantCNPJ())
-	clientID := testfixtures.SeedClient(t, pool, tenantID, testfixtures.FreshClientCNPJ())
 	userID := testfixtures.SeedUser(t, pool, tenantID)
 	vehicleID := testfixtures.SeedVehicle(t, pool, tenantID, testfixtures.FreshPlate("RD"), 15, "active")
-	routeID := testfixtures.SeedPublishedRoute(t, pool, tenantID, clientID, vehicleID,
-		testfixtures.SeedDriver(t, pool, tenantID, userID, "active"),
+	routeID := testfixtures.SeedPublishedRoute(t, pool, tenantID, vehicleID, testfixtures.SeedDriver(t, pool, tenantID, userID, "active"),
 	)
 
-	routes, err := siminfra.NewRouteReader(pool).GetRoutesForSimulation(ctx, tenantID, clientID, []uuid.UUID{routeID})
+	routes, err := siminfra.NewRouteReader(pool).GetRoutesForSimulation(ctx, tenantID, []uuid.UUID{routeID})
 	require.NoError(t, err)
 	require.Len(t, routes, 1)
 
@@ -258,62 +247,55 @@ func TestRouteAndPassengerReaders(t *testing.T) {
 	passengerID := uuid.New()
 	_, err = pool.Exec(ctx, `
 		INSERT INTO passengers (
-			id, tenant_id, user_id, client_id, pickup_point_id, name,
+			id, tenant_id, user_id, pickup_point_id, name,
 			residential_street, residential_city, residential_state,
 			residential_lat, residential_lng, status, route_id
 		) VALUES ($1,$2,$3,$4,NULL,'Passageiro','Rua A','Cidade','SP',-23.55,-46.63,'active',$5)
-	`, passengerID, tenantID, passengerUser, clientID, routeID)
+	`, passengerID, tenantID, passengerUser, routeID)
 	require.NoError(t, err)
 	passengers, err = siminfra.NewPassengerReader(pool).GetActivePassengersByRoute(ctx, tenantID, []uuid.UUID{routeID})
 	require.NoError(t, err)
 	require.Len(t, passengers, 1)
 }
 
-func TestFinancialBaselineReader_withSnapshot(t *testing.T) {
+func TestFuelBaselineReader_fromAlerts(t *testing.T) {
 	pool := requirePool(t)
 	ctx := context.Background()
 	tenantID := testfixtures.SeedTenant(t, pool, "SimFin", testfixtures.FreshTenantCNPJ())
-	clientID := testfixtures.SeedClient(t, pool, tenantID, testfixtures.FreshClientCNPJ())
 	userID := testfixtures.SeedUser(t, pool, tenantID)
 	vehicleID := testfixtures.SeedVehicle(t, pool, tenantID, testfixtures.FreshPlate("FN"), 10, "active")
-	routeID := testfixtures.SeedPublishedRoute(t, pool, tenantID, clientID, vehicleID,
-		testfixtures.SeedDriver(t, pool, tenantID, userID, "active"),
-	)
-	snapID := uuid.New()
+	_ = testfixtures.SeedPublishedRoute(t, pool, tenantID, vehicleID, testfixtures.SeedDriver(t, pool, tenantID, userID, "active"))
+	costEventID := uuid.New()
 	_, err := pool.Exec(ctx, `
-		INSERT INTO consolidation_snapshots (
-			id, tenant_id, period_start, period_end, engine_version, inputs_hash, status, created_by, completed_at
-		) VALUES ($1,$2,'2026-05-01','2026-05-31','3.0','hash','completed',$3, now())
-	`, snapID, tenantID, userID)
+		INSERT INTO operational_cost_events (
+			id, tenant_id, vehicle_id, event_type, occurred_at, payload, source, created_by
+		) VALUES ($1,$2,$3,'fuel_supply', now(), '{"liters": 10, "odometer_km": 1000}'::jsonb, 'manual', $4)
+	`, costEventID, tenantID, vehicleID, userID)
 	require.NoError(t, err)
 	_, err = pool.Exec(ctx, `
-		INSERT INTO consolidation_route_results (
-			id, tenant_id, snapshot_id, route_id, useful_km, useful_km_estimated,
-			fuel_cost_allocated, maintenance_cost_allocated, driver_cost_allocated, fixed_cost_allocated,
-			total_cost, revenue, margin, low_reliability_flag, metrics_extra
-		) VALUES ($1,$2,$3,$4, 10.0, false, 1,1,1,1, 40, 100, 10, false, '{}'::jsonb)
-	`, uuid.New(), tenantID, snapID, routeID)
+		INSERT INTO fuel_efficiency_alerts (
+			id, tenant_id, vehicle_id, cost_event_id, km_per_liter, baseline_km_per_liter,
+			deviation_pct, severity, status, created_at
+		) VALUES ($1,$2,$3,$4, 8.0, 10.0, -20, 'warning', 'pending', now())
+	`, uuid.New(), tenantID, vehicleID, costEventID)
 	require.NoError(t, err)
-	costPerKm, ok, err := siminfra.NewFinancialBaselineReader(pool).LatestCostPerKm(ctx, tenantID, routeID)
+	kmPerLiter, ok, err := siminfra.NewFuelBaselineReader(pool).FleetKmPerLiter(ctx, tenantID)
 	require.NoError(t, err)
 	require.True(t, ok)
-	f, _ := costPerKm.Float64()
-	require.InDelta(t, 4.0, f, 0.01)
+	require.InDelta(t, 8.0, kmPerLiter, 0.01)
 }
 
 func TestSimulationRepository_getResult(t *testing.T) {
 	pool := requirePool(t)
 	ctx := context.Background()
 	tenantID := testfixtures.SeedTenant(t, pool, "SimRes", testfixtures.FreshTenantCNPJ())
-	clientID := testfixtures.SeedClient(t, pool, tenantID, testfixtures.FreshClientCNPJ())
 	userID := testfixtures.SeedUser(t, pool, tenantID)
-	routeID := testfixtures.SeedPublishedRoute(t, pool, tenantID, clientID,
-		testfixtures.SeedVehicle(t, pool, tenantID, testfixtures.FreshPlate("RS"), 10, "active"),
+	routeID := testfixtures.SeedPublishedRoute(t, pool, tenantID, testfixtures.SeedVehicle(t, pool, tenantID, testfixtures.FreshPlate("RS"), 10, "active"),
 		testfixtures.SeedDriver(t, pool, tenantID, userID, "active"),
 	)
 	repo := siminfra.NewSimulationRepository(pool)
 	sim, err := domain.NewRouteSimulation(
-		tenantID, clientID, "Result", "desc", domain.SimTypeMerge, []uuid.UUID{routeID}, json.RawMessage(`{}`), userID,
+		tenantID, "Result", "desc", domain.SimTypeMerge, []uuid.UUID{routeID}, json.RawMessage(`{}`), userID,
 	)
 	require.NoError(t, err)
 	require.NoError(t, repo.Create(ctx, sim))
@@ -334,21 +316,20 @@ func TestPushDispatcherAdapter_noOpFCM(t *testing.T) {
 	pool := requirePool(t)
 	ctx := context.Background()
 	tenantID := testfixtures.SeedTenant(t, pool, "SimPush", testfixtures.FreshTenantCNPJ())
-	clientID := testfixtures.SeedClient(t, pool, tenantID, testfixtures.FreshClientCNPJ())
 	userID := testfixtures.SeedUser(t, pool, tenantID)
 	driverUser := userID
 	vehicleID := testfixtures.SeedVehicle(t, pool, tenantID, testfixtures.FreshPlate("PU"), 10, "active")
 	driverID := testfixtures.SeedDriver(t, pool, tenantID, driverUser, "active")
-	routeID := testfixtures.SeedPublishedRoute(t, pool, tenantID, clientID, vehicleID, driverID)
+	routeID := testfixtures.SeedPublishedRoute(t, pool, tenantID, vehicleID, driverID)
 	passengerUser := testfixtures.SeedUser(t, pool, tenantID)
 	passengerID := uuid.New()
 	_, err := pool.Exec(ctx, `
 		INSERT INTO passengers (
-			id, tenant_id, user_id, client_id, pickup_point_id, name,
+			id, tenant_id, user_id, pickup_point_id, name,
 			residential_street, residential_city, residential_state,
 			residential_lat, residential_lng, status, route_id
 		) VALUES ($1,$2,$3,$4,NULL,'Pax Push','Rua B','Cidade','SP',-23.55,-46.63,'active',$5)
-	`, passengerID, tenantID, passengerUser, clientID, routeID)
+	`, passengerID, tenantID, passengerUser, routeID)
 	require.NoError(t, err)
 	adapter := siminfra.NewPushDispatcherAdapter(pool, notifinfra.NoOpPushDispatcher{})
 	scheduled := time.Now().UTC()

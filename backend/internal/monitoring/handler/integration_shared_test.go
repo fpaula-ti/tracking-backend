@@ -67,8 +67,7 @@ func requireSharedPool(t *testing.T) *pgxpool.Pool {
 
 type monFixture struct {
 	TenantID  uuid.UUID
-	ClientID  uuid.UUID
-	VehicleID uuid.UUID
+		VehicleID uuid.UUID
 	DriverID  uuid.UUID
 	RouteID   uuid.UUID
 	JourneyID uuid.UUID
@@ -82,10 +81,9 @@ func seedMonitoringExecution(t *testing.T, pool *pgxpool.Pool, opDay time.Time) 
 	ctx := context.Background()
 	tid := testfixtures.SeedTenant(t, pool, "MonH", testfixtures.FreshTenantCNPJ())
 	drvUser := testfixtures.SeedUser(t, pool, tid)
-	cid := testfixtures.SeedClient(t, pool, tid, testfixtures.FreshClientCNPJ())
 	vid := testfixtures.SeedVehicle(t, pool, tid, testfixtures.FreshPlate("M10"), 20, "active")
 	did := testfixtures.SeedDriver(t, pool, tid, drvUser, "active")
-	rid := testfixtures.SeedPublishedRoute(t, pool, tid, cid, vid, did)
+	rid := testfixtures.SeedPublishedRoute(t, pool, tid, vid, did)
 
 	ppID := uuid.New()
 	_, err := pool.Exec(ctx,
@@ -112,7 +110,6 @@ func seedMonitoringExecution(t *testing.T, pool *pgxpool.Pool, opDay time.Time) 
 
 	return monFixture{
 		TenantID:  tid,
-		ClientID:  cid,
 		VehicleID: vid,
 		DriverID:  did,
 		RouteID:   rid,
@@ -138,9 +135,9 @@ func seedBoardingEvents(t *testing.T, pool *pgxpool.Pool, fx monFixture) {
 		{p2, u2, "BoardB"},
 	} {
 		_, err := pool.Exec(ctx,
-			`INSERT INTO passengers (id, tenant_id, user_id, client_id, route_id, pickup_point_id, name, residential_street, residential_city, residential_state, status)
+			`INSERT INTO passengers (id, tenant_id, user_id, route_id, pickup_point_id, name, residential_street, residential_city, residential_state, status)
 			 VALUES ($1,$2,$3,$4,$5,$6,$7,'Rua','City','SP','active')`,
-			row.id, fx.TenantID, row.userID, fx.ClientID, fx.RouteID, fx.PickupID, row.name,
+			row.id, fx.TenantID, row.userID, fx.RouteID, fx.PickupID, row.name,
 		)
 		require.NoError(t, err)
 	}

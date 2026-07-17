@@ -27,7 +27,7 @@ func (s stubDriverReader) GetDriverStatus(context.Context, uuid.UUID, uuid.UUID)
 	return s.status, nil
 }
 
-type stubClientReaderConfig struct {
+type stubTenantDestReaderConfig struct {
 	slug   string
 	status string
 	lat    float64
@@ -35,7 +35,7 @@ type stubClientReaderConfig struct {
 	err    error
 }
 
-func (s stubClientReaderConfig) GetClientDestination(context.Context, uuid.UUID, uuid.UUID) (float64, float64, string, error) {
+func (s stubTenantDestReaderConfig) GetDestination(context.Context, uuid.UUID) (float64, float64, string, error) {
 	if s.err != nil {
 		return 0, 0, "", s.err
 	}
@@ -45,7 +45,7 @@ func (s stubClientReaderConfig) GetClientDestination(context.Context, uuid.UUID,
 	}
 	return s.lat, s.lng, st, nil
 }
-func (s stubClientReaderConfig) GetSlugAndStatus(context.Context, uuid.UUID, uuid.UUID) (string, string, error) {
+func (s stubTenantDestReaderConfig) GetSlugAndStatus(context.Context, uuid.UUID) (string, string, error) {
 	if s.err != nil {
 		return "", "", s.err
 	}
@@ -98,7 +98,7 @@ type stubRouteRepoConfig struct {
 	validateErr error
 }
 
-func (s *stubRouteRepoConfig) ValidateRouteAssignments(context.Context, uuid.UUID, uuid.UUID, uuid.UUID, uuid.UUID) error {
+func (s *stubRouteRepoConfig) ValidateRouteAssignments(context.Context, uuid.UUID, uuid.UUID, uuid.UUID) error {
 	return s.validateErr
 }
 func (s *stubRouteRepoConfig) List(context.Context, domain.RouteFilter) ([]domain.Route, int, error) {
@@ -142,7 +142,7 @@ func (s *stubGenStore) PendingExecutionForRoute(context.Context, uuid.UUID, uuid
 
 func TestCreateRoute_ValidationErrors(t *testing.T) {
 	repo := &stubRouteRepoConfig{}
-	uc := application.NewCreateRouteUseCase(repo, stubVehicleReaderConfig{}, stubDriverReader{}, stubClientReaderConfig{})
+	uc := application.NewCreateRouteUseCase(repo, stubVehicleReaderConfig{}, stubDriverReader{}, stubTenantDestReaderConfig{})
 	_, err := uc.Execute(context.Background(), application.CreateRouteInput{TenantID: uuid.New(), Name: "  "})
 	var ve *domain.ValidationError
 	require.ErrorAs(t, err, &ve)
@@ -154,9 +154,9 @@ func TestCreateRoute_ValidationErrors(t *testing.T) {
 
 func TestCreateRoute_VehicleUnavailable(t *testing.T) {
 	repo := &stubRouteRepoConfig{}
-	uc := application.NewCreateRouteUseCase(repo, stubVehicleReaderConfig{status: "maintenance"}, stubDriverReader{}, stubClientReaderConfig{})
+	uc := application.NewCreateRouteUseCase(repo, stubVehicleReaderConfig{status: "maintenance"}, stubDriverReader{}, stubTenantDestReaderConfig{})
 	_, err := uc.Execute(context.Background(), application.CreateRouteInput{
-		TenantID: uuid.New(), Name: "R", Code: "C1", ClientID: uuid.New(), VehicleID: uuid.New(), DriverID: uuid.New(),
+		TenantID: uuid.New(), Name: "R", Code: "C1", VehicleID: uuid.New(), DriverID: uuid.New(),
 	})
 	var vu *domain.VehicleUnavailableError
 	require.ErrorAs(t, err, &vu)
@@ -164,9 +164,9 @@ func TestCreateRoute_VehicleUnavailable(t *testing.T) {
 
 func TestCreateRoute_HappyPath(t *testing.T) {
 	repo := &stubRouteRepoConfig{}
-	uc := application.NewCreateRouteUseCase(repo, stubVehicleReaderConfig{}, stubDriverReader{}, stubClientReaderConfig{slug: "acme"})
+	uc := application.NewCreateRouteUseCase(repo, stubVehicleReaderConfig{}, stubDriverReader{}, stubTenantDestReaderConfig{slug: "acme"})
 	out, err := uc.Execute(context.Background(), application.CreateRouteInput{
-		TenantID: uuid.New(), Name: "Rota", Code: "RT-1", ClientID: uuid.New(), VehicleID: uuid.New(), DriverID: uuid.New(), ArrivalDeadline: "08:00",
+		TenantID: uuid.New(), Name: "Rota", Code: "RT-1", VehicleID: uuid.New(), DriverID: uuid.New(), ArrivalDeadline: "08:00",
 	})
 	require.NoError(t, err)
 	require.NotEmpty(t, out.InternalCode)
@@ -201,7 +201,7 @@ func (s *stubPassengerReaderWithCounts) CountActivePassengersForRoutes(context.C
 
 func TestGetRoute_HappyPath(t *testing.T) {
 	rid := uuid.New()
-	rt := &domain.Route{ID: rid, TenantID: uuid.New(), ClientID: uuid.New(), VehicleID: uuid.New(), Status: domain.RouteStatusDraft}
+	rt := &domain.Route{ID: rid, TenantID: uuid.New(), VehicleID: uuid.New(), Status: domain.RouteStatusDraft}
 	detail := application.NewRouteDetailBuilder(stubTenantCfg{}, stubVehicleReader{}, stubPassengerReader{}, &stubPickupReader{})
 	uc := application.NewGetRouteUseCase(&stubRouteRepo{route: rt}, detail)
 	out, err := uc.Execute(context.Background(), rt.TenantID, rid)
@@ -246,7 +246,7 @@ func TestMarkOperationalStatus_DisallowedTransition(t *testing.T) {
 func TestPublishRoute_NoGeometry(t *testing.T) {
 	rt := &domain.Route{ID: uuid.New(), Status: domain.RouteStatusDraft}
 	detail := application.NewRouteDetailBuilder(stubTenantCfg{}, stubVehicleReader{}, stubPassengerReader{}, &stubPickupReader{})
-	uc := application.NewPublishRouteUseCase(&stubRouteRepo{route: rt}, stubTenantCfg{}, stubVehicleReader{}, stubClientReaderConfig{}, stubPassengerReader{}, &stubPickupReader{}, detail, nil)
+	uc := application.NewPublishRouteUseCase(&stubRouteRepo{route: rt}, stubTenantCfg{}, stubVehicleReader{}, stubTenantDestReaderConfig{}, stubPassengerReader{}, &stubPickupReader{}, detail, nil)
 	_, err := uc.Execute(context.Background(), uuid.New(), rt.ID)
 	var ng *domain.NoGeometryError
 	require.ErrorAs(t, err, &ng)
@@ -254,7 +254,7 @@ func TestPublishRoute_NoGeometry(t *testing.T) {
 
 func TestDetailBuilder_Warnings(t *testing.T) {
 	rt := &domain.Route{
-		ID: uuid.New(), TenantID: uuid.New(), ClientID: uuid.New(), VehicleID: uuid.New(),
+		ID: uuid.New(), TenantID: uuid.New(), VehicleID: uuid.New(),
 		Status: domain.RouteStatusPublished, OperationalStatus: domain.OperationalActive, ApprovalStatus: domain.ApprovalApproved,
 	}
 	dur := 200
@@ -268,24 +268,24 @@ func TestDetailBuilder_Warnings(t *testing.T) {
 
 func TestCreateRoute_RepoValidateError(t *testing.T) {
 	repo := &stubRouteRepoConfig{validateErr: errors.New("cross tenant")}
-	uc := application.NewCreateRouteUseCase(repo, stubVehicleReaderConfig{}, stubDriverReader{}, stubClientReaderConfig{})
+	uc := application.NewCreateRouteUseCase(repo, stubVehicleReaderConfig{}, stubDriverReader{}, stubTenantDestReaderConfig{})
 	_, err := uc.Execute(context.Background(), application.CreateRouteInput{
-		TenantID: uuid.New(), Name: "R", Code: "X", ClientID: uuid.New(), VehicleID: uuid.New(), DriverID: uuid.New(),
+		TenantID: uuid.New(), Name: "R", Code: "X", VehicleID: uuid.New(), DriverID: uuid.New(),
 	})
 	require.Error(t, err)
 }
 
 func TestUpdateRoute_ArchivedImmutable(t *testing.T) {
 	rt := &domain.Route{Status: domain.RouteStatusArchived}
-	uc := application.NewUpdateRouteUseCase(&stubRouteRepo{route: rt}, stubVehicleReaderConfig{}, stubDriverReader{}, stubClientReaderConfig{})
+	uc := application.NewUpdateRouteUseCase(&stubRouteRepo{route: rt}, stubVehicleReaderConfig{}, stubDriverReader{}, stubTenantDestReaderConfig{})
 	_, err := uc.Execute(context.Background(), application.UpdateRouteInput{TenantID: uuid.New(), ID: uuid.New(), Name: "X", Code: "Y", VehicleID: uuid.New(), DriverID: uuid.New()})
 	var rim *domain.RouteImmutableError
 	require.ErrorAs(t, err, &rim)
 }
 
 func TestUpdateRoute_HappyPath(t *testing.T) {
-	rt := &domain.Route{ID: uuid.New(), TenantID: uuid.New(), ClientID: uuid.New(), Status: domain.RouteStatusDraft}
-	uc := application.NewUpdateRouteUseCase(&stubRouteRepo{route: rt}, stubVehicleReaderConfig{}, stubDriverReader{}, stubClientReaderConfig{})
+	rt := &domain.Route{ID: uuid.New(), TenantID: uuid.New(), Status: domain.RouteStatusDraft}
+	uc := application.NewUpdateRouteUseCase(&stubRouteRepo{route: rt}, stubVehicleReaderConfig{}, stubDriverReader{}, stubTenantDestReaderConfig{})
 	out, err := uc.Execute(context.Background(), application.UpdateRouteInput{
 		TenantID: rt.TenantID, ID: rt.ID, Name: "New", Code: "NC", VehicleID: uuid.New(), DriverID: uuid.New(), ArrivalDeadline: "09:00",
 	})
@@ -294,9 +294,9 @@ func TestUpdateRoute_HappyPath(t *testing.T) {
 }
 
 func TestPatchRoute_Archive(t *testing.T) {
-	rt := &domain.Route{ID: uuid.New(), TenantID: uuid.New(), ClientID: uuid.New(), VehicleID: uuid.New(), Status: domain.RouteStatusDraft}
+	rt := &domain.Route{ID: uuid.New(), TenantID: uuid.New(), VehicleID: uuid.New(), Status: domain.RouteStatusDraft}
 	detail := application.NewRouteDetailBuilder(stubTenantCfg{}, stubVehicleReader{}, stubPassengerReader{}, &stubPickupReader{})
-	uc := application.NewPatchRouteUseCase(&stubRouteRepo{route: rt}, stubVehicleReaderConfig{}, stubDriverReader{}, stubClientReaderConfig{}, stubPassengerReader{}, detail, nil)
+	uc := application.NewPatchRouteUseCase(&stubRouteRepo{route: rt}, stubVehicleReaderConfig{}, stubDriverReader{}, stubTenantDestReaderConfig{}, stubPassengerReader{}, detail, nil)
 	arch := domain.RouteStatusArchived
 	out, err := uc.Execute(context.Background(), application.PatchRouteInput{TenantID: rt.TenantID, ID: rt.ID, Status: &arch})
 	require.NoError(t, err)
@@ -304,9 +304,9 @@ func TestPatchRoute_Archive(t *testing.T) {
 }
 
 func TestPatchRoute_DenyPublishViaPatch(t *testing.T) {
-	rt := &domain.Route{ID: uuid.New(), TenantID: uuid.New(), ClientID: uuid.New(), VehicleID: uuid.New(), Status: domain.RouteStatusDraft}
+	rt := &domain.Route{ID: uuid.New(), TenantID: uuid.New(), VehicleID: uuid.New(), Status: domain.RouteStatusDraft}
 	detail := application.NewRouteDetailBuilder(stubTenantCfg{}, stubVehicleReader{}, stubPassengerReader{}, &stubPickupReader{})
-	uc := application.NewPatchRouteUseCase(&stubRouteRepo{route: rt}, stubVehicleReaderConfig{}, stubDriverReader{}, stubClientReaderConfig{}, stubPassengerReader{}, detail, nil)
+	uc := application.NewPatchRouteUseCase(&stubRouteRepo{route: rt}, stubVehicleReaderConfig{}, stubDriverReader{}, stubTenantDestReaderConfig{}, stubPassengerReader{}, detail, nil)
 	pub := domain.RouteStatusPublished
 	_, err := uc.Execute(context.Background(), application.PatchRouteInput{TenantID: rt.TenantID, ID: rt.ID, Status: &pub})
 	var st *domain.StatusTransitionNotAllowedError
@@ -314,14 +314,7 @@ func TestPatchRoute_DenyPublishViaPatch(t *testing.T) {
 }
 
 func TestPatchRoute_ClientImmutable(t *testing.T) {
-	cid := uuid.New()
-	other := uuid.New()
-	rt := &domain.Route{ID: uuid.New(), TenantID: uuid.New(), ClientID: cid, VehicleID: uuid.New(), Status: domain.RouteStatusDraft}
-	detail := application.NewRouteDetailBuilder(stubTenantCfg{}, stubVehicleReader{}, stubPassengerReader{}, &stubPickupReader{})
-	uc := application.NewPatchRouteUseCase(&stubRouteRepo{route: rt}, stubVehicleReaderConfig{}, stubDriverReader{}, stubClientReaderConfig{}, stubPassengerReader{}, detail, nil)
-	_, err := uc.Execute(context.Background(), application.PatchRouteInput{TenantID: rt.TenantID, ID: rt.ID, ClientID: &other})
-	var ci *domain.ClientIDImmutableError
-	require.ErrorAs(t, err, &ci)
+	t.Skip("client_id removed; tenant-scoped routes no longer expose client_id")
 }
 
 func TestRejectRouteProposal_HappyPath(t *testing.T) {
@@ -340,7 +333,7 @@ func TestMarkOperationalStatus_HappyPath(t *testing.T) {
 }
 
 func TestAssignPassengers_NoGeocoded(t *testing.T) {
-	rt := &domain.Route{ID: uuid.New(), TenantID: uuid.New(), ClientID: uuid.New(), VehicleID: uuid.New()}
+	rt := &domain.Route{ID: uuid.New(), TenantID: uuid.New(), VehicleID: uuid.New()}
 	uc := application.NewAssignPassengersUseCase(&stubRouteRepo{route: rt}, stubPassengerReader{}, stubVehicleReaderConfig{}, &recordingBinder{})
 	err := uc.Execute(context.Background(), application.AssignPassengersInput{
 		TenantID: rt.TenantID, RouteID: rt.ID, PassengerIDs: []uuid.UUID{uuid.New()},
@@ -357,9 +350,9 @@ func TestListRouteGenerationExecutions_Empty(t *testing.T) {
 }
 
 func TestApproveDurationOverride_NoDuration(t *testing.T) {
-	rt := &domain.Route{ID: uuid.New(), TenantID: uuid.New(), ClientID: uuid.New(), VehicleID: uuid.New()}
+	rt := &domain.Route{ID: uuid.New(), TenantID: uuid.New(), VehicleID: uuid.New()}
 	detail := application.NewRouteDetailBuilder(stubTenantCfg{}, stubVehicleReader{}, stubPassengerReader{}, &stubPickupReader{})
-	uc := application.NewApproveDurationOverrideUseCase(&stubRouteRepo{route: rt}, stubClientReaderConfig{}, stubTenantCfg{}, detail)
+	uc := application.NewApproveDurationOverrideUseCase(&stubRouteRepo{route: rt}, stubTenantDestReaderConfig{}, stubTenantCfg{}, detail)
 	_, err := uc.Execute(context.Background(), rt.TenantID, rt.ID, uuid.New())
 	require.Error(t, err)
 }
@@ -443,9 +436,9 @@ func TestMergeWarnings(t *testing.T) {
 }
 
 func TestPatchRoute_UpdateName(t *testing.T) {
-	rt := &domain.Route{ID: uuid.New(), TenantID: uuid.New(), ClientID: uuid.New(), VehicleID: uuid.New(), Status: domain.RouteStatusDraft, Name: "Old"}
+	rt := &domain.Route{ID: uuid.New(), TenantID: uuid.New(), VehicleID: uuid.New(), Status: domain.RouteStatusDraft, Name: "Old"}
 	detail := application.NewRouteDetailBuilder(stubTenantCfg{}, stubVehicleReader{}, stubPassengerReader{}, &stubPickupReader{})
-	uc := application.NewPatchRouteUseCase(&stubRouteRepo{route: rt}, stubVehicleReaderConfig{}, stubDriverReader{}, stubClientReaderConfig{}, stubPassengerReader{}, detail, nil)
+	uc := application.NewPatchRouteUseCase(&stubRouteRepo{route: rt}, stubVehicleReaderConfig{}, stubDriverReader{}, stubTenantDestReaderConfig{}, stubPassengerReader{}, detail, nil)
 	name := "New Name"
 	out, err := uc.Execute(context.Background(), application.PatchRouteInput{TenantID: rt.TenantID, ID: rt.ID, Name: &name})
 	require.NoError(t, err)
@@ -472,7 +465,7 @@ func TestGenerateRoutes_RedistributeNoRoutes(t *testing.T) {
 		nil,
 	)
 	_, err := uc.Execute(context.Background(), application.GenerateRoutesInput{
-		TenantID: uuid.New(), UserID: uuid.New(), ClientID: uuid.New(),
+		TenantID: uuid.New(), UserID: uuid.New(),
 		Mode: domain.GenerateModeRedistribute, PassengerIDs: []uuid.UUID{uuid.New()},
 	})
 	var rnr *domain.RedistributeNoRoutesError
@@ -480,10 +473,10 @@ func TestGenerateRoutes_RedistributeNoRoutes(t *testing.T) {
 }
 
 func TestPatchRoute_ArchiveBlockedByActiveExecutions(t *testing.T) {
-	rt := &domain.Route{ID: uuid.New(), TenantID: uuid.New(), ClientID: uuid.New(), VehicleID: uuid.New(), Status: domain.RouteStatusDraft}
+	rt := &domain.Route{ID: uuid.New(), TenantID: uuid.New(), VehicleID: uuid.New(), Status: domain.RouteStatusDraft}
 	repo := &stubRouteRepoActiveExec{stubRouteRepo: stubRouteRepo{route: rt}}
 	detail := application.NewRouteDetailBuilder(stubTenantCfg{}, stubVehicleReader{}, stubPassengerReader{}, &stubPickupReader{})
-	uc := application.NewPatchRouteUseCase(repo, stubVehicleReaderConfig{}, stubDriverReader{}, stubClientReaderConfig{}, stubPassengerReader{}, detail, nil)
+	uc := application.NewPatchRouteUseCase(repo, stubVehicleReaderConfig{}, stubDriverReader{}, stubTenantDestReaderConfig{}, stubPassengerReader{}, detail, nil)
 	arch := domain.RouteStatusArchived
 	_, err := uc.Execute(context.Background(), application.PatchRouteInput{TenantID: rt.TenantID, ID: rt.ID, Status: &arch})
 	var ae *domain.ActiveExecutionsBlockArchiveError
@@ -502,11 +495,11 @@ func TestApproveDurationOverride_HappyPath(t *testing.T) {
 	dur := 200
 	poly := "x"
 	rt := &domain.Route{
-		ID: uuid.New(), TenantID: uuid.New(), ClientID: uuid.New(), VehicleID: uuid.New(),
+		ID: uuid.New(), TenantID: uuid.New(), VehicleID: uuid.New(),
 		EstimatedTravelDurationMin: &dur, EncodedPolyline: &poly,
 	}
 	detail := application.NewRouteDetailBuilder(stubTenantCfg{}, stubVehicleReader{}, stubPassengerReader{}, &stubPickupReader{})
-	uc := application.NewApproveDurationOverrideUseCase(&stubRouteRepo{route: rt}, stubClientReaderConfig{}, stubTenantCfg{}, detail)
+	uc := application.NewApproveDurationOverrideUseCase(&stubRouteRepo{route: rt}, stubTenantDestReaderConfig{}, stubTenantCfg{}, detail)
 	out, err := uc.Execute(context.Background(), rt.TenantID, rt.ID, uuid.New())
 	require.NoError(t, err)
 	require.True(t, out.DurationOK)

@@ -3,31 +3,20 @@ package application
 import (
 	"context"
 	"strings"
-	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/FlavioVilaca/tracking/internal/driver/domain"
 )
 
-// UpdateDriverInput holds mutable driver fields; nil pointer means "leave unchanged".
+// UpdateDriverInput holds all mutable driver profile fields (all required on update).
 type UpdateDriverInput struct {
-	TenantID            uuid.UUID
-	ID                  uuid.UUID
-	Name                *string
-	Document            *string
-	CNHNumber           *string
-	CNHExpiry           *time.Time
-	Email               *string
-	Phone               *string
-	AddressStreet       *string
-	AddressNumber       *string
-	AddressNeighborhood *string
-	AddressCity         *string
-	AddressState        *string
-	BaseLat             *float64
-	BaseLng             *float64
-	Notes               *string
+	TenantID uuid.UUID
+	ID       uuid.UUID
+	Name     string
+	Document string
+	Phone    string
+	Email    string
 }
 
 // UpdateDriverOutput returns the updated driver.
@@ -50,59 +39,27 @@ func (uc *UpdateDriverUseCase) Execute(ctx context.Context, in UpdateDriverInput
 		return nil, err
 	}
 
-	if in.Name != nil {
-		n := strings.TrimSpace(*in.Name)
-		if n == "" {
-			return nil, &domain.ValidationError{Field: "name", Rule: "required", Message: "name cannot be empty"}
-		}
-		cur.Name = n
+	name := strings.TrimSpace(in.Name)
+	if name == "" {
+		return nil, &domain.ValidationError{Field: "name", Rule: "required", Message: "name is required"}
 	}
-	if in.Document != nil {
-		cur.Document = normalizeOptionalString(in.Document)
+	doc := digitsOnly(strings.TrimSpace(in.Document))
+	if err := ValidateCPF(doc); err != nil {
+		return nil, err
 	}
-	if in.CNHNumber != nil {
-		cur.CNHNumber = normalizeOptionalString(in.CNHNumber)
+	email := strings.TrimSpace(in.Email)
+	if err := ValidateEmail(email); err != nil {
+		return nil, err
 	}
-	if in.CNHExpiry != nil {
-		cur.CNHExpiry = in.CNHExpiry
+	phone, err := ValidateDriverPhone(in.Phone)
+	if err != nil {
+		return nil, err
 	}
-	if in.Email != nil {
-		cur.Email = normalizeOptionalString(in.Email)
-	}
-	if in.Phone != nil {
-		cur.Phone = normalizeOptionalString(in.Phone)
-	}
-	if in.AddressStreet != nil {
-		cur.AddressStreet = normalizeOptionalString(in.AddressStreet)
-	}
-	if in.AddressNumber != nil {
-		cur.AddressNumber = normalizeOptionalString(in.AddressNumber)
-	}
-	if in.AddressNeighborhood != nil {
-		cur.AddressNeighborhood = normalizeOptionalString(in.AddressNeighborhood)
-	}
-	if in.AddressCity != nil {
-		cur.AddressCity = normalizeOptionalString(in.AddressCity)
-	}
-	if in.AddressState != nil {
-		cur.AddressState = normalizeOptionalString(in.AddressState)
-	}
-	if in.BaseLat != nil || in.BaseLng != nil {
-		blat, blng := cur.BaseLat, cur.BaseLng
-		if in.BaseLat != nil {
-			blat = in.BaseLat
-		}
-		if in.BaseLng != nil {
-			blng = in.BaseLng
-		}
-		if err := ValidateBaseCoordinates(blat, blng); err != nil {
-			return nil, err
-		}
-		cur.BaseLat, cur.BaseLng = blat, blng
-	}
-	if in.Notes != nil {
-		cur.Notes = normalizeOptionalString(in.Notes)
-	}
+
+	cur.Name = name
+	cur.Document = doc
+	cur.Email = email
+	cur.Phone = phone
 
 	if err := uc.repo.Update(ctx, cur); err != nil {
 		return nil, err

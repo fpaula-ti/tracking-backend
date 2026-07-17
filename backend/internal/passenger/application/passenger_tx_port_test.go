@@ -167,8 +167,8 @@ type fakeRouteReader struct {
 	err       error
 }
 
-func (f *fakeRouteReader) GetRouteForPassengerValidation(context.Context, uuid.UUID, uuid.UUID) (uuid.UUID, uuid.UUID, error) {
-	return f.clientID, f.vehicleID, f.err
+func (f *fakeRouteReader) GetRouteForPassengerValidation(context.Context, uuid.UUID, uuid.UUID) (uuid.UUID, error) {
+	return f.vehicleID, f.err
 }
 
 func (f *fakeRouteReader) GetRoutePickupAnchorContext(context.Context, uuid.UUID, uuid.UUID) (*domain.RoutePickupAnchorContext, error) {
@@ -176,7 +176,6 @@ func (f *fakeRouteReader) GetRoutePickupAnchorContext(context.Context, uuid.UUID
 		return nil, f.err
 	}
 	return &domain.RoutePickupAnchorContext{
-		ClientID:  f.clientID,
 		VehicleID: f.vehicleID,
 		ClientLat: -23.5,
 		ClientLng: -46.6,
@@ -193,8 +192,7 @@ func (f *fakeVehicleReader) GetPassengerCapacity(context.Context, uuid.UUID, uui
 
 func TestCreatePassenger_DelegatesToTxRepo(t *testing.T) {
 	tenantID := uuid.New()
-	clientID := uuid.New()
-	routeID := uuid.New()
+		routeID := uuid.New()
 	pickupID := uuid.New()
 	vehicleID := uuid.New()
 
@@ -203,12 +201,12 @@ func TestCreatePassenger_DelegatesToTxRepo(t *testing.T) {
 	ppRepo := &fakePickupRepo{byID: map[uuid.UUID]*domain.PickupPoint{
 		pickupID: {ID: pickupID, TenantID: tenantID, RouteID: routeID},
 	}}
-	rr := &fakeRouteReader{clientID: clientID, vehicleID: vehicleID}
+	rr := &fakeRouteReader{vehicleID: vehicleID}
 	vr := &fakeVehicleReader{capacity: 5}
 
 	uc := application.NewCreatePassengerUseCase(prepo, ppRepo, rr, vr, tx)
 	out, err := uc.Execute(context.Background(), application.CreatePassengerInput{
-		TenantID: tenantID, Name: "João", ClientID: clientID, PickupPointID: &pickupID,
+		TenantID: tenantID, Name: "João", PickupPointID: &pickupID,
 		ResidentialStreet: "Rua A", ResidentialCity: "City", ResidentialState: "SP",
 	})
 	require.NoError(t, err)
@@ -227,11 +225,11 @@ func TestCreatePassenger_ClientMismatchPropagates(t *testing.T) {
 	ppRepo := &fakePickupRepo{byID: map[uuid.UUID]*domain.PickupPoint{
 		pickupID: {ID: pickupID, TenantID: tenantID, RouteID: uuid.New()},
 	}}
-	rr := &fakeRouteReader{clientID: uuid.New(), vehicleID: uuid.New()}
+	rr := &fakeRouteReader{vehicleID: uuid.New()}
 	uc := application.NewCreatePassengerUseCase(newFakePassengerRepo(), ppRepo, rr, &fakeVehicleReader{capacity: 5}, tx)
 
 	_, err := uc.Execute(context.Background(), application.CreatePassengerInput{
-		TenantID: tenantID, Name: "X", ClientID: uuid.New(), PickupPointID: &pickupID,
+		TenantID: tenantID, Name: "X", PickupPointID: &pickupID,
 		ResidentialStreet: "R", ResidentialCity: "C", ResidentialState: "SP",
 	})
 	var cm *domain.ClientMismatchError
@@ -241,16 +239,15 @@ func TestCreatePassenger_ClientMismatchPropagates(t *testing.T) {
 
 func TestCreatePassenger_Bag_NoPickupInTx(t *testing.T) {
 	tenantID := uuid.New()
-	clientID := uuid.New()
-	tx := &fakeTxRepo{nextUserID: uuid.New(), nextPassengerID: uuid.New()}
+		tx := &fakeTxRepo{nextUserID: uuid.New(), nextPassengerID: uuid.New()}
 	prepo := newFakePassengerRepo()
 	ppRepo := &fakePickupRepo{byID: map[uuid.UUID]*domain.PickupPoint{}}
-	rr := &fakeRouteReader{clientID: clientID, vehicleID: uuid.New()}
+	rr := &fakeRouteReader{vehicleID: uuid.New()}
 	vr := &fakeVehicleReader{capacity: 5}
 
 	uc := application.NewCreatePassengerUseCase(prepo, ppRepo, rr, vr, tx)
 	out, err := uc.Execute(context.Background(), application.CreatePassengerInput{
-		TenantID: tenantID, Name: "Bolsa", ClientID: clientID, PickupPointID: nil,
+		TenantID: tenantID, Name: "Bolsa", PickupPointID: nil,
 		ResidentialStreet: "Rua A", ResidentialCity: "City", ResidentialState: "SP",
 	})
 	require.NoError(t, err)

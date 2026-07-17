@@ -5,6 +5,15 @@ import (
 	"strings"
 )
 
+// ValidationError is returned for field-level input validation failures.
+type ValidationError struct {
+	Field   string
+	Rule    string
+	Message string
+}
+
+func (e *ValidationError) Error() string { return e.Message }
+
 // ErrTenantNotFound is returned when a tenant lookup finds no matching record.
 var ErrTenantNotFound = &TenantNotFoundError{}
 
@@ -20,6 +29,15 @@ type DuplicateDocumentError struct {
 
 func (e *DuplicateDocumentError) Error() string {
 	return fmt.Sprintf("tenant with document %s already exists", e.Document)
+}
+
+// DuplicateSlugError is returned when a slug already exists globally.
+type DuplicateSlugError struct {
+	Slug string
+}
+
+func (e *DuplicateSlugError) Error() string {
+	return fmt.Sprintf("tenant with slug %q already exists", e.Slug)
 }
 
 // DuplicateTenantNameError is returned when another tenant already uses the same

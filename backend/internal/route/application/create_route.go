@@ -12,26 +12,25 @@ import (
 
 // CreateRouteUseCase creates a draft route (RN-05.2, RN-06.1, RN-03.3, RN-08.10–08.11).
 type CreateRouteUseCase struct {
-	repo    domain.RouteRepository
-	vehicle domain.VehicleReader
-	driver  domain.DriverReader
-	client  domain.ClientReader
+	repo       domain.RouteRepository
+	vehicle    domain.VehicleReader
+	driver     domain.DriverReader
+	tenantDest domain.TenantDestinationReader
 }
 
 func NewCreateRouteUseCase(
 	repo domain.RouteRepository,
 	vehicle domain.VehicleReader,
 	driver domain.DriverReader,
-	client domain.ClientReader,
+	tenantDest domain.TenantDestinationReader,
 ) *CreateRouteUseCase {
-	return &CreateRouteUseCase{repo: repo, vehicle: vehicle, driver: driver, client: client}
+	return &CreateRouteUseCase{repo: repo, vehicle: vehicle, driver: driver, tenantDest: tenantDest}
 }
 
 type CreateRouteInput struct {
 	TenantID        uuid.UUID
 	Name            string
 	Code            string
-	ClientID        uuid.UUID
 	VehicleID       uuid.UUID
 	DriverID        uuid.UUID
 	ArrivalDeadline string
@@ -46,15 +45,15 @@ func (uc *CreateRouteUseCase) Execute(ctx context.Context, in CreateRouteInput) 
 	if code == "" {
 		return nil, &domain.RouteCodeRequiredError{}
 	}
-	if err := validateRouteAssignments(ctx, in.TenantID, in.ClientID, in.VehicleID, in.DriverID,
-		uc.repo, uc.vehicle, uc.driver, uc.client); err != nil {
+	if err := validateRouteAssignments(ctx, in.TenantID, in.VehicleID, in.DriverID,
+		uc.repo, uc.vehicle, uc.driver, uc.tenantDest); err != nil {
 		return nil, err
 	}
-	slug, _, err := uc.client.GetSlugAndStatus(ctx, in.TenantID, in.ClientID)
+	slug, _, err := uc.tenantDest.GetSlugAndStatus(ctx, in.TenantID)
 	if err != nil {
 		return nil, err
 	}
-	seq, err := uc.repo.NextInternalCodeSequence(ctx, in.TenantID, in.ClientID)
+	seq, err := uc.repo.NextInternalCodeSequence(ctx, in.TenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -63,7 +62,6 @@ func (uc *CreateRouteUseCase) Execute(ctx context.Context, in CreateRouteInput) 
 	rt := &domain.Route{
 		ID:                uuid.New(),
 		TenantID:          in.TenantID,
-		ClientID:          in.ClientID,
 		VehicleID:         in.VehicleID,
 		DriverID:          in.DriverID,
 		InternalCode:      internalCode,

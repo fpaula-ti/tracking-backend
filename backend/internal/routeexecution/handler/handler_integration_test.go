@@ -47,9 +47,9 @@ func TestRouteExecution_DriverOperationalView_OK(t *testing.T) {
 	uPax := testfixtures.SeedUser(t, pool, fx.TenantID)
 	paxID := uuid.New()
 	_, err = pool.Exec(t.Context(),
-		`INSERT INTO passengers (id, tenant_id, user_id, client_id, route_id, pickup_point_id, name, residential_street, residential_city, residential_state, photo_url, status)
+		`INSERT INTO passengers (id, tenant_id, user_id, route_id, pickup_point_id, name, residential_street, residential_city, residential_state, photo_url, status)
 		 VALUES ($1,$2,$3,$4,$5,$6,'Maria','Rua','City','SP',$7,'active')`,
-		paxID, fx.TenantID, uPax, fx.ClientID, fx.RouteID, ppID, wantPhoto,
+		paxID, fx.TenantID, uPax, fx.RouteID, ppID, wantPhoto,
 	)
 	require.NoError(t, err)
 

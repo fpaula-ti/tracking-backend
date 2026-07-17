@@ -19,7 +19,7 @@ type PublishRouteUseCase struct {
 	repo      domain.RouteRepository
 	tenantCfg domain.TenantConfigReader
 	vehicle   domain.VehicleReader
-	client    domain.ClientReader
+	client    domain.TenantDestinationReader
 	passenger domain.PassengerReader
 	pickups   domain.PickupPointReader
 	detail    *RouteDetailBuilder
@@ -30,7 +30,7 @@ func NewPublishRouteUseCase(
 	repo domain.RouteRepository,
 	tenantCfg domain.TenantConfigReader,
 	vehicle domain.VehicleReader,
-	client domain.ClientReader,
+	client domain.TenantDestinationReader,
 	passenger domain.PassengerReader,
 	pickups domain.PickupPointReader,
 	detail *RouteDetailBuilder,
@@ -60,12 +60,12 @@ func (uc *PublishRouteUseCase) Execute(ctx context.Context, tenantID, routeID uu
 		return PublishRouteOutput{}, &domain.NoGeometryError{}
 	}
 
-	_, _, cStatus, err := uc.client.GetClientDestination(ctx, tenantID, rt.ClientID)
+	_, _, cStatus, err := uc.client.GetDestination(ctx, tenantID)
 	if err != nil {
 		return PublishRouteOutput{}, err
 	}
 	if cStatus != "active" {
-		return PublishRouteOutput{}, &domain.ClientInactiveError{}
+		return PublishRouteOutput{}, &domain.TenantSuspendedError{}
 	}
 
 	cfg, err := uc.tenantCfg.GetConfig(ctx, tenantID)
@@ -129,7 +129,7 @@ func (uc *PublishRouteUseCase) Execute(ctx context.Context, tenantID, routeID uu
 		"default_arrival_buffer_min": cfg.DefaultArrivalBufferMin,
 		"min_stop_distance_m":        cfg.MinStopDistanceM,
 		"passenger_capacity":         cap,
-		"client_id":                  rt.ClientID.String(),
+		"tenant_id":                  rt.TenantID.String(),
 		"vehicle_id":                 rt.VehicleID.String(),
 		"published_at":               time.Now().UTC().Format(time.RFC3339Nano),
 	}

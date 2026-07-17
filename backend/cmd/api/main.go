@@ -18,8 +18,6 @@ import (
 	auditapp "github.com/FlavioVilaca/tracking/internal/audit/application"
 	audithandler "github.com/FlavioVilaca/tracking/internal/audit/handler"
 	auditinfra "github.com/FlavioVilaca/tracking/internal/audit/infrastructure"
-	clienthandler "github.com/FlavioVilaca/tracking/internal/client/handler"
-	clientinfra "github.com/FlavioVilaca/tracking/internal/client/infrastructure"
 	costapp "github.com/FlavioVilaca/tracking/internal/cost/application"
 	costhandler "github.com/FlavioVilaca/tracking/internal/cost/handler"
 	costinfra "github.com/FlavioVilaca/tracking/internal/cost/infrastructure"
@@ -199,27 +197,6 @@ func main() {
 
 	routeRepo := routeinfra.NewRepository(pool)
 	markRouteOperationalUC := routeapp.NewMarkRouteOperationalStatusUseCase(routeRepo)
-	opStatusPort := routeadapter.NewOperationalStatusAdapter(markRouteOperationalUC)
-
-	// ─── Client wiring (module 03, v3.0) ──────────────────────────────────
-	// N active revenue contracts per client, immutable headers, addendums as
-	// versions, 1:1 route↔active-contract coverage, mandatory contract code.
-	clientRepo := clientinfra.NewClientRepository(pool)
-	contractRepo := clientinfra.NewRevenueContractRepository(pool)
-	contractVersionRepo := clientinfra.NewRevenueContractVersionRepository(pool)
-	routeCoverageRepo := clientinfra.NewRouteCoverageRepository(pool)
-	contractCodeSequencer := clientinfra.NewRevenueContractCodeSequencer(pool)
-
-	clientH := clienthandler.New(
-		clientRepo,
-		contractRepo,
-		contractVersionRepo,
-		routeCoverageRepo,
-		opStatusPort,
-		contractCodeSequencer,
-		txManager,
-		permCache,
-	)
 
 	vehicleRepo := vehicleinfra.NewRepository(pool)
 	vehicleTimelineReader := vehicleinfra.NewTimelineReader(pool)
@@ -229,7 +206,7 @@ func main() {
 	tenantCfgReader := routeinfra.NewTenantConfigReader(pool)
 	routeVehicleReader := routeinfra.NewVehicleReader(pool)
 	routeDriverReader := routeinfra.NewDriverReader(pool)
-	routeClientReader := routeinfra.NewClientReader(pool)
+	routeTenantDestReader := routeinfra.NewTenantDestinationReader(pool)
 	routePickupReader := routeinfra.NewPickupPointReader(pool)
 	routePassengerReader := routeinfra.NewPassengerReader(pool)
 	routeDetailBuilder := routeapp.NewRouteDetailBuilder(tenantCfgReader, routeVehicleReader, routePassengerReader, routePickupReader)
@@ -240,14 +217,14 @@ func main() {
 		Fallback: routeinfra.HaversineRoutingEngine{},
 		Logger:   logger,
 	}
-	createRouteUC := routeapp.NewCreateRouteUseCase(routeRepo, routeVehicleReader, routeDriverReader, routeClientReader)
+	createRouteUC := routeapp.NewCreateRouteUseCase(routeRepo, routeVehicleReader, routeDriverReader, routeTenantDestReader)
 	getRouteUC := routeapp.NewGetRouteUseCase(routeRepo, routeDetailBuilder)
 	listRoutesUC := routeapp.NewListRoutesUseCase(routeRepo, routePassengerReader)
-	updateRouteUC := routeapp.NewUpdateRouteUseCase(routeRepo, routeVehicleReader, routeDriverReader, routeClientReader)
-	patchRouteUC := routeapp.NewPatchRouteUseCase(routeRepo, routeVehicleReader, routeDriverReader, routeClientReader, routePassengerReader, routeDetailBuilder, auditSvc)
-	calcGeomUC := routeapp.NewCalculateGeometryUseCase(routeRepo, routePickupReader, routeClientReader, tenantCfgReader, routingEngine, routeDetailBuilder)
-	approveDurUC := routeapp.NewApproveDurationOverrideUseCase(routeRepo, routeClientReader, tenantCfgReader, routeDetailBuilder)
-	publishRouteUC := routeapp.NewPublishRouteUseCase(routeRepo, tenantCfgReader, routeVehicleReader, routeClientReader, routePassengerReader, routePickupReader, routeDetailBuilder, auditSvc)
+	updateRouteUC := routeapp.NewUpdateRouteUseCase(routeRepo, routeVehicleReader, routeDriverReader, routeTenantDestReader)
+	patchRouteUC := routeapp.NewPatchRouteUseCase(routeRepo, routeVehicleReader, routeDriverReader, routeTenantDestReader, routePassengerReader, routeDetailBuilder, auditSvc)
+	calcGeomUC := routeapp.NewCalculateGeometryUseCase(routeRepo, routePickupReader, routeTenantDestReader, tenantCfgReader, routingEngine, routeDetailBuilder)
+	approveDurUC := routeapp.NewApproveDurationOverrideUseCase(routeRepo, routeTenantDestReader, tenantCfgReader, routeDetailBuilder)
+	publishRouteUC := routeapp.NewPublishRouteUseCase(routeRepo, tenantCfgReader, routeVehicleReader, routeTenantDestReader, routePassengerReader, routePickupReader, routeDetailBuilder, auditSvc)
 
 	routeExecReader := routeinfra.NewRouteExecutionReader(pool)
 	finalizeInactiveWorker := routeapp.NewFinalizeRouteDeactivationWorker(routeRepo, routeExecReader, markRouteOperationalUC)
@@ -298,7 +275,7 @@ func main() {
 	routeMotorReader := routeinfra.NewRouteMotorReader(pool)
 	routePropBinder := routeinfra.NewProposalPassengerBinder(pool)
 	generateRoutesUC := routeapp.NewGenerateRoutesUseCase(
-		routeRepo, routeGenStore, routeGenEngine, routePassengerReader, routeClientReader,
+		routeRepo, routeGenStore, routeGenEngine, routePassengerReader, routeTenantDestReader,
 		routeVehicleReader, routeDriverReader, routeContractMotor, routeMotorReader, routePropBinder,
 	)
 	assignPassengersUC := routeapp.NewAssignPassengersUseCase(
@@ -397,8 +374,6 @@ func main() {
 	routesAPI := chi.NewRouter()
 	routesAPI.Mount("/", routeH.Routes())
 	passengerH.MountPickupRoutes(routesAPI)
-	// Module 03: GET /{id}/revenue-contract (mesmo mux que M08 — sem segundo Mount("/")).
-	clientH.MountRouteRevenueContract(routesAPI)
 
 	rexecStore := rexecinfra.NewPostgres(pool)
 	rexecDriverBrief := rexecinfra.NewDriverBriefReader(driverRepo)
@@ -407,7 +382,7 @@ func main() {
 	rexecRoutePub := rexecinfra.NewRoutePublishedSnapshotReader(routeRepo)
 	rexecPickup := rexecinfra.NewPassengerPickupReader(pool)
 	startRouteExecPrecond := rexecapp.NewStartRouteExecutionUseCase()
-	rexecOperabilityGate := rexecinfra.NewRouteOperabilityGate(routeRepo, routeClientReader, startRouteExecPrecond)
+	rexecOperabilityGate := rexecinfra.NewRouteOperabilityGate(routeRepo, routeTenantDestReader, startRouteExecPrecond)
 
 	rexecGetActiveJourney := rexecapp.NewGetActiveJourneyUseCase(rexecStore)
 	rexecStartJourney := rexecapp.NewStartJourneyUseCase(txManager, rexecStore, rexecStore, rexecTenantTZ, tenantStatus)
@@ -519,15 +494,15 @@ func main() {
 	dashRepo := dashinfra.NewPostgresDashboardRepository(pool)
 	dashboardH := dashhandler.New(
 		dashapp.NewGetRecommendationsSnapshotUseCase(dashRepo),
-		dashapp.NewGetCnhAlertsUseCase(dashRepo),
 		dashapp.NewGetFuelEfficiencyUseCase(dashRepo),
+		dashapp.NewListPotentialSavingsSourcesUseCase(dashRepo),
 	)
 
 	simRepo := siminfra.NewSimulationRepository(pool)
 	simRouteReader := siminfra.NewRouteReader(pool)
 	simPassengerReader := siminfra.NewPassengerReader(pool)
 	simVehicleReader := siminfra.NewVehicleReader(pool)
-	simBaselineReader := siminfra.NewFinancialBaselineReader(pool)
+	simBaselineReader := siminfra.NewFuelBaselineReader(pool)
 	simStaleDetector := siminfra.NewStaleDataDetector(pool)
 	simRouting := siminfra.NewRoutingEngineAdapter(routingEngine)
 	simPDFRenderer := siminfra.NewProposalPDFRenderer()
@@ -549,7 +524,7 @@ func main() {
 	recRepo := recinfra.NewInsightRepository(pool)
 	recClock := recinfra.NewClock()
 	recGenUC := recapp.NewGenerateInsightsUseCase(
-		nil,
+		recinfra.NewFuelEfficiencyReader(pool),
 		recinfra.NewOccupancyReader(pool),
 		recinfra.NewRouteReader(pool),
 		recRepo,
@@ -582,7 +557,6 @@ func main() {
 		driverapp.NewPatchDriverStatusUseCase(driverRepo),
 		driverapp.NewResetDriverPasswordUseCase(driverRepo, adminDriverResetUC),
 		driverapp.NewRegeneratePersonalCodeUseCase(driverRepo, credRepo),
-		nil, nil, nil, nil,
 		permCache,
 	)
 
@@ -662,10 +636,6 @@ func main() {
 
 		// Tenants — per-verb RBAC is applied inside tenantH.Routes() (RN-01.1).
 		r.Mount("/api/v1/tenants", tenantH.Routes())
-
-		// Clients — tenant scope only (platform_* must not access tenant business data).
-		r.With(platformmw.RequireTenantScope, platformmw.RequirePermission("client.read", permCache)).
-			Mount("/api/v1/clients", clientH.Routes())
 
 		// Vehicles (module 05) — tenant scope only
 		r.With(platformmw.RequireTenantScope).Mount("/api/v1/vehicles", vehicleH.Routes())

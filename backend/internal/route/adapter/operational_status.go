@@ -6,26 +6,25 @@ import (
 
 	"github.com/google/uuid"
 
-	clientdomain "github.com/FlavioVilaca/tracking/internal/client/domain"
 	"github.com/FlavioVilaca/tracking/internal/route/application"
 	"github.com/FlavioVilaca/tracking/internal/route/domain"
 )
 
-// OperationalStatusAdapter implements clientdomain.RouteOperationalStatusPort (module 03).
+// OperationalStatusAdapter implements domain.RouteOperationalStatusPort.
 type OperationalStatusAdapter struct {
 	uc *application.MarkRouteOperationalStatusUseCase
 }
 
-// NewOperationalStatusAdapter wires the mark use case as the M03 port implementation.
+// NewOperationalStatusAdapter wires the mark use case as the port implementation.
 func NewOperationalStatusAdapter(uc *application.MarkRouteOperationalStatusUseCase) *OperationalStatusAdapter {
 	return &OperationalStatusAdapter{uc: uc}
 }
 
-// SetOperationalStatus maps M03 statuses onto routes.operational_status.
+// SetOperationalStatus maps statuses onto routes.operational_status.
 func (a *OperationalStatusAdapter) SetOperationalStatus(
 	ctx context.Context,
 	tenantID, routeID uuid.UUID,
-	status clientdomain.RouteOperationalStatus,
+	status domain.RouteOperationalStatus,
 ) error {
 	if !status.Valid() {
 		return &domain.ValidationError{Field: "operational_status", Rule: "invalid", Message: "invalid operational status"}
@@ -38,4 +37,4 @@ func (a *OperationalStatusAdapter) SetOperationalStatus(
 	})
 }
 
-var _ clientdomain.RouteOperationalStatusPort = (*OperationalStatusAdapter)(nil)
+var _ domain.RouteOperationalStatusPort = (*OperationalStatusAdapter)(nil)

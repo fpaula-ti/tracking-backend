@@ -33,14 +33,14 @@ type RecommendationCounts struct {
 	OpenBySeverity map[string]int
 }
 
-// SavingsSource documents a simulation-based potential savings estimate (RN-19.1).
+// SavingsSource documents a simulation-based potential fuel savings estimate (RN-19.1).
 type SavingsSource struct {
-	SimulationID           uuid.UUID
-	Title                  string
-	CreatedAt              time.Time
-	EstimatedSavingsAmount float64
-	CurrencyCode           string
-	AssumptionsRef         string
+	SimulationID         uuid.UUID
+	Title                string
+	CreatedAt            time.Time
+	EstimatedLitersSaved *float64
+	DeltaKm              *float64
+	AssumptionsRef       string
 }
 
 // PaginationResult is shared pagination metadata for list endpoints.
@@ -55,23 +55,6 @@ type PaginationResult struct {
 type SavingsSourcesPage struct {
 	Items      []SavingsSource
 	Pagination PaginationResult
-}
-
-// CnhAlertDriver is one driver flagged for CNH expiry on the dashboard.
-type CnhAlertDriver struct {
-	DriverID          uuid.UUID
-	Name              string
-	CNHNumber         *string
-	CNHExpiry         string
-	CNHStatus         string
-	CNHDaysUntilExpiry *int
-}
-
-// CnhAlertsSnapshot aggregates CNH alert counts and critical drivers (active only).
-type CnhAlertsSnapshot struct {
-	ExpiredCount  int
-	ExpiringCount int
-	Drivers       []CnhAlertDriver
 }
 
 // FuelEfficiencyRouteDeviation is a route ranked by km real vs planned deviation.

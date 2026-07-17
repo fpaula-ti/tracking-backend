@@ -23,7 +23,6 @@ type ListRoutesInput struct {
 	Status            *domain.RouteStatus
 	OperationalStatus *domain.OperationalStatus
 	ApprovalStatus    *domain.ApprovalStatus
-	ClientID          *uuid.UUID
 	VehicleID         *uuid.UUID
 	DriverID          *uuid.UUID
 	Search            string
@@ -43,7 +42,6 @@ func (uc *ListRoutesUseCase) Execute(ctx context.Context, in ListRoutesInput) (L
 		Status:            in.Status,
 		OperationalStatus: in.OperationalStatus,
 		ApprovalStatus:    in.ApprovalStatus,
-		ClientID:          in.ClientID,
 		VehicleID:         in.VehicleID,
 		DriverID:          in.DriverID,
 		Search:            in.Search,

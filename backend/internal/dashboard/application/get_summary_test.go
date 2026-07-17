@@ -54,12 +54,6 @@ func (f *fakeDashboardRepo) GetPotentialSavingsSources(_ context.Context, _ uuid
 	return f.savingsPage, nil
 }
 
-func (f *fakeDashboardRepo) GetCnhAlerts(context.Context, uuid.UUID, int) (dashdomain.CnhAlertsSnapshot, error) {
-	if f.err != nil {
-		return dashdomain.CnhAlertsSnapshot{}, f.err
-	}
-	return dashdomain.CnhAlertsSnapshot{}, nil
-}
 
 func (f *fakeDashboardRepo) GetFuelEfficiency(context.Context, uuid.UUID, time.Time, time.Time, int, bool) (dashdomain.FuelEfficiencySnapshot, error) {
 	if f.err != nil {

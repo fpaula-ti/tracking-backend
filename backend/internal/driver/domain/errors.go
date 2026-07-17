@@ -32,22 +32,3 @@ type InvalidDriverStatusTransitionError struct {
 func (e *InvalidDriverStatusTransitionError) Error() string {
 	return fmt.Sprintf("invalid driver status transition from %s to %s", e.From, e.To)
 }
-
-// MonthlyCostNotFoundError is returned when a cost row is missing.
-type MonthlyCostNotFoundError struct{}
-
-func (e *MonthlyCostNotFoundError) Error() string { return "monthly cost not found" }
-
-// MonthlyCostAlreadySupersededError is returned when correcting a non-active ledger row (RN-06.8).
-type MonthlyCostAlreadySupersededError struct{}
-
-func (e *MonthlyCostAlreadySupersededError) Error() string {
-	return "monthly cost already superseded"
-}
-
-// MonthlyCostDuplicateActiveError is returned when an active row already exists for driver/month.
-type MonthlyCostDuplicateActiveError struct{}
-
-func (e *MonthlyCostDuplicateActiveError) Error() string {
-	return "active monthly cost already exists for this driver and month"
-}

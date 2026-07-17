@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"strings"
-	"time"
 
 	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
@@ -18,21 +17,11 @@ const personalCodeMaxAttempts = 30
 
 // CreateDriverInput is the admin payload to register a driver.
 type CreateDriverInput struct {
-	TenantID            uuid.UUID
-	Name                string
-	Document            *string
-	CNHNumber           *string
-	CNHExpiry           *time.Time
-	Email               *string
-	Phone               *string
-	AddressStreet       *string
-	AddressNumber       *string
-	AddressNeighborhood *string
-	AddressCity         *string
-	AddressState        *string
-	BaseLat             *float64
-	BaseLng             *float64
-	Notes               *string
+	TenantID uuid.UUID
+	Name     string
+	Document string
+	Phone    string
+	Email    string
 }
 
 // CreateDriverOutput returns the created profile and one-time personal code (modulo-motoristas.md).
@@ -61,7 +50,16 @@ func (uc *CreateDriverUseCase) Execute(ctx context.Context, in CreateDriverInput
 	if name == "" {
 		return nil, &domain.ValidationError{Field: "name", Rule: "required", Message: "name is required"}
 	}
-	if err := ValidateBaseCoordinates(in.BaseLat, in.BaseLng); err != nil {
+	doc := digitsOnly(strings.TrimSpace(in.Document))
+	if err := ValidateCPF(doc); err != nil {
+		return nil, err
+	}
+	email := strings.TrimSpace(in.Email)
+	if err := ValidateEmail(email); err != nil {
+		return nil, err
+	}
+	phone, err := ValidateDriverPhone(in.Phone)
+	if err != nil {
 		return nil, err
 	}
 
@@ -106,30 +104,16 @@ func (uc *CreateDriverUseCase) Execute(ctx context.Context, in CreateDriverInput
 		return nil, err
 	}
 
-	doc := normalizeOptionalString(in.Document)
-	email := normalizeOptionalStringPtr(in.Email)
-	phone := normalizeOptionalStringPtr(in.Phone)
-
 	outIDs, err := uc.drivers.CreateDriverWithAuth(ctx, domain.CreateDriverAuthInput{
-		TenantID:            in.TenantID,
-		TenantCode:          tenantCode,
-		Name:                name,
-		Document:            doc,
-		CNHNumber:           normalizeOptionalString(in.CNHNumber),
-		CNHExpiry:           in.CNHExpiry,
-		Email:               email,
-		Phone:               phone,
-		AddressStreet:       normalizeOptionalString(in.AddressStreet),
-		AddressNumber:       normalizeOptionalString(in.AddressNumber),
-		AddressNeighborhood: normalizeOptionalString(in.AddressNeighborhood),
-		AddressCity:         normalizeOptionalString(in.AddressCity),
-		AddressState:        normalizeOptionalString(in.AddressState),
-		BaseLat:             in.BaseLat,
-		BaseLng:             in.BaseLng,
-		Notes:               normalizeOptionalString(in.Notes),
-		PersonalCode:        personalCode,
-		PasswordHash:        string(hash),
-		DriverRoleID:        driverRoleID,
+		TenantID:     in.TenantID,
+		TenantCode:   tenantCode,
+		Name:         name,
+		Document:     doc,
+		Email:        email,
+		Phone:        phone,
+		PersonalCode: personalCode,
+		PasswordHash: string(hash),
+		DriverRoleID: driverRoleID,
 	})
 	if err != nil {
 		return nil, err
@@ -140,21 +124,6 @@ func (uc *CreateDriverUseCase) Execute(ctx context.Context, in CreateDriverInput
 		return nil, err
 	}
 	return &CreateDriverOutput{Driver: d, PersonalCode: personalCode}, nil
-}
-
-func normalizeOptionalString(s *string) *string {
-	if s == nil {
-		return nil
-	}
-	t := strings.TrimSpace(*s)
-	if t == "" {
-		return nil
-	}
-	return &t
-}
-
-func normalizeOptionalStringPtr(s *string) *string {
-	return normalizeOptionalString(s)
 }
 
 func randomPassword(n int) (string, error) {

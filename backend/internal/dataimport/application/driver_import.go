@@ -37,6 +37,18 @@ func (uc *DriverImportUseCase) Preview(ctx context.Context, in DriverImportInput
 			item.Blocking = true
 			item.Errors = append(item.Errors, "name is required")
 		}
+		if strings.TrimSpace(valueOrEmpty(row.Document)) == "" {
+			item.Blocking = true
+			item.Errors = append(item.Errors, "document is required")
+		}
+		if strings.TrimSpace(valueOrEmpty(row.Phone)) == "" {
+			item.Blocking = true
+			item.Errors = append(item.Errors, "phone is required")
+		}
+		if strings.TrimSpace(valueOrEmpty(row.Email)) == "" {
+			item.Blocking = true
+			item.Errors = append(item.Errors, "email is required")
+		}
 
 		key := duplicateKey(row.Document)
 		if key != "" {
@@ -85,16 +97,17 @@ func (uc *DriverImportUseCase) Execute(ctx context.Context, in DriverImportInput
 		if err != nil {
 			return nil, err
 		}
+		name := strings.TrimSpace(row.Name)
+		document := strings.TrimSpace(valueOrEmpty(row.Document))
+		phone := strings.TrimSpace(valueOrEmpty(row.Phone))
+		email := strings.TrimSpace(valueOrEmpty(row.Email))
 		if existing == nil {
 			createOut, err := uc.createUC.Execute(ctx, driverapp.CreateDriverInput{
-				TenantID:      in.TenantID,
-				Name:          strings.TrimSpace(row.Name),
-				Document:      trimPtr(row.Document),
-				CNHNumber:     trimPtr(row.CNHNumber),
-				AddressStreet: trimPtr(row.ResidentialStreet),
-				AddressCity:   trimPtr(row.ResidentialCity),
-				AddressState:  trimPtr(row.ResidentialState),
-				Email:         trimPtr(row.Email),
+				TenantID: in.TenantID,
+				Name:     name,
+				Document: document,
+				Phone:    phone,
+				Email:    email,
 			})
 			if err != nil {
 				return nil, err
@@ -104,15 +117,12 @@ func (uc *DriverImportUseCase) Execute(ctx context.Context, in DriverImportInput
 		}
 
 		updateOut, err := uc.updateUC.Execute(ctx, driverapp.UpdateDriverInput{
-			TenantID:      in.TenantID,
-			ID:            existing.ID,
-			Name:          stringPtr(strings.TrimSpace(row.Name)),
-			Document:      trimPtr(row.Document),
-			CNHNumber:     trimPtr(row.CNHNumber),
-			AddressStreet: trimPtr(row.ResidentialStreet),
-			AddressCity:   trimPtr(row.ResidentialCity),
-			AddressState:  trimPtr(row.ResidentialState),
-			Email:         trimPtr(row.Email),
+			TenantID: in.TenantID,
+			ID:       existing.ID,
+			Name:     name,
+			Document: document,
+			Phone:    phone,
+			Email:    email,
 		})
 		if err != nil {
 			return nil, err

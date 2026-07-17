@@ -53,7 +53,7 @@ func mountRecommendationServer(t *testing.T, pool *pgxpool.Pool, tenantID, userI
 	clock := recinfra.NewClock()
 	repo := recinfra.NewInsightRepository(pool)
 	genUC := recapp.NewGenerateInsightsUseCase(
-		recinfra.NewConsolidationReader(pool),
+		recinfra.NewFuelEfficiencyReader(pool),
 		recinfra.NewOccupancyReader(pool),
 		recinfra.NewRouteReader(pool),
 		repo,
@@ -151,10 +151,9 @@ func TestRecommendationE2E_runGeneration(t *testing.T) {
 	tenantID := testfixtures.SeedTenant(t, pool, "RecGen", testfixtures.FreshTenantCNPJ())
 	userID := testfixtures.SeedUser(t, pool, tenantID)
 	assignRole(t, pool, userID, tenantID, "tenant_admin")
-	clientID := testfixtures.SeedClient(t, pool, tenantID, testfixtures.FreshClientCNPJ())
 	vehicleID := testfixtures.SeedVehicle(t, pool, tenantID, testfixtures.FreshPlate("RG"), 20, "active")
 	driverID := testfixtures.SeedDriver(t, pool, tenantID, userID, "active")
-	testfixtures.SeedPublishedRoute(t, pool, tenantID, clientID, vehicleID, driverID)
+	testfixtures.SeedPublishedRoute(t, pool, tenantID, vehicleID, driverID)
 
 	srv := mountRecommendationServer(t, pool, tenantID, userID, "tenant_admin")
 	defer srv.close()

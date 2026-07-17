@@ -43,6 +43,10 @@ type fakeTenantRepo struct {
 	createdConfig *domain.TenantConfig
 }
 
+func (f *fakeTenantRepo) IsSlugTaken(_ context.Context, _ string, _ *uuid.UUID) (bool, error) {
+	return false, nil
+}
+
 func (f *fakeTenantRepo) Create(_ context.Context, t *domain.Tenant, cfg *domain.TenantConfig) error {
 	if f.createErr != nil {
 		return f.createErr

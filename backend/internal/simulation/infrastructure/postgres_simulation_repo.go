@@ -30,6 +30,12 @@ func (r *SimulationRepositoryPostgres) poolOrErr() (*pgxpool.Pool, error) {
 	return r.pool, nil
 }
 
+const simulationSelectCols = `
+			id, tenant_id, name, description, simulation_type,
+			input_route_ids, parameters, status, algorithm_version, created_by,
+			created_at, updated_at, scheduled_implement_on, implemented_at, implemented_by,
+			notifications_sent_at, rejection_reason, discard_reason, factory_approval_notes`
+
 func (r *SimulationRepositoryPostgres) Create(ctx context.Context, sim *domain.RouteSimulation) error {
 	pool, err := r.poolOrErr()
 	if err != nil {
@@ -37,14 +43,14 @@ func (r *SimulationRepositoryPostgres) Create(ctx context.Context, sim *domain.R
 	}
 	row := pool.QueryRow(ctx, `
 		INSERT INTO route_simulations (
-			id, tenant_id, client_id, name, description, simulation_type,
+			id, tenant_id, name, description, simulation_type,
 			input_route_ids, parameters, status, algorithm_version, created_by
 		) VALUES (
-			$1, $2, $3, $4, $5, $6,
-			$7::uuid[], $8::jsonb, $9, $10, $11
+			$1, $2, $3, $4, $5,
+			$6::uuid[], $7::jsonb, $8, $9, $10
 		)
 		RETURNING created_at, updated_at
-	`, sim.ID, sim.TenantID, sim.ClientID, sim.Name, sim.Description, string(sim.SimulationType),
+	`, sim.ID, sim.TenantID, sim.Name, sim.Description, string(sim.SimulationType),
 		sim.InputRouteIDs, sim.Parameters, string(sim.Status), sim.AlgorithmVersion, sim.CreatedBy)
 	if err := row.Scan(&sim.CreatedAt, &sim.UpdatedAt); err != nil {
 		return err
@@ -58,11 +64,7 @@ func (r *SimulationRepositoryPostgres) GetByID(ctx context.Context, tenantID, id
 		return nil, err
 	}
 	row := pool.QueryRow(ctx, `
-		SELECT
-			id, tenant_id, client_id, name, description, simulation_type,
-			input_route_ids, parameters, status, algorithm_version, created_by,
-			created_at, updated_at, scheduled_implement_on, implemented_at, implemented_by,
-			notifications_sent_at, rejection_reason, discard_reason, factory_approval_notes
+		SELECT `+simulationSelectCols+`
 		FROM route_simulations
 		WHERE tenant_id = $1 AND id = $2
 	`, tenantID, id)
@@ -81,10 +83,6 @@ func (r *SimulationRepositoryPostgres) List(ctx context.Context, tenantID uuid.U
 	if err != nil {
 		return nil, 0, err
 	}
-	var clientID *uuid.UUID
-	if f.ClientID != nil {
-		clientID = f.ClientID
-	}
 	status := ""
 	if f.Status != nil {
 		status = string(*f.Status)
@@ -102,24 +100,18 @@ func (r *SimulationRepositoryPostgres) List(ctx context.Context, tenantID uuid.U
 		SELECT count(*)::bigint
 		FROM route_simulations
 		WHERE tenant_id = $1
-		  AND ($2::uuid IS NULL OR client_id = $2)
-		  AND ($3::text IS NULL OR $3 = '' OR status = $3)
-	`, tenantID, clientID, status).Scan(&total); err != nil {
+		  AND ($2::text IS NULL OR $2 = '' OR status = $2)
+	`, tenantID, status).Scan(&total); err != nil {
 		return nil, 0, err
 	}
 	rows, err := pool.Query(ctx, `
-		SELECT
-			id, tenant_id, client_id, name, description, simulation_type,
-			input_route_ids, parameters, status, algorithm_version, created_by,
-			created_at, updated_at, scheduled_implement_on, implemented_at, implemented_by,
-			notifications_sent_at, rejection_reason, discard_reason, factory_approval_notes
+		SELECT `+simulationSelectCols+`
 		FROM route_simulations
 		WHERE tenant_id = $1
-		  AND ($2::uuid IS NULL OR client_id = $2)
-		  AND ($3::text IS NULL OR $3 = '' OR status = $3)
+		  AND ($2::text IS NULL OR $2 = '' OR status = $2)
 		ORDER BY created_at DESC
-		LIMIT $4 OFFSET $5
-	`, tenantID, clientID, status, limit, offset)
+		LIMIT $3 OFFSET $4
+	`, tenantID, status, limit, offset)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -178,8 +170,8 @@ func (r *SimulationRepositoryPostgres) SaveResult(ctx context.Context, result *d
 		INSERT INTO route_simulation_results (
 			id, tenant_id, simulation_id,
 			km_before, km_after,
-			estimated_cost_before, estimated_cost_after,
-			estimated_savings, confidence_interval_pct,
+			estimated_liters_before, estimated_liters_after,
+			estimated_liters_saved, confidence_interval_pct,
 			proposed_routes, map_comparative_data, disclaimers
 		) VALUES (
 			$1, $2, $3,
@@ -191,9 +183,9 @@ func (r *SimulationRepositoryPostgres) SaveResult(ctx context.Context, result *d
 		ON CONFLICT (simulation_id) DO UPDATE SET
 			km_before = EXCLUDED.km_before,
 			km_after = EXCLUDED.km_after,
-			estimated_cost_before = EXCLUDED.estimated_cost_before,
-			estimated_cost_after = EXCLUDED.estimated_cost_after,
-			estimated_savings = EXCLUDED.estimated_savings,
+			estimated_liters_before = EXCLUDED.estimated_liters_before,
+			estimated_liters_after = EXCLUDED.estimated_liters_after,
+			estimated_liters_saved = EXCLUDED.estimated_liters_saved,
 			confidence_interval_pct = EXCLUDED.confidence_interval_pct,
 			proposed_routes = EXCLUDED.proposed_routes,
 			map_comparative_data = EXCLUDED.map_comparative_data,
@@ -201,8 +193,8 @@ func (r *SimulationRepositoryPostgres) SaveResult(ctx context.Context, result *d
 		RETURNING created_at
 	`, result.ID, result.TenantID, result.SimulationID,
 		result.KmBefore, result.KmAfter,
-		result.EstimatedCostBefore, result.EstimatedCostAfter,
-		result.EstimatedSavings, result.ConfidenceIntervalPct,
+		result.EstimatedLitersBefore, result.EstimatedLitersAfter,
+		result.EstimatedLitersSaved, result.ConfidenceIntervalPct,
 		proposed, mapData, disclaimers)
 	return row.Scan(&result.CreatedAt)
 }
@@ -216,8 +208,8 @@ func (r *SimulationRepositoryPostgres) GetResult(ctx context.Context, tenantID, 
 		SELECT
 			id, tenant_id, simulation_id,
 			km_before, km_after,
-			estimated_cost_before, estimated_cost_after,
-			estimated_savings, confidence_interval_pct,
+			estimated_liters_before, estimated_liters_after,
+			estimated_liters_saved, confidence_interval_pct,
 			proposed_routes, map_comparative_data, disclaimers,
 			proposal_pdf_internal_s3_key, proposal_pdf_factory_s3_key,
 			created_at
@@ -317,11 +309,7 @@ func (r *SimulationRepositoryPostgres) GetScheduledDue(ctx context.Context, toda
 	}
 	day := today.UTC().Format("2006-01-02")
 	rows, err := pool.Query(ctx, `
-		SELECT
-			id, tenant_id, client_id, name, description, simulation_type,
-			input_route_ids, parameters, status, algorithm_version, created_by,
-			created_at, updated_at, scheduled_implement_on, implemented_at, implemented_by,
-			notifications_sent_at, rejection_reason, discard_reason, factory_approval_notes
+		SELECT `+simulationSelectCols+`
 		FROM route_simulations
 		WHERE status = 'scheduled'
 		  AND scheduled_implement_on IS NOT NULL
@@ -379,7 +367,7 @@ func scanSimulation(row pgxRowScanner) (*domain.RouteSimulation, error) {
 	var implementedBy *uuid.UUID
 	var rejection, discard, factoryNotes *string
 	if err := row.Scan(
-		&sim.ID, &sim.TenantID, &sim.ClientID, &sim.Name, &sim.Description, &simType,
+		&sim.ID, &sim.TenantID, &sim.Name, &sim.Description, &simType,
 		&sim.InputRouteIDs, &params, &status, &sim.AlgorithmVersion, &sim.CreatedBy,
 		&sim.CreatedAt, &sim.UpdatedAt, &scheduled, &implemented, &implementedBy,
 		&notifications, &rejection, &discard, &factoryNotes,
@@ -406,8 +394,8 @@ func scanSimulationResult(row pgxRowScanner) (*domain.SimulationResult, error) {
 	if err := row.Scan(
 		&res.ID, &res.TenantID, &res.SimulationID,
 		&res.KmBefore, &res.KmAfter,
-		&res.EstimatedCostBefore, &res.EstimatedCostAfter,
-		&res.EstimatedSavings, &res.ConfidenceIntervalPct,
+		&res.EstimatedLitersBefore, &res.EstimatedLitersAfter,
+		&res.EstimatedLitersSaved, &res.ConfidenceIntervalPct,
 		&proposed, &mapData, &disclaimers,
 		&internalKey, &factoryKey,
 		&res.CreatedAt,

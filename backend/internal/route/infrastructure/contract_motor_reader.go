@@ -17,11 +17,10 @@ func NewContractMotorReader(db *pgxpool.Pool) *ContractMotorReaderPostgres {
 	return &ContractMotorReaderPostgres{db: db}
 }
 
-// GetActiveContractForClient returns motor constraints without revenue contracts (fork: capacity-only).
-func (r *ContractMotorReaderPostgres) GetActiveContractForClient(ctx context.Context, tenantID, clientID uuid.UUID) (*domain.MotorContractInfo, error) {
+// GetActiveContractForTenant returns motor constraints without revenue contracts (fork: capacity-only).
+func (r *ContractMotorReaderPostgres) GetActiveContractForTenant(ctx context.Context, tenantID uuid.UUID) (*domain.MotorContractInfo, error) {
 	_ = ctx
 	_ = tenantID
-	_ = clientID
 	return &domain.MotorContractInfo{Modality: "fixed_route"}, nil
 }
 

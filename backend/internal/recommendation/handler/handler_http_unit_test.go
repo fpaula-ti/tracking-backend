@@ -223,7 +223,7 @@ func TestHandler_snoozeInsight_ok(t *testing.T) {
 	tenantID := uuid.New()
 	insID := uuid.New()
 	repo := &stubRepo{insights: []domain.Insight{{
-		ID: insID, TenantID: tenantID, InsightType: domain.InsightHighCostPerKm,
+		ID: insID, TenantID: tenantID, InsightType: domain.InsightLowKmPerLiter,
 		Severity: domain.SeverityCritical, Title: "T", Summary: "S",
 		Context: json.RawMessage(`{}`), ValidFrom: time.Now(), ValidUntil: time.Now().Add(time.Hour),
 		CreatedAt: time.Now(),

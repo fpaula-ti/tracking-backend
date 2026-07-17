@@ -21,15 +21,14 @@ func (s *lookupStub) FindDriverByDocumentDigits(context.Context, uuid.UUID, stri
 func (s *lookupStub) FindPassengerByDocumentDigits(context.Context, uuid.UUID, string) (*domain.PassengerLookup, error) {
 	return s.passenger, nil
 }
-func (s *lookupStub) FindRouteByCodeAndClient(context.Context, uuid.UUID, uuid.UUID, string) (*domain.RouteLookup, error) {
+func (s *lookupStub) FindRouteByCode(context.Context, uuid.UUID, string) (*domain.RouteLookup, error) {
 	return nil, nil
 }
 
-func TestPassengerPreview_UpsertSameClientDoesNotBlock(t *testing.T) {
+func TestPassengerPreview_UpsertExistingPassengerAllowed(t *testing.T) {
 	tenantID := uuid.New()
-	clientID := uuid.New()
 	uc := NewPassengerImportUseCase(
-		&lookupStub{passenger: &domain.PassengerLookup{ID: uuid.New(), ClientID: clientID}},
+		&lookupStub{passenger: &domain.PassengerLookup{ID: uuid.New()}},
 		nil,
 		nil,
 		nil,
@@ -40,7 +39,6 @@ func TestPassengerPreview_UpsertSameClientDoesNotBlock(t *testing.T) {
 	state := "AM"
 	out, err := uc.Preview(t.Context(), PassengerImportInput{
 		TenantID: tenantID,
-		ClientID: clientID,
 		Rows: []PassengerImportRow{
 			{
 				Name:              "Maria",
@@ -55,41 +53,21 @@ func TestPassengerPreview_UpsertSameClientDoesNotBlock(t *testing.T) {
 		t.Fatalf("preview error: %v", err)
 	}
 	if !out.CanCommit {
-		t.Fatalf("expected upsert same client to be allowed")
+		t.Fatalf("expected upsert of existing passenger to be allowed")
 	}
 }
 
-func TestPassengerPreview_ExistingAnotherClientBlocks(t *testing.T) {
+func TestPassengerPreview_MissingRequiredFieldsBlocks(t *testing.T) {
 	tenantID := uuid.New()
-	clientID := uuid.New()
-	otherClientID := uuid.New()
-	uc := NewPassengerImportUseCase(
-		&lookupStub{passenger: &domain.PassengerLookup{ID: uuid.New(), ClientID: otherClientID}},
-		nil,
-		nil,
-		nil,
-	)
-	doc := "111.222.333-44"
-	street := "Rua A"
-	city := "Manaus"
-	state := "AM"
+	uc := NewPassengerImportUseCase(&lookupStub{}, nil, nil, nil)
 	out, err := uc.Preview(t.Context(), PassengerImportInput{
 		TenantID: tenantID,
-		ClientID: clientID,
-		Rows: []PassengerImportRow{
-			{
-				Name:              "Maria",
-				Document:          &doc,
-				ResidentialStreet: &street,
-				ResidentialCity:   &city,
-				ResidentialState:  &state,
-			},
-		},
+		Rows:     []PassengerImportRow{{Name: ""}},
 	})
 	if err != nil {
 		t.Fatalf("preview error: %v", err)
 	}
 	if out.CanCommit {
-		t.Fatalf("expected client mismatch to block")
+		t.Fatalf("expected validation errors to block commit")
 	}
 }

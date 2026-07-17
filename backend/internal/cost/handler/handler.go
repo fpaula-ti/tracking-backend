@@ -174,7 +174,6 @@ func (h *Handler) postWebFuelSupply(w http.ResponseWriter, r *http.Request) {
 		OccurredAt    string     `json:"occurred_at"`
 		StationName   *string    `json:"station_name"`
 		InvoiceRef    *string    `json:"invoice_ref"`
-		OccurrenceID  *uuid.UUID `json:"occurrence_id"`
 		ClientEventID uuid.UUID  `json:"client_event_id"`
 	}
 	if err := json.Unmarshal(body.Data.Attributes, &attrs); err != nil {
@@ -201,7 +200,6 @@ func (h *Handler) postWebFuelSupply(w http.ResponseWriter, r *http.Request) {
 		OccurredAt:    occ,
 		StationName:   attrs.StationName,
 		InvoiceRef:    attrs.InvoiceRef,
-		OccurrenceID:  attrs.OccurrenceID,
 		ClientEventID: cid,
 	})
 	if err != nil {

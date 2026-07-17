@@ -18,6 +18,10 @@ type fakeTenantRepoForStatus struct {
 	updateErr error
 }
 
+func (f *fakeTenantRepoForStatus) IsSlugTaken(context.Context, string, *uuid.UUID) (bool, error) {
+	return false, nil
+}
+
 func (f *fakeTenantRepoForStatus) Create(context.Context, *domain.Tenant, *domain.TenantConfig) error {
 	panic("not implemented")
 }

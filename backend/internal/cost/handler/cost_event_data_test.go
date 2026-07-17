@@ -47,7 +47,7 @@ func TestCostEventData_withRefersAndReason(t *testing.T) {
 		ID:                id,
 		TenantID:        id,
 		VehicleID:       id,
-		EventType:       costd.EventReversal,
+		EventType:       costd.EventFuelSupply,
 		OccurredAt:      time.Now().UTC(),
 		Amount:          "-10.00",
 		Currency:        "BRL",

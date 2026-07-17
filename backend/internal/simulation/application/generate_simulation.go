@@ -5,7 +5,6 @@ import (
 	"log/slog"
 
 	"github.com/google/uuid"
-	"github.com/shopspring/decimal"
 
 	"github.com/FlavioVilaca/tracking/internal/simulation/domain"
 )
@@ -15,7 +14,7 @@ type GenerateSimulationUseCase struct {
 	repo       domain.SimulationRepository
 	routes     domain.RouteReader
 	passengers domain.PassengerReader
-	baseline   domain.FinancialBaselineReader
+	baseline   domain.FuelBaselineReader
 	routing    domain.RoutingEngine
 }
 
@@ -23,7 +22,7 @@ func NewGenerateSimulationUseCase(
 	repo domain.SimulationRepository,
 	routes domain.RouteReader,
 	passengers domain.PassengerReader,
-	baseline domain.FinancialBaselineReader,
+	baseline domain.FuelBaselineReader,
 	routing domain.RoutingEngine,
 ) *GenerateSimulationUseCase {
 	return &GenerateSimulationUseCase{
@@ -36,7 +35,7 @@ func (uc *GenerateSimulationUseCase) Run(ctx context.Context, tenantID, simulati
 	if err != nil {
 		return err
 	}
-	routes, err := uc.routes.GetRoutesForSimulation(ctx, tenantID, sim.ClientID, sim.InputRouteIDs)
+	routes, err := uc.routes.GetRoutesForSimulation(ctx, tenantID, sim.InputRouteIDs)
 	if err != nil {
 		return err
 	}
@@ -106,17 +105,13 @@ func (uc *GenerateSimulationUseCase) Run(ctx context.Context, tenantID, simulati
 		})
 	}
 
-	costPerKm := decimal.Zero
-	if len(routes) > 0 && uc.baseline != nil {
-		if v, ok, err := uc.baseline.LatestCostPerKm(ctx, tenantID, routes[0].ID); err == nil && ok {
-			costPerKm = v
+	kmPerLiter := 0.0
+	if uc.baseline != nil {
+		if v, ok, err := uc.baseline.FleetKmPerLiter(ctx, tenantID); err == nil && ok {
+			kmPerLiter = v
 		}
 	}
-	savingsDec, confidenceDec := domain.EstimateSavings(kmBefore, kmAfter, costPerKm)
-	savingsF, _ := savingsDec.Float64()
-	confidenceF, _ := confidenceDec.Float64()
-	costBeforeF, _ := costPerKm.Mul(decimal.NewFromFloat(kmBefore)).Float64()
-	costAfterF, _ := costPerKm.Mul(decimal.NewFromFloat(kmAfter)).Float64()
+	litersBefore, litersAfter, litersSaved, confidencePct := domain.EstimateFuelImpact(kmBefore, kmAfter, kmPerLiter)
 
 	result := &domain.SimulationResult{
 		ID:                    uuid.New(),
@@ -124,10 +119,10 @@ func (uc *GenerateSimulationUseCase) Run(ctx context.Context, tenantID, simulati
 		SimulationID:          simulationID,
 		KmBefore:              floatPtr(kmBefore),
 		KmAfter:               floatPtr(kmAfter),
-		EstimatedCostBefore:   floatPtr(costBeforeF),
-		EstimatedCostAfter:    floatPtr(costAfterF),
-		EstimatedSavings:      floatPtr(savingsF),
-		ConfidenceIntervalPct: floatPtr(confidenceF),
+		EstimatedLitersBefore: floatPtr(litersBefore),
+		EstimatedLitersAfter:  floatPtr(litersAfter),
+		EstimatedLitersSaved:  floatPtr(litersSaved),
+		ConfidenceIntervalPct: floatPtr(confidencePct),
 		ProposedRoutes:        proposed,
 		Disclaimers:           domain.DefaultDisclaimers(),
 	}

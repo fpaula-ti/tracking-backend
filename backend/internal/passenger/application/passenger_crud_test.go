@@ -37,7 +37,7 @@ func TestCreatePassenger_InvalidResidentialCoords(t *testing.T) {
 	badLat := 999.0
 	uc := application.NewCreatePassengerUseCase(newFakePassengerRepo(), &fakePickupRepo{}, &fakeRouteReader{}, &fakeVehicleReader{}, &fakeTxRepo{})
 	_, err := uc.Execute(context.Background(), application.CreatePassengerInput{
-		TenantID: uuid.New(), Name: "X", ClientID: uuid.New(),
+		TenantID: uuid.New(), Name: "X",
 		ResidentialStreet: "R", ResidentialCity: "C", ResidentialState: "SP",
 		ResidentialLat: &badLat,
 	})
@@ -46,8 +46,7 @@ func TestCreatePassenger_InvalidResidentialCoords(t *testing.T) {
 
 func TestCreatePassenger_CapacityExceeded(t *testing.T) {
 	tenantID := uuid.New()
-	clientID := uuid.New()
-	routeID := uuid.New()
+		routeID := uuid.New()
 	pickupID := uuid.New()
 	vehicleID := uuid.New()
 
@@ -56,10 +55,10 @@ func TestCreatePassenger_CapacityExceeded(t *testing.T) {
 	ppRepo := &fakePickupRepo{byID: map[uuid.UUID]*domain.PickupPoint{
 		pickupID: {ID: pickupID, TenantID: tenantID, RouteID: routeID},
 	}}
-	uc := application.NewCreatePassengerUseCase(prepo, ppRepo, &fakeRouteReader{clientID: clientID, vehicleID: vehicleID}, &fakeVehicleReader{capacity: 5}, &fakeTxRepo{})
+	uc := application.NewCreatePassengerUseCase(prepo, ppRepo, &fakeRouteReader{vehicleID: vehicleID}, &fakeVehicleReader{capacity: 5}, &fakeTxRepo{})
 
 	_, err := uc.Execute(context.Background(), application.CreatePassengerInput{
-		TenantID: tenantID, Name: "Full", ClientID: clientID, PickupPointID: &pickupID,
+		TenantID: tenantID, Name: "Full", PickupPointID: &pickupID,
 		ResidentialStreet: "R", ResidentialCity: "C", ResidentialState: "SP",
 	})
 	var capErr *domain.CapacityExceededError
@@ -68,8 +67,7 @@ func TestCreatePassenger_CapacityExceeded(t *testing.T) {
 
 func TestCreatePassenger_SuggestNearestPickup(t *testing.T) {
 	tenantID := uuid.New()
-	clientID := uuid.New()
-	routeID := uuid.New()
+		routeID := uuid.New()
 	pickupID := uuid.New()
 	otherID := uuid.New()
 	vehicleID := uuid.New()
@@ -81,9 +79,9 @@ func TestCreatePassenger_SuggestNearestPickup(t *testing.T) {
 		pickupID: {ID: pickupID, TenantID: tenantID, RouteID: routeID, Lat: -23.50, Lng: -46.60},
 		otherID:  {ID: otherID, TenantID: tenantID, RouteID: routeID, Lat: -23.551, Lng: -46.631},
 	}}
-	uc := application.NewCreatePassengerUseCase(newFakePassengerRepo(), ppRepo, &fakeRouteReader{clientID: clientID, vehicleID: vehicleID}, &fakeVehicleReader{capacity: 10}, tx)
+	uc := application.NewCreatePassengerUseCase(newFakePassengerRepo(), ppRepo, &fakeRouteReader{vehicleID: vehicleID}, &fakeVehicleReader{capacity: 10}, tx)
 	out, err := uc.Execute(context.Background(), application.CreatePassengerInput{
-		TenantID: tenantID, Name: "Near", ClientID: clientID, PickupPointID: &pickupID,
+		TenantID: tenantID, Name: "Near", PickupPointID: &pickupID,
 		ResidentialStreet: "R", ResidentialCity: "C", ResidentialState: "SP",
 		ResidentialLat: &lat, ResidentialLng: &lng,
 	})
@@ -102,7 +100,7 @@ func TestCreatePassenger_PickupRouteMismatch(t *testing.T) {
 	}}
 	uc := application.NewCreatePassengerUseCase(newFakePassengerRepo(), ppRepo, &fakeRouteReader{}, &fakeVehicleReader{}, &fakeTxRepo{})
 	_, err := uc.Execute(context.Background(), application.CreatePassengerInput{
-		TenantID: tenantID, Name: "X", ClientID: uuid.New(), RouteID: &routeB, PickupPointID: &pickupID,
+		TenantID: tenantID, Name: "X", RouteID: &routeB, PickupPointID: &pickupID,
 		ResidentialStreet: "R", ResidentialCity: "C", ResidentialState: "SP",
 	})
 	var ve *domain.ValidationError
@@ -261,7 +259,7 @@ func TestValidateResidentialCoords(t *testing.T) {
 func TestCreatePassenger_MissingResidentialStreet(t *testing.T) {
 	uc := application.NewCreatePassengerUseCase(newFakePassengerRepo(), &fakePickupRepo{}, &fakeRouteReader{}, &fakeVehicleReader{}, &fakeTxRepo{})
 	_, err := uc.Execute(context.Background(), application.CreatePassengerInput{
-		TenantID: uuid.New(), Name: "X", ClientID: uuid.New(),
+		TenantID: uuid.New(), Name: "X",
 		ResidentialCity: "C", ResidentialState: "SP",
 	})
 	require.Error(t, err)
@@ -271,7 +269,7 @@ func TestCreatePassenger_InvalidGeocodeQuality(t *testing.T) {
 	bad := domain.GeocodeQuality("nope")
 	uc := application.NewCreatePassengerUseCase(newFakePassengerRepo(), &fakePickupRepo{}, &fakeRouteReader{}, &fakeVehicleReader{}, &fakeTxRepo{})
 	_, err := uc.Execute(context.Background(), application.CreatePassengerInput{
-		TenantID: uuid.New(), Name: "X", ClientID: uuid.New(),
+		TenantID: uuid.New(), Name: "X",
 		ResidentialStreet: "R", ResidentialCity: "C", ResidentialState: "SP",
 		GeocodeQuality: &bad,
 	})
@@ -292,15 +290,14 @@ func TestPatchPassengerStatus_DeactivateError(t *testing.T) {
 
 func TestCreatePassenger_RouteNotFound(t *testing.T) {
 	tenantID := uuid.New()
-	clientID := uuid.New()
-	pickupID := uuid.New()
+		pickupID := uuid.New()
 	routeID := uuid.New()
 	ppRepo := &fakePickupRepo{byID: map[uuid.UUID]*domain.PickupPoint{
 		pickupID: {ID: pickupID, TenantID: tenantID, RouteID: routeID},
 	}}
 	uc := application.NewCreatePassengerUseCase(newFakePassengerRepo(), ppRepo, &fakeRouteReader{err: &domain.RouteNotFoundError{}}, &fakeVehicleReader{}, &fakeTxRepo{})
 	_, err := uc.Execute(context.Background(), application.CreatePassengerInput{
-		TenantID: tenantID, Name: "X", ClientID: clientID, PickupPointID: &pickupID,
+		TenantID: tenantID, Name: "X", PickupPointID: &pickupID,
 		ResidentialStreet: "R", ResidentialCity: "C", ResidentialState: "SP",
 	})
 	var nfe *domain.RouteNotFoundError

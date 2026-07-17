@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/require"
 
 	"github.com/FlavioVilaca/tracking/internal/simulation/application"
@@ -22,8 +21,8 @@ func (failingRouting) RouteGeometry(context.Context, []domain.LatLng) (string, f
 
 type zeroBaseline struct{}
 
-func (zeroBaseline) LatestCostPerKm(context.Context, uuid.UUID, uuid.UUID) (decimal.Decimal, bool, error) {
-	return decimal.Zero, false, nil
+func (zeroBaseline) FleetKmPerLiter(context.Context, uuid.UUID) (float64, bool, error) {
+	return 0, false, nil
 }
 
 func TestGenerateSimulationUseCase_routingFallback(t *testing.T) {
@@ -33,7 +32,7 @@ func TestGenerateSimulationUseCase_routingFallback(t *testing.T) {
 	routeID := uuid.New()
 	repo := &fakeRepo{sims: map[uuid.UUID]*domain.RouteSimulation{
 		simID: {
-			ID: simID, TenantID: tenantID, ClientID: uuid.New(), InputRouteIDs: []uuid.UUID{routeID},
+			ID: simID, TenantID: tenantID, InputRouteIDs: []uuid.UUID{routeID},
 			Parameters: []byte(`{"max_routes":1}`),
 		},
 	}}
@@ -180,7 +179,7 @@ func TestGenerateSimulationUseCase_emptyPassengers(t *testing.T) {
 	simID := uuid.New()
 	routeID := uuid.New()
 	repo := &fakeRepo{sims: map[uuid.UUID]*domain.RouteSimulation{
-		simID: {ID: simID, TenantID: tenantID, ClientID: uuid.New(), InputRouteIDs: []uuid.UUID{routeID}, Parameters: []byte(`{}`)},
+		simID: {ID: simID, TenantID: tenantID, InputRouteIDs: []uuid.UUID{routeID}, Parameters: []byte(`{}`)},
 	}}
 	routes := &fakeRoutes{routes: []domain.RouteInput{{ID: routeID, TotalKm: 5, UpdatedAt: time.Now().UTC()}}}
 	uc := application.NewGenerateSimulationUseCase(repo, routes, &fakePassengers{}, fakeBaseline{}, nil)
@@ -192,7 +191,7 @@ func TestCreateSimulationUseCase_invalidName(t *testing.T) {
 	t.Parallel()
 	uc := application.NewCreateSimulationUseCase(&fakeRepo{}, &fakeRoutes{}, &fakePassengers{}, &fakeVehicles{}, nil, nil)
 	_, err := uc.Execute(context.Background(), application.CreateSimulationInput{
-		TenantID: uuid.New(), ClientID: uuid.New(), Name: "", SimulationType: domain.SimTypeMerge,
+		TenantID: uuid.New(), Name: "", SimulationType: domain.SimTypeMerge,
 		InputRouteIDs: []uuid.UUID{uuid.New()}, CreatedBy: uuid.New(),
 	})
 	require.ErrorIs(t, err, domain.ErrInvalidSimulationName)

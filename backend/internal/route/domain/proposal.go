@@ -45,7 +45,6 @@ func (s RouteGenerationLinkStatus) Valid() bool {
 type RouteGenerationExecution struct {
 	ID        uuid.UUID
 	TenantID  uuid.UUID
-	ClientID  *uuid.UUID
 	CreatedBy uuid.UUID
 	Status    RouteGenerationExecutionStatus
 	CreatedAt time.Time

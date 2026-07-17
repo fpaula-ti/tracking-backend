@@ -21,7 +21,7 @@ func TestRouteExecutionReader_OperationalDateAndActiveExecution(t *testing.T) {
 	pool, cleanup := setupPool(t)
 	defer cleanup()
 	ctx := context.Background()
-	tenantID, clientID, routeID, pickupID := seedTenantClientRoute(t, pool)
+	tenantID, routeID, pickupID := seedTenantClientRoute(t, pool)
 
 	var vehicleID, driverID uuid.UUID
 	require.NoError(t, pool.QueryRow(ctx, `SELECT vehicle_id, driver_id FROM routes WHERE id = $1`, routeID).Scan(&vehicleID, &driverID))
@@ -31,9 +31,9 @@ func TestRouteExecutionReader_OperationalDateAndActiveExecution(t *testing.T) {
 	require.NoError(t, err)
 	passID := uuid.New()
 	_, err = pool.Exec(ctx,
-		`INSERT INTO passengers (id, tenant_id, user_id, client_id, route_id, pickup_point_id, name, residential_street, residential_city, residential_state, status, geocode_quality)
+		`INSERT INTO passengers (id, tenant_id, user_id, route_id, pickup_point_id, name, residential_street, residential_city, residential_state, status, geocode_quality)
 		 VALUES ($1,$2,$3,$4,$5,$6,'Rex','R','C','SP','active','none')`,
-		passID, tenantID, uid, clientID, routeID, pickupID,
+		passID, tenantID, uid, routeID, pickupID,
 	)
 	require.NoError(t, err)
 
@@ -90,7 +90,7 @@ func TestVehicleReader_GetPassengerCapacity(t *testing.T) {
 	pool, cleanup := setupPool(t)
 	defer cleanup()
 	ctx := context.Background()
-	tenantID, _, _, _ := seedTenantClientRoute(t, pool)
+	tenantID, _, _ := seedTenantClientRoute(t, pool)
 
 	vid := uuid.New()
 	_, err := pool.Exec(ctx,
@@ -112,7 +112,7 @@ func TestTenantConfigReader_SnapMaxMeters(t *testing.T) {
 	pool, cleanup := setupPool(t)
 	defer cleanup()
 	ctx := context.Background()
-	tenantID, _, _, _ := seedTenantClientRoute(t, pool)
+	tenantID, _, _ := seedTenantClientRoute(t, pool)
 
 	_, err := pool.Exec(ctx,
 		`UPDATE tenant_configs SET pickup_point_snap_max_meters = 120 WHERE tenant_id = $1`, tenantID,
@@ -133,7 +133,7 @@ func TestRecompactActivePickupSequencesInTx(t *testing.T) {
 	pool, cleanup := setupPool(t)
 	defer cleanup()
 	ctx := context.Background()
-	tenantID, _, routeID, pickupSeed := seedTenantClientRoute(t, pool)
+	tenantID, routeID, pickupSeed := seedTenantClientRoute(t, pool)
 	_, err := pool.Exec(ctx, `DELETE FROM pickup_points WHERE tenant_id = $1 AND id = $2`, tenantID, pickupSeed)
 	require.NoError(t, err)
 
@@ -162,16 +162,16 @@ func TestPassengerRouteTx_CreatePickupAssignsSemParadaPassenger(t *testing.T) {
 	pool, cleanup := setupPool(t)
 	defer cleanup()
 	ctx := context.Background()
-	tenantID, clientID, routeID, _ := seedTenantClientRoute(t, pool)
+	tenantID, routeID, _ := seedTenantClientRoute(t, pool)
 
 	uid := uuid.New()
 	_, err := pool.Exec(ctx, `INSERT INTO users (id, tenant_id, name, email, status) VALUES ($1,$2,'U',$3,'active')`, uid, tenantID, "sem@test.com")
 	require.NoError(t, err)
 	passID := uuid.New()
 	_, err = pool.Exec(ctx,
-		`INSERT INTO passengers (id, tenant_id, user_id, client_id, route_id, pickup_point_id, name, residential_street, residential_city, residential_state, status, geocode_quality)
+		`INSERT INTO passengers (id, tenant_id, user_id, route_id, pickup_point_id, name, residential_street, residential_city, residential_state, status, geocode_quality)
 		 VALUES ($1,$2,$3,$4,$5,NULL,'SemParada','R','C','SP','active','none')`,
-		passID, tenantID, uid, clientID, routeID,
+		passID, tenantID, uid, routeID,
 	)
 	require.NoError(t, err)
 
@@ -192,7 +192,7 @@ func TestDeactivatePassengerCascade_KeepsPickupWhenOthersRemain(t *testing.T) {
 	pool, cleanup := setupPool(t)
 	defer cleanup()
 	ctx := context.Background()
-	tenantID, clientID, routeID, pickupID := seedTenantClientRoute(t, pool)
+	tenantID, routeID, pickupID := seedTenantClientRoute(t, pool)
 
 	seedPass := func(name, email string) uuid.UUID {
 		uid := uuid.New()
@@ -204,9 +204,9 @@ func TestDeactivatePassengerCascade_KeepsPickupWhenOthersRemain(t *testing.T) {
 		require.NoError(t, err)
 		pid := uuid.New()
 		_, err = pool.Exec(ctx,
-			`INSERT INTO passengers (id, tenant_id, user_id, client_id, route_id, pickup_point_id, name, residential_street, residential_city, residential_state, status, geocode_quality)
+			`INSERT INTO passengers (id, tenant_id, user_id, route_id, pickup_point_id, name, residential_street, residential_city, residential_state, status, geocode_quality)
 			 VALUES ($1,$2,$3,$4,$5,$6,$7,'R','C','SP','active','none')`,
-			pid, tenantID, uid, clientID, routeID, pickupID, name,
+			pid, tenantID, uid, routeID, pickupID, name,
 		)
 		require.NoError(t, err)
 		return pid
@@ -231,7 +231,7 @@ func TestPassengerRepository_UpdateNotFound(t *testing.T) {
 	pool, cleanup := setupPool(t)
 	defer cleanup()
 	ctx := context.Background()
-	tenantID, _, _, _ := seedTenantClientRoute(t, pool)
+	tenantID, _, _ := seedTenantClientRoute(t, pool)
 
 	repo := passengerinfra.NewPassengerRepository(pool)
 	err := repo.Update(ctx, &domain.Passenger{
@@ -246,7 +246,7 @@ func TestPickupPointRepository_Update(t *testing.T) {
 	pool, cleanup := setupPool(t)
 	defer cleanup()
 	ctx := context.Background()
-	tenantID, _, routeID, pickupID := seedTenantClientRoute(t, pool)
+	tenantID, routeID, pickupID := seedTenantClientRoute(t, pool)
 
 	repo := passengerinfra.NewPickupPointRepository(pool)
 	pp, err := repo.GetByID(ctx, tenantID, pickupID)
@@ -277,7 +277,7 @@ func TestPassengerRouteTx_MovePassengerDeletesOrphanPickup(t *testing.T) {
 	pool, cleanup := setupPool(t)
 	defer cleanup()
 	ctx := context.Background()
-	tenantID, clientID, route1, pickup1 := seedTenantClientRoute(t, pool)
+	tenantID, route1, pickup1 := seedTenantClientRoute(t, pool)
 
 	uid := uuid.New()
 	_, err := pool.Exec(ctx, `INSERT INTO users (id, tenant_id, name, email, status) VALUES ($1,$2,'U',$3,'active')`, uid, tenantID, "move@test.com")
@@ -292,9 +292,9 @@ func TestPassengerRouteTx_MovePassengerDeletesOrphanPickup(t *testing.T) {
 	route2 := uuid.New()
 	ic := "R2-" + strings.ReplaceAll(route2.String(), "-", "")
 	_, err = pool.Exec(ctx,
-		`INSERT INTO routes (id, tenant_id, client_id, vehicle_id, driver_id, internal_code, code, name, arrival_deadline, status, operational_status)
+		`INSERT INTO routes (id, tenant_id, vehicle_id, driver_id, internal_code, code, name, arrival_deadline, status, operational_status)
 		 VALUES ($1,$2,$3,$4,$5,$6,'RT-2','R2','08:00:00','draft','inactive')`,
-		route2, tenantID, clientID, vid, did, ic,
+		route2, tenantID, vid, did, ic,
 	)
 	require.NoError(t, err)
 	pickup2 := uuid.New()
@@ -309,9 +309,9 @@ func TestPassengerRouteTx_MovePassengerDeletesOrphanPickup(t *testing.T) {
 	_, err = pool.Exec(ctx, `INSERT INTO users (id, tenant_id, name, email, status) VALUES ($1,$2,'P',$3,'active')`, passUID, tenantID, "pass-move@test.com")
 	require.NoError(t, err)
 	_, err = pool.Exec(ctx,
-		`INSERT INTO passengers (id, tenant_id, user_id, client_id, route_id, pickup_point_id, name, residential_street, residential_city, residential_state, status, geocode_quality)
+		`INSERT INTO passengers (id, tenant_id, user_id, route_id, pickup_point_id, name, residential_street, residential_city, residential_state, status, geocode_quality)
 		 VALUES ($1,$2,$3,$4,$5,$6,'Mover','R','C','SP','active','none')`,
-		passID, tenantID, passUID, clientID, route1, pickup1,
+		passID, tenantID, passUID, route1, pickup1,
 	)
 	require.NoError(t, err)
 
@@ -332,16 +332,16 @@ func TestDeleteOrphanPickupInTx_KeepsPickupWithActivePassengers(t *testing.T) {
 	pool, cleanup := setupPool(t)
 	defer cleanup()
 	ctx := context.Background()
-	tenantID, clientID, routeID, pickupID := seedTenantClientRoute(t, pool)
+	tenantID, routeID, pickupID := seedTenantClientRoute(t, pool)
 
 	uid := uuid.New()
 	_, err := pool.Exec(ctx, `INSERT INTO users (id, tenant_id, name, email, status) VALUES ($1,$2,'U',$3,'active')`, uid, tenantID, "keep@test.com")
 	require.NoError(t, err)
 	passID := uuid.New()
 	_, err = pool.Exec(ctx,
-		`INSERT INTO passengers (id, tenant_id, user_id, client_id, route_id, pickup_point_id, name, residential_street, residential_city, residential_state, status, geocode_quality)
+		`INSERT INTO passengers (id, tenant_id, user_id, route_id, pickup_point_id, name, residential_street, residential_city, residential_state, status, geocode_quality)
 		 VALUES ($1,$2,$3,$4,$5,$6,'Keep','R','C','SP','active','none')`,
-		passID, tenantID, uid, clientID, routeID, pickupID,
+		passID, tenantID, uid, routeID, pickupID,
 	)
 	require.NoError(t, err)
 

@@ -26,6 +26,9 @@ type TenantRepository interface {
 	// IsNormalizedLegalNameTaken reports whether another tenant already has the same razão social.
 	IsNormalizedLegalNameTaken(ctx context.Context, legalName string, excludeID *uuid.UUID) (bool, error)
 
+	// IsSlugTaken reports whether another tenant already uses the slug (globally unique).
+	IsSlugTaken(ctx context.Context, slug string, excludeID *uuid.UUID) (bool, error)
+
 	// List returns a page of tenants matching the filter, plus the total count.
 	List(ctx context.Context, f TenantFilter) ([]Tenant, int, error)
 

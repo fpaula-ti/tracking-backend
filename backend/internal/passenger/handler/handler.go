@@ -225,14 +225,6 @@ func (h *PassengerHandler) listPassengers(w http.ResponseWriter, r *http.Request
 		}
 		f.Status = &st
 	}
-	if s := strings.TrimSpace(r.URL.Query().Get("client_id")); s != "" {
-		id, err := uuid.Parse(s)
-		if err != nil {
-			apierror.BadRequest(w, "invalid client_id", nil)
-			return
-		}
-		f.ClientID = &id
-	}
 	if s := strings.TrimSpace(r.URL.Query().Get("route_id")); s != "" {
 		id, err := uuid.Parse(s)
 		if err != nil {
@@ -294,7 +286,6 @@ func (h *PassengerHandler) listPassengers(w http.ResponseWriter, r *http.Request
 
 type passengerCreateBody struct {
 	Name                    string   `json:"name"`
-	ClientID                string   `json:"client_id"`
 	RouteID                 string   `json:"route_id"`
 	PickupPointID           string   `json:"pickup_point_id"`
 	Document                *string  `json:"document"`
@@ -316,11 +307,6 @@ func (h *PassengerHandler) createPassenger(w http.ResponseWriter, r *http.Reques
 	var body passengerCreateBody
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		apierror.BadRequest(w, "invalid JSON body", nil)
-		return
-	}
-	cid, err := uuid.Parse(strings.TrimSpace(body.ClientID))
-	if err != nil {
-		apierror.BadRequest(w, "invalid client_id", nil)
 		return
 	}
 	var ppid *uuid.UUID
@@ -349,7 +335,6 @@ func (h *PassengerHandler) createPassenger(w http.ResponseWriter, r *http.Reques
 	out, err := h.createPassengerUC.Execute(r.Context(), application.CreatePassengerInput{
 		TenantID:                tenantID,
 		Name:                    body.Name,
-		ClientID:                cid,
 		RouteID:                 routeID,
 		PickupPointID:           ppid,
 		Document:                body.Document,
@@ -769,7 +754,6 @@ func passengerToJSON(p *domain.Passenger, pendingActivation bool) map[string]any
 		"id":                       p.ID.String(),
 		"tenant_id":                p.TenantID.String(),
 		"user_id":                  p.UserID.String(),
-		"client_id":                p.ClientID.String(),
 		"route_id":                 routeID,
 		"route_name":               p.RouteName,
 		"route_code":               p.RouteCode,
@@ -825,11 +809,6 @@ func (h *PassengerHandler) handlePassengerErr(w http.ResponseWriter, err error) 
 	var rnf *domain.RouteNotFoundError
 	if errors.As(err, &rnf) {
 		apierror.NotFound(w, rnf.Error())
-		return
-	}
-	var cm *domain.ClientMismatchError
-	if errors.As(err, &cm) {
-		writePassengerErr(w, http.StatusUnprocessableEntity, "CLIENT_MISMATCH", cm.Error())
 		return
 	}
 	var cap *domain.CapacityExceededError

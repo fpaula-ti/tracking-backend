@@ -12,7 +12,7 @@ import (
 type CalculateGeometryUseCase struct {
 	repo      domain.RouteRepository
 	pickups   domain.PickupPointReader
-	client    domain.ClientReader
+	client    domain.TenantDestinationReader
 	tenantCfg domain.TenantConfigReader
 	engine    domain.RoutingEngine
 	detail    *RouteDetailBuilder
@@ -21,7 +21,7 @@ type CalculateGeometryUseCase struct {
 func NewCalculateGeometryUseCase(
 	repo domain.RouteRepository,
 	pickups domain.PickupPointReader,
-	client domain.ClientReader,
+	client domain.TenantDestinationReader,
 	tenantCfg domain.TenantConfigReader,
 	engine domain.RoutingEngine,
 	detail *RouteDetailBuilder,
@@ -46,12 +46,12 @@ func (uc *CalculateGeometryUseCase) Execute(ctx context.Context, tenantID, route
 	if len(pts) == 0 {
 		return RouteDetail{}, &domain.NoActivePickupPointsError{}
 	}
-	lat, lng, cStatus, err := uc.client.GetClientDestination(ctx, tenantID, rt.ClientID)
+	lat, lng, cStatus, err := uc.client.GetDestination(ctx, tenantID)
 	if err != nil {
 		return RouteDetail{}, err
 	}
 	if cStatus != "active" {
-		return RouteDetail{}, &domain.ClientInactiveError{}
+		return RouteDetail{}, &domain.TenantSuspendedError{}
 	}
 	seq := make([]domain.LatLng, 0, len(pts)+1)
 	for _, p := range pts {

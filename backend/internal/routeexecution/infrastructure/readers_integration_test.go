@@ -24,10 +24,9 @@ func TestReaders_passengerPickupAndOperabilityGate(t *testing.T) {
 
 	tid := testfixtures.SeedTenant(t, pool, "Readers", testfixtures.FreshTenantCNPJ())
 	uDrv := testfixtures.SeedUser(t, pool, tid)
-	cid := testfixtures.SeedClient(t, pool, tid, testfixtures.FreshClientCNPJ())
 	vid := testfixtures.SeedVehicle(t, pool, tid, testfixtures.FreshPlate("RD"), 20, "active")
 	did := testfixtures.SeedDriver(t, pool, tid, uDrv, "active")
-	rid := testfixtures.SeedPublishedRoute(t, pool, tid, cid, vid, did)
+	rid := testfixtures.SeedPublishedRoute(t, pool, tid, vid, did)
 
 	ppID := uuid.New()
 	_, err := pool.Exec(ctx,
@@ -39,9 +38,9 @@ func TestReaders_passengerPickupAndOperabilityGate(t *testing.T) {
 	uPax := testfixtures.SeedUser(t, pool, tid)
 	paxID := uuid.New()
 	_, err = pool.Exec(ctx,
-		`INSERT INTO passengers (id, tenant_id, user_id, client_id, route_id, pickup_point_id, name, residential_street, residential_city, residential_state, status)
+		`INSERT INTO passengers (id, tenant_id, user_id, route_id, pickup_point_id, name, residential_street, residential_city, residential_state, status)
 		 VALUES ($1,$2,$3,$4,$5,$6,'Reader Pax','Rua','City','SP','active')`,
-		paxID, tid, uPax, cid, rid, ppID,
+		paxID, tid, uPax, rid, ppID,
 	)
 	require.NoError(t, err)
 
@@ -55,7 +54,7 @@ func TestReaders_passengerPickupAndOperabilityGate(t *testing.T) {
 	require.True(t, ok)
 
 	routes := routeinfra.NewRepository(pool)
-	gate := NewRouteOperabilityGate(routes, routeinfra.NewClientReader(pool), rexecapp.NewStartRouteExecutionUseCase())
+	gate := NewRouteOperabilityGate(routes, routeinfra.NewTenantDestinationReader(pool), rexecapp.NewStartRouteExecutionUseCase())
 	require.NoError(t, gate.AssertOperableForExecutionStart(ctx, tid, rid))
 }
 
@@ -67,10 +66,9 @@ func TestPostgres_ListAdmin_filtersByStatus(t *testing.T) {
 
 	tid := testfixtures.SeedTenant(t, pool, "ListAdm", testfixtures.FreshTenantCNPJ())
 	uDrv := testfixtures.SeedUser(t, pool, tid)
-	cid := testfixtures.SeedClient(t, pool, tid, testfixtures.FreshClientCNPJ())
 	vid := testfixtures.SeedVehicle(t, pool, tid, testfixtures.FreshPlate("LA"), 20, "active")
 	did := testfixtures.SeedDriver(t, pool, tid, uDrv, "active")
-	rid := testfixtures.SeedPublishedRoute(t, pool, tid, cid, vid, did)
+	rid := testfixtures.SeedPublishedRoute(t, pool, tid, vid, did)
 	repo := NewPostgres(pool)
 
 	opDay := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)

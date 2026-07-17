@@ -72,7 +72,7 @@ func (uc *SnapPickupPointUseCase) Execute(ctx context.Context, in SnapPickupPoin
 		DistanceM: snapped.DistanceM,
 	}
 	if in.RouteID != nil {
-		if _, _, err := uc.routeReader.GetRouteForPassengerValidation(ctx, in.TenantID, *in.RouteID); err != nil {
+		if _, err := uc.routeReader.GetRouteForPassengerValidation(ctx, in.TenantID, *in.RouteID); err != nil {
 			return nil, err
 		}
 		near, err := uc.detectNearOtherStop(ctx, in.TenantID, *in.RouteID, snapped.Lat, snapped.Lng)

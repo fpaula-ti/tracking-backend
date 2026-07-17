@@ -33,13 +33,10 @@ type VehicleImportExecuteOutput struct {
 }
 
 type DriverImportRow struct {
-	Name              string
-	Document          *string
-	CNHNumber         *string
-	ResidentialStreet *string
-	ResidentialCity   *string
-	ResidentialState  *string
-	Email             *string
+	Name     string
+	Document *string
+	Phone    *string
+	Email    *string
 }
 
 type DriverImportInput struct {
@@ -66,7 +63,6 @@ type PassengerImportRow struct {
 
 type PassengerImportInput struct {
 	TenantID uuid.UUID
-	ClientID uuid.UUID
 	Rows     []PassengerImportRow
 }
 
@@ -94,7 +90,6 @@ type RouteImportRow struct {
 
 type RouteImportInput struct {
 	TenantID uuid.UUID
-	ClientID uuid.UUID
 	Rows     []RouteImportRow
 }
 

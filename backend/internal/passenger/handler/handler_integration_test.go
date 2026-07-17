@@ -33,6 +33,7 @@ import (
 	routehandler "github.com/FlavioVilaca/tracking/internal/route/handler"
 	routeinfra "github.com/FlavioVilaca/tracking/internal/route/infrastructure"
 	platformintegrationtest "github.com/FlavioVilaca/tracking/internal/platform/integrationtest"
+	"github.com/FlavioVilaca/tracking/internal/routeexecution/testfixtures"
 )
 
 var (
@@ -44,21 +45,6 @@ var (
 	plateCounter      int32
 )
 
-var passengerMigrations = []string{
-	"../../../db/migrations/0001_create_tenants.up.sql",
-	"../../../db/migrations/0002_create_auth_tables.up.sql",
-	"../../../db/migrations/0003_create_credentials_tables.up.sql",
-	"../../../db/migrations/0004_create_device_token_tables.up.sql",
-	"../../../db/migrations/0005_create_clients_tables.up.sql",
-	"../../../db/migrations/0006_create_vehicles_tables.up.sql",
-	"../../../db/migrations/0007_create_drivers_tables.up.sql",
-	"../../../db/migrations/0008_create_routes_tables.up.sql",
-	"../../../db/migrations/0009_create_pickup_points_passengers.up.sql",
-	"../../../db/migrations/0024_route_proposal_bag_osrm.up.sql",
-	"../../../db/migrations/0025_create_route_execution_tables.up.sql",
-	"../../../db/migrations/0039_passengers_route_id_pickup_lifecycle.up.sql",
-}
-
 func TestMain(m *testing.M) {
 	ctx := context.Background()
 
@@ -69,7 +55,7 @@ func TestMain(m *testing.M) {
 	}
 	sharedContainer = container
 
-	if err := platformintegrationtest.ApplyMigrations(ctx, pool, passengerMigrations); err != nil {
+	if err := platformintegrationtest.ApplyMigrations(ctx, pool, testfixtures.MigrationPathsRelative()); err != nil {
 		pool.Close()
 		_ = container.Terminate(ctx)
 		log.Fatalf("migrations: %v", err)
@@ -156,22 +142,6 @@ func seedUser(t *testing.T, pool *pgxpool.Pool, tenantID uuid.UUID) uuid.UUID {
 	return id
 }
 
-func seedClient(t *testing.T, pool *pgxpool.Pool, tenantID uuid.UUID, doc string) uuid.UUID {
-	t.Helper()
-	id := uuid.New()
-	slug := "c-" + strings.ReplaceAll(doc, " ", "")
-	if len(slug) > 50 {
-		slug = slug[:50]
-	}
-	ctx := context.Background()
-	_, err := pool.Exec(ctx,
-		`INSERT INTO clients (id, tenant_id, name, legal_name, document, slug, address_street, address_number, address_city, address_state, address_zip, lat, lng, phone, status)
-		 VALUES ($1,$2,'C','C',$3,$4,'Rua','100','City','SP','01310100',-23.5,-46.6,'5511972346639','active')`,
-		id, tenantID, doc, slug,
-	)
-	require.NoError(t, err)
-	return id
-}
 
 func seedVehicle(t *testing.T, pool *pgxpool.Pool, tenantID uuid.UUID, plate string, cap int) uuid.UUID {
 	t.Helper()
@@ -204,7 +174,7 @@ func wirePassengerAndRouteHandlers(t *testing.T, pool *pgxpool.Pool, permCache p
 	tenantCfg := routeinfra.NewTenantConfigReader(pool)
 	vr := routeinfra.NewVehicleReader(pool)
 	dr := routeinfra.NewDriverReader(pool)
-	cr := routeinfra.NewClientReader(pool)
+	cr := routeinfra.NewTenantDestinationReader(pool)
 	pr := routeinfra.NewPickupPointReader(pool)
 	pas := routeinfra.NewPassengerReader(pool)
 	detail := routeapp.NewRouteDetailBuilder(tenantCfg, vr, pas, pr)
@@ -352,7 +322,7 @@ func TestSnapPickupPoint_OK(t *testing.T) {
 	defer mock.Close()
 	ts := setupPassengerTestServerWithSnapper(t, "tenant_admin", passengerinfra.NewOSRMRoadSnapper(mock.URL, mock.Client()))
 	defer ts.Cleanup()
-	rid, _, _ := createRouteWithPickup(t, ts)
+	rid, _ := createRouteWithPickup(t, ts)
 
 	body := map[string]any{"lat": -3.12, "lng": -60.02, "route_id": rid.String()}
 	raw, _ := json.Marshal(body)
@@ -422,9 +392,8 @@ func TestGeocodePickupAddress_NotFound(t *testing.T) {
 	assert.Equal(t, "ADDRESS_NOT_FOUND", errObj["code"])
 }
 
-func createRouteWithPickupForTenant(t *testing.T, pool *pgxpool.Pool, tenantID uuid.UUID) (routeID, pickupID, clientID uuid.UUID) {
+func createRouteWithPickupForTenant(t *testing.T, pool *pgxpool.Pool, tenantID uuid.UUID) (routeID, pickupID uuid.UUID) {
 	t.Helper()
-	clientID = seedClient(t, pool, tenantID, freshClientCNPJ())
 	uid := seedUser(t, pool, tenantID)
 	vid := seedVehicle(t, pool, tenantID, freshPlate(), 5)
 	did := seedDriver(t, pool, tenantID, uid)
@@ -433,9 +402,9 @@ func createRouteWithPickupForTenant(t *testing.T, pool *pgxpool.Pool, tenantID u
 	ic := fmt.Sprintf("R-seed-%s", strings.ReplaceAll(routeID.String(), "-", ""))
 	rc := fmt.Sprintf("RT-%s", routeID.String()[:8])
 	_, err := pool.Exec(context.Background(),
-		`INSERT INTO routes (id, tenant_id, client_id, vehicle_id, driver_id, internal_code, code, name, arrival_deadline, status, operational_status)
+		`INSERT INTO routes (id, tenant_id, vehicle_id, driver_id, internal_code, code, name, arrival_deadline, status, operational_status)
 		 VALUES ($1,$2,$3,$4,$5,$6,$7,'R1','08:00:00','draft','inactive')`,
-		routeID, tenantID, clientID, vid, did, ic, rc,
+		routeID, tenantID, vid, did, ic, rc,
 	)
 	require.NoError(t, err)
 
@@ -446,10 +415,10 @@ func createRouteWithPickupForTenant(t *testing.T, pool *pgxpool.Pool, tenantID u
 		pickupID, tenantID, routeID,
 	)
 	require.NoError(t, err)
-	return routeID, pickupID, clientID
+	return routeID, pickupID
 }
 
-func createRouteWithPickup(t *testing.T, ts testServer) (routeID, pickupID, clientID uuid.UUID) {
+func createRouteWithPickup(t *testing.T, ts testServer) (routeID, pickupID uuid.UUID) {
 	return createRouteWithPickupForTenant(t, ts.Pool, ts.TenantID)
 }
 
@@ -457,10 +426,10 @@ func TestCreatePassenger_HappyPath(t *testing.T) {
 	ts := setupPassengerTestServer(t, "tenant_admin")
 	defer ts.Cleanup()
 
-	rid, pid, cid := createRouteWithPickup(t, ts)
+	rid, pid := createRouteWithPickup(t, ts)
 
 	reqBody := map[string]any{
-		"name": "João", "client_id": cid.String(), "pickup_point_id": pid.String(),
+		"name": "João", "pickup_point_id": pid.String(),
 		"residential_street": "Rua A", "residential_city": "City", "residential_state": "SP",
 		"residential_lat": -23.51, "residential_lng": -46.61,
 	}
@@ -481,24 +450,7 @@ func TestCreatePassenger_HappyPath(t *testing.T) {
 }
 
 func TestCreatePassenger_ClientMismatch(t *testing.T) {
-	ts := setupPassengerTestServer(t, "tenant_admin")
-	defer ts.Cleanup()
-
-	rid, pid, _ := createRouteWithPickup(t, ts)
-	otherClient := seedClient(t, ts.Pool, ts.TenantID, freshClientCNPJ())
-	_ = rid
-
-	reqBody := map[string]any{
-		"name": "X", "client_id": otherClient.String(), "pickup_point_id": pid.String(),
-		"residential_street": "Rua", "residential_city": "C", "residential_state": "RJ",
-	}
-	raw, _ := json.Marshal(reqBody)
-	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/passengers", bytes.NewReader(raw))
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := http.DefaultClient.Do(req)
-	require.NoError(t, err)
-	defer resp.Body.Close()
-	require.Equal(t, http.StatusUnprocessableEntity, resp.StatusCode)
+	t.Skip("client_id removed; passenger creation is tenant-scoped")
 }
 
 func TestGetPassenger_NotFound(t *testing.T) {
@@ -527,9 +479,9 @@ func TestFinance_ForbiddenCreatePassenger(t *testing.T) {
 	ts := setupPassengerTestServer(t, "finance")
 	defer ts.Cleanup()
 
-	_, pid, cid := createRouteWithPickup(t, ts)
+	_, pid := createRouteWithPickup(t, ts)
 	body := map[string]any{
-		"name": "X", "client_id": cid.String(), "pickup_point_id": pid.String(),
+		"name": "X", "pickup_point_id": pid.String(),
 		"residential_street": "R", "residential_city": "C", "residential_state": "SP",
 	}
 	raw, _ := json.Marshal(body)
@@ -544,8 +496,8 @@ func TestFinance_ForbiddenCreatePassenger(t *testing.T) {
 func TestPickupOutsideRouteArea_CreatePoint(t *testing.T) {
 	ts := setupPassengerTestServer(t, "tenant_admin")
 	defer ts.Cleanup()
-	rid, _, cid := createRouteWithPickup(t, ts)
-	passID := createPassengerOnRouteOnly(t, ts.URL, rid, cid, "SemParada")
+	rid, _ := createRouteWithPickup(t, ts)
+	passID := createPassengerOnRouteOnly(t, ts.URL, rid, "SemParada")
 
 	body := map[string]any{
 		"reference_name": "Paris", "lat": 48.8584, "lng": 2.2945,
@@ -567,8 +519,8 @@ func TestPickupOutsideRouteArea_CreatePoint(t *testing.T) {
 func TestPickupTooClose_CreateSecondPoint(t *testing.T) {
 	ts := setupPassengerTestServer(t, "tenant_admin")
 	defer ts.Cleanup()
-	rid, _, cid := createRouteWithPickup(t, ts)
-	passID := createPassengerOnRouteOnly(t, ts.URL, rid, cid, "SemParada2")
+	rid, _ := createRouteWithPickup(t, ts)
+	passID := createPassengerOnRouteOnly(t, ts.URL, rid, "SemParada2")
 
 	// Second point < 200 m from first (-23.5000,-46.6000)
 	body := map[string]any{
@@ -631,10 +583,10 @@ func setupCrossTenantPassengerHarness(t *testing.T) crossTenantHarness {
 	return crossTenantHarness{Srv: srv, TenantA: ta, TenantB: tb, Pool: pool, Cleanup: srv.Close}
 }
 
-func createPassengerOnRouteOnly(t *testing.T, baseURL string, rid, cid uuid.UUID, name string) uuid.UUID {
+func createPassengerOnRouteOnly(t *testing.T, baseURL string, rid uuid.UUID, name string) uuid.UUID {
 	t.Helper()
 	reqBody := map[string]any{
-		"name": name, "client_id": cid.String(), "route_id": rid.String(),
+		"name": name, "route_id": rid.String(),
 		"residential_street": "Rua A", "residential_city": "City", "residential_state": "SP",
 		"residential_lat": -23.51, "residential_lng": -46.61,
 	}
@@ -655,10 +607,10 @@ func createPassengerOnRouteOnly(t *testing.T, baseURL string, rid, cid uuid.UUID
 	return uuid.MustParse(idStr)
 }
 
-func createPassengerOn(t *testing.T, baseURL string, _ /* routeID */, pid, cid uuid.UUID, name string) uuid.UUID {
+func createPassengerOn(t *testing.T, baseURL string, pid uuid.UUID, name string) uuid.UUID {
 	t.Helper()
 	reqBody := map[string]any{
-		"name": name, "client_id": cid.String(), "pickup_point_id": pid.String(),
+		"name": name, "pickup_point_id": pid.String(),
 		"residential_street": "Rua A", "residential_city": "City", "residential_state": "SP",
 		"residential_lat": -23.51, "residential_lng": -46.61,
 	}
@@ -683,8 +635,8 @@ func TestPassenger_CrossTenantGetReturns404(t *testing.T) {
 	h := setupCrossTenantPassengerHarness(t)
 	defer h.Cleanup()
 
-	rid, pid, cid := createRouteWithPickupForTenant(t, h.Pool, h.TenantA)
-	passID := createPassengerOn(t, h.baseA(), rid, pid, cid, "CrossGET")
+	_, pid := createRouteWithPickupForTenant(t, h.Pool, h.TenantA)
+	passID := createPassengerOn(t, h.baseA(), pid, "CrossGET")
 
 	req, err := http.NewRequest(http.MethodGet, fmt.Sprintf("%s/api/v1/passengers/%s", h.baseB(), passID), nil)
 	require.NoError(t, err)
@@ -698,8 +650,8 @@ func TestPassenger_CrossTenantListNotVisible(t *testing.T) {
 	h := setupCrossTenantPassengerHarness(t)
 	defer h.Cleanup()
 
-	rid, pid, cid := createRouteWithPickupForTenant(t, h.Pool, h.TenantA)
-	passID := createPassengerOn(t, h.baseA(), rid, pid, cid, "CrossList")
+	_, pid := createRouteWithPickupForTenant(t, h.Pool, h.TenantA)
+	passID := createPassengerOn(t, h.baseA(), pid, "CrossList")
 
 	req, err := http.NewRequest(http.MethodGet, h.baseB()+"/api/v1/passengers?page=1&per_page=50", nil)
 	require.NoError(t, err)
@@ -723,8 +675,8 @@ func TestPassenger_CrossTenantMutationsReturn404(t *testing.T) {
 	h := setupCrossTenantPassengerHarness(t)
 	defer h.Cleanup()
 
-	rid, pid, cid := createRouteWithPickupForTenant(t, h.Pool, h.TenantA)
-	passID := createPassengerOn(t, h.baseA(), rid, pid, cid, "CrossMut")
+	_, pid := createRouteWithPickupForTenant(t, h.Pool, h.TenantA)
+	passID := createPassengerOn(t, h.baseA(), pid, "CrossMut")
 
 	b := h.baseB() + "/api/v1/passengers/" + passID.String()
 
@@ -751,7 +703,7 @@ func TestPickupPoint_CrossTenantNotAccessible(t *testing.T) {
 	h := setupCrossTenantPassengerHarness(t)
 	defer h.Cleanup()
 
-	rid, ppid, _ := createRouteWithPickupForTenant(t, h.Pool, h.TenantA)
+	rid, ppid := createRouteWithPickupForTenant(t, h.Pool, h.TenantA)
 	base := fmt.Sprintf("%s/api/v1/routes/%s/pickup-points/%s", h.baseB(), rid, ppid)
 
 	t.Run("get", func(t *testing.T) {
@@ -852,14 +804,13 @@ type rbacPassengerSeed struct {
 	PassengerID uuid.UUID
 	RouteID     uuid.UUID
 	PickupID    uuid.UUID
-	ClientID    uuid.UUID
-}
+	}
 
 func seedPassengerViaAdminBranch(t *testing.T, adminBase string, pool *pgxpool.Pool, tenantID uuid.UUID) rbacPassengerSeed {
 	t.Helper()
-	rid, pid, cid := createRouteWithPickupForTenant(t, pool, tenantID)
+	rid, pid := createRouteWithPickupForTenant(t, pool, tenantID)
 	reqBody := map[string]any{
-		"name": "RBAC Seed", "client_id": cid.String(), "pickup_point_id": pid.String(),
+		"name": "RBAC Seed", "pickup_point_id": pid.String(),
 		"residential_street": "Rua", "residential_city": "Cidade", "residential_state": "SP",
 		"residential_lat": -23.51, "residential_lng": -46.61,
 	}
@@ -877,13 +828,13 @@ func seedPassengerViaAdminBranch(t *testing.T, adminBase string, pool *pgxpool.P
 	data := wrap["data"].(map[string]any)
 	pass := data["passenger"].(map[string]any)
 	passID := uuid.MustParse(pass["id"].(string))
-	return rbacPassengerSeed{PassengerID: passID, RouteID: rid, PickupID: pid, ClientID: cid}
+	return rbacPassengerSeed{PassengerID: passID, RouteID: rid, PickupID: pid}
 }
 
 func TestRBAC_Viewer_PostPassengers(t *testing.T) {
 	h := setupPassengerMultiRoleHarness(t)
 	defer h.Cleanup()
-	body := map[string]any{"name": "X", "client_id": uuid.NewString(), "pickup_point_id": uuid.NewString(),
+	body := map[string]any{"name": "X", "pickup_point_id": uuid.NewString(),
 		"residential_street": "R", "residential_city": "C", "residential_state": "SP"}
 	raw, _ := json.Marshal(body)
 	req, _ := http.NewRequest(http.MethodPost, h.Viewer+"/api/v1/passengers", bytes.NewReader(raw))
@@ -1015,7 +966,7 @@ func TestRBAC_Viewer_GetRoutesPickupPoints(t *testing.T) {
 func TestRBAC_Operations_PostPassengers(t *testing.T) {
 	h := setupPassengerMultiRoleHarness(t)
 	defer h.Cleanup()
-	body := map[string]any{"name": "X", "client_id": uuid.NewString(), "pickup_point_id": uuid.NewString(),
+	body := map[string]any{"name": "X", "pickup_point_id": uuid.NewString(),
 		"residential_street": "R", "residential_city": "C", "residential_state": "SP"}
 	raw, _ := json.Marshal(body)
 	req, _ := http.NewRequest(http.MethodPost, h.Ops+"/api/v1/passengers", bytes.NewReader(raw))
@@ -1062,22 +1013,22 @@ func TestRBAC_Operations_GetRoutesPickupPoints(t *testing.T) {
 
 // ── Bolsa / has_route / import / move-route (módulo 07 + 0024) ──
 
-func seedBagPassenger(t *testing.T, pool *pgxpool.Pool, tenantID, clientID uuid.UUID) uuid.UUID {
+func seedBagPassenger(t *testing.T, pool *pgxpool.Pool, tenantID uuid.UUID) uuid.UUID {
 	t.Helper()
 	ctx := context.Background()
 	uid := seedUser(t, pool, tenantID)
 	passID := uuid.New()
 	_, err := pool.Exec(ctx,
-		`INSERT INTO passengers (id, tenant_id, user_id, client_id, pickup_point_id, name, document,
+		`INSERT INTO passengers (id, tenant_id, user_id, pickup_point_id, name, document,
 			residential_street, residential_city, residential_state, status)
 		 VALUES ($1,$2,$3,$4,NULL,$5,NULL,'Rua Bolsa','São Paulo','SP','active')`,
-		passID, tenantID, uid, clientID, "Colaborador Bolsa",
+		passID, tenantID, uid, "Colaborador Bolsa",
 	)
 	require.NoError(t, err)
 	return passID
 }
 
-func createSecondRouteWithSameClient(t *testing.T, pool *pgxpool.Pool, tenantID, clientID uuid.UUID) (routeID, pickupID uuid.UUID) {
+func createSecondRouteWithSameClient(t *testing.T, pool *pgxpool.Pool, tenantID uuid.UUID) (routeID, pickupID uuid.UUID) {
 	t.Helper()
 	ctx := context.Background()
 	u := seedUser(t, pool, tenantID)
@@ -1087,9 +1038,9 @@ func createSecondRouteWithSameClient(t *testing.T, pool *pgxpool.Pool, tenantID,
 	ic := fmt.Sprintf("R2-%s", strings.ReplaceAll(routeID.String(), "-", "")[:12])
 	rc := fmt.Sprintf("RT2-%s", routeID.String()[:8])
 	_, err := pool.Exec(ctx,
-		`INSERT INTO routes (id, tenant_id, client_id, vehicle_id, driver_id, internal_code, code, name, arrival_deadline, status, operational_status)
+		`INSERT INTO routes (id, tenant_id, vehicle_id, driver_id, internal_code, code, name, arrival_deadline, status, operational_status)
 		 VALUES ($1,$2,$3,$4,$5,$6,$7,'Rota B','09:00:00','draft','inactive')`,
-		routeID, tenantID, clientID, v, d, ic, rc,
+		routeID, tenantID, v, d, ic, rc,
 	)
 	require.NoError(t, err)
 	pickupID = uuid.New()
@@ -1114,8 +1065,8 @@ func TestRBAC_Viewer_ListPassengers_HasRouteFalse_Forbidden(t *testing.T) {
 func TestListPassengers_HasRouteFalse_ReturnsBagPassenger(t *testing.T) {
 	ts := setupPassengerTestServer(t, "tenant_admin")
 	defer ts.Cleanup()
-	_, _, cid := createRouteWithPickup(t, ts)
-	_ = seedBagPassenger(t, ts.Pool, ts.TenantID, cid)
+	createRouteWithPickup(t, ts)
+	_ = seedBagPassenger(t, ts.Pool, ts.TenantID)
 
 	req, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/v1/passengers?page=1&per_page=20&has_route=false", nil)
 	resp, err := http.DefaultClient.Do(req)
@@ -1133,10 +1084,10 @@ func TestListPassengers_HasRouteFalse_ReturnsBagPassenger(t *testing.T) {
 func TestCreatePassenger_Bag_NoPickupPoint(t *testing.T) {
 	ts := setupPassengerTestServer(t, "tenant_admin")
 	defer ts.Cleanup()
-	_, _, cid := createRouteWithPickup(t, ts)
+	createRouteWithPickup(t, ts)
 
 	reqBody := map[string]any{
-		"name": "Na bolsa", "client_id": cid.String(),
+		"name": "Na bolsa",
 		"residential_street": "Rua A", "residential_city": "City", "residential_state": "SP",
 		"residential_lat": -23.51, "residential_lng": -46.61,
 	}
@@ -1157,11 +1108,11 @@ func TestCreatePassenger_Bag_NoPickupPoint(t *testing.T) {
 func TestMovePassengerToRoute_SetsTargetAwaitingApproval(t *testing.T) {
 	ts := setupPassengerTestServer(t, "tenant_admin")
 	defer ts.Cleanup()
-	rid1, pid1, cid := createRouteWithPickup(t, ts)
-	rid2, pid2 := createSecondRouteWithSameClient(t, ts.Pool, ts.TenantID, cid)
+	rid1, pid1 := createRouteWithPickup(t, ts)
+	rid2, pid2 := createSecondRouteWithSameClient(t, ts.Pool, ts.TenantID)
 
 	reqBody := map[string]any{
-		"name": "Mover", "client_id": cid.String(), "pickup_point_id": pid1.String(),
+		"name": "Mover", "pickup_point_id": pid1.String(),
 		"residential_street": "R", "residential_city": "C", "residential_state": "SP",
 	}
 	raw, _ := json.Marshal(reqBody)
@@ -1197,7 +1148,7 @@ func TestMovePassengerToRoute_SetsTargetAwaitingApproval(t *testing.T) {
 func TestCreatePickup_MissingPassengerIDs_Returns400(t *testing.T) {
 	ts := setupPassengerTestServer(t, "tenant_admin")
 	defer ts.Cleanup()
-	rid, _, _ := createRouteWithPickup(t, ts)
+	rid, _ := createRouteWithPickup(t, ts)
 
 	body := map[string]any{"reference_name": "X", "lat": -23.51, "lng": -46.61}
 	raw, _ := json.Marshal(body)
@@ -1212,10 +1163,10 @@ func TestCreatePickup_MissingPassengerIDs_Returns400(t *testing.T) {
 func TestListPassengers_HasPickupPointFalse_ReturnsSemParada(t *testing.T) {
 	ts := setupPassengerTestServer(t, "tenant_admin")
 	defer ts.Cleanup()
-	rid, _, cid := createRouteWithPickup(t, ts)
-	_ = createPassengerOnRouteOnly(t, ts.URL, rid, cid, "SemParadaList")
+	rid, _ := createRouteWithPickup(t, ts)
+	_ = createPassengerOnRouteOnly(t, ts.URL, rid, "SemParadaList")
 
-	req, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/v1/passengers?page=1&per_page=20&has_pickup_point=false&client_id="+cid.String(), nil)
+	req, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/v1/passengers?page=1&per_page=20&has_pickup_point=false", nil)
 	resp, err := http.DefaultClient.Do(req)
 	require.NoError(t, err)
 	defer resp.Body.Close()
@@ -1233,9 +1184,9 @@ func TestListPassengers_HasPickupPointFalse_ReturnsSemParada(t *testing.T) {
 func TestMovePassengerToRoute_WithoutPickup_SemParada(t *testing.T) {
 	ts := setupPassengerTestServer(t, "tenant_admin")
 	defer ts.Cleanup()
-	_, _, cid := createRouteWithPickup(t, ts)
-	rid2, _ := createSecondRouteWithSameClient(t, ts.Pool, ts.TenantID, cid)
-	passID := seedBagPassenger(t, ts.Pool, ts.TenantID, cid)
+	createRouteWithPickup(t, ts)
+	rid2, _ := createSecondRouteWithSameClient(t, ts.Pool, ts.TenantID)
+	passID := seedBagPassenger(t, ts.Pool, ts.TenantID)
 
 	move := map[string]any{"target_route_id": rid2.String()}
 	raw, _ := json.Marshal(move)
@@ -1259,8 +1210,8 @@ func TestMovePassengerToRoute_WithoutPickup_SemParada(t *testing.T) {
 func TestDeactivatePassenger_DeletesOrphanPickup(t *testing.T) {
 	ts := setupPassengerTestServer(t, "tenant_admin")
 	defer ts.Cleanup()
-	rid, pid, cid := createRouteWithPickup(t, ts)
-	passID := createPassengerOn(t, ts.URL, rid, pid, cid, "UnicoNaParada")
+	_, pid := createRouteWithPickup(t, ts)
+	passID := createPassengerOn(t, ts.URL, pid, "UnicoNaParada")
 
 	raw, _ := json.Marshal(map[string]any{"status": "inactive"})
 	req, _ := http.NewRequest(http.MethodPatch, ts.URL+"/api/v1/passengers/"+passID.String(), bytes.NewReader(raw))
@@ -1280,8 +1231,8 @@ func TestDeactivatePassenger_DeletesOrphanPickup(t *testing.T) {
 func TestCreatePickup_HappyPath_AssignsPassenger(t *testing.T) {
 	ts := setupPassengerTestServer(t, "tenant_admin")
 	defer ts.Cleanup()
-	rid, _, cid := createRouteWithPickup(t, ts)
-	passID := createPassengerOnRouteOnly(t, ts.URL, rid, cid, "ParaNovaParada")
+	rid, _ := createRouteWithPickup(t, ts)
+	passID := createPassengerOnRouteOnly(t, ts.URL, rid, "ParaNovaParada")
 
 	body := map[string]any{
 		"reference_name": "Nova parada", "lat": -23.5020, "lng": -46.6020,
@@ -1305,8 +1256,8 @@ func TestCreatePickup_HappyPath_AssignsPassenger(t *testing.T) {
 func TestUpdatePassenger_Name(t *testing.T) {
 	ts := setupPassengerTestServer(t, "tenant_admin")
 	defer ts.Cleanup()
-	rid, pid, cid := createRouteWithPickup(t, ts)
-	passID := createPassengerOn(t, ts.URL, rid, pid, cid, "Antes")
+	_, pid := createRouteWithPickup(t, ts)
+	passID := createPassengerOn(t, ts.URL, pid, "Antes")
 
 	nm := "Depois"
 	raw, _ := json.Marshal(map[string]any{"name": &nm})
@@ -1327,8 +1278,8 @@ func TestUpdatePassenger_Name(t *testing.T) {
 func TestRegenerateActivation_ReturnsCode(t *testing.T) {
 	ts := setupPassengerTestServer(t, "tenant_admin")
 	defer ts.Cleanup()
-	rid, pid, cid := createRouteWithPickup(t, ts)
-	passID := createPassengerOn(t, ts.URL, rid, pid, cid, "Regen")
+	_, pid := createRouteWithPickup(t, ts)
+	passID := createPassengerOn(t, ts.URL, pid, "Regen")
 
 	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/passengers/"+passID.String()+"/regenerate-activation", http.NoBody)
 	resp, err := http.DefaultClient.Do(req)
@@ -1345,7 +1296,7 @@ func TestPatchPassengerPickupPoint_SameRoute(t *testing.T) {
 	ts := setupPassengerTestServer(t, "tenant_admin")
 	defer ts.Cleanup()
 	ctx := context.Background()
-	rid, pid1, cid := createRouteWithPickup(t, ts)
+	rid, pid1 := createRouteWithPickup(t, ts)
 
 	pid2 := uuid.New()
 	_, err := ts.Pool.Exec(ctx,
@@ -1354,8 +1305,8 @@ func TestPatchPassengerPickupPoint_SameRoute(t *testing.T) {
 	)
 	require.NoError(t, err)
 
-	pass1 := createPassengerOn(t, ts.URL, rid, pid1, cid, "MovePickup1")
-	_ = createPassengerOn(t, ts.URL, rid, pid1, cid, "MovePickup2")
+	pass1 := createPassengerOn(t, ts.URL, pid1, "MovePickup1")
+	_ = createPassengerOn(t, ts.URL, pid1, "MovePickup2")
 
 	raw, _ := json.Marshal(map[string]any{"pickup_point_id": pid2.String()})
 	req, _ := http.NewRequest(http.MethodPatch, ts.URL+"/api/v1/passengers/"+pass1.String()+"/pickup-point", bytes.NewReader(raw))
@@ -1374,7 +1325,7 @@ func TestReorderPickupPoints_HappyPath(t *testing.T) {
 	ts := setupPassengerTestServer(t, "tenant_admin")
 	defer ts.Cleanup()
 	ctx := context.Background()
-	rid, pid1, _ := createRouteWithPickup(t, ts)
+	rid, pid1 := createRouteWithPickup(t, ts)
 
 	pid2 := uuid.New()
 	_, err := ts.Pool.Exec(ctx,
@@ -1433,7 +1384,7 @@ func TestListPassengers_InvalidStatus_BadRequest(t *testing.T) {
 func TestGetPickupPoint_OK(t *testing.T) {
 	ts := setupPassengerTestServer(t, "tenant_admin")
 	defer ts.Cleanup()
-	rid, pid, _ := createRouteWithPickup(t, ts)
+	rid, pid := createRouteWithPickup(t, ts)
 	req, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/v1/routes/"+rid.String()+"/pickup-points/"+pid.String(), nil)
 	resp, err := http.DefaultClient.Do(req)
 	require.NoError(t, err)
@@ -1444,7 +1395,7 @@ func TestGetPickupPoint_OK(t *testing.T) {
 func TestUpdatePickupPoint_ReferenceName(t *testing.T) {
 	ts := setupPassengerTestServer(t, "tenant_admin")
 	defer ts.Cleanup()
-	rid, pid, _ := createRouteWithPickup(t, ts)
+	rid, pid := createRouteWithPickup(t, ts)
 	raw, _ := json.Marshal(map[string]any{"reference_name": "Renamed"})
 	req, _ := http.NewRequest(http.MethodPut, ts.URL+"/api/v1/routes/"+rid.String()+"/pickup-points/"+pid.String(), bytes.NewReader(raw))
 	req.Header.Set("Content-Type", "application/json")
@@ -1458,7 +1409,7 @@ func TestDeletePickupPoint_NoActivePassengers(t *testing.T) {
 	ts := setupPassengerTestServer(t, "tenant_admin")
 	defer ts.Cleanup()
 	ctx := context.Background()
-	rid, _, _ := createRouteWithPickup(t, ts)
+	rid, _ := createRouteWithPickup(t, ts)
 	orphan := uuid.New()
 	_, err := ts.Pool.Exec(ctx,
 		`INSERT INTO pickup_points (id, tenant_id, route_id, sequence_order, reference_name, lat, lng)
@@ -1475,8 +1426,8 @@ func TestDeletePickupPoint_NoActivePassengers(t *testing.T) {
 func TestPatchPassengerStatus_Inactive(t *testing.T) {
 	ts := setupPassengerTestServer(t, "tenant_admin")
 	defer ts.Cleanup()
-	rid, pid, cid := createRouteWithPickup(t, ts)
-	passID := createPassengerOn(t, ts.URL, rid, pid, cid, "Inativar")
+	_, pid := createRouteWithPickup(t, ts)
+	passID := createPassengerOn(t, ts.URL, pid, "Inativar")
 	raw, _ := json.Marshal(map[string]any{"status": "inactive"})
 	req, _ := http.NewRequest(http.MethodPatch, ts.URL+"/api/v1/passengers/"+passID.String(), bytes.NewReader(raw))
 	req.Header.Set("Content-Type", "application/json")
@@ -1486,14 +1437,14 @@ func TestPatchPassengerStatus_Inactive(t *testing.T) {
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 }
 
-func seedPassengerUserLinked(t *testing.T, pool *pgxpool.Pool, tenantID, userID, clientID, routeID, pickupID uuid.UUID) uuid.UUID {
+func seedPassengerUserLinked(t *testing.T, pool *pgxpool.Pool, tenantID, userID, routeID, pickupID uuid.UUID) uuid.UUID {
 	t.Helper()
 	ctx := context.Background()
 	passID := uuid.New()
 	_, err := pool.Exec(ctx,
-		`INSERT INTO passengers (id, tenant_id, user_id, client_id, route_id, pickup_point_id, name, residential_street, residential_city, residential_state, status, geocode_quality)
+		`INSERT INTO passengers (id, tenant_id, user_id, route_id, pickup_point_id, name, residential_street, residential_city, residential_state, status, geocode_quality)
 		 VALUES ($1,$2,$3,$4,$5,$6,'Self','R','C','SP','active','none')`,
-		passID, tenantID, userID, clientID, routeID, pickupID,
+		passID, tenantID, userID, routeID, pickupID,
 	)
 	require.NoError(t, err)
 	return passID
@@ -1537,12 +1488,12 @@ func TestGetMyRouteStatus_PassengerRole_ActiveExecution(t *testing.T) {
 	ts := setupPassengerTestServer(t, "passenger")
 	defer ts.Cleanup()
 	ctx := context.Background()
-	rid, pid, cid := createRouteWithPickup(t, ts)
+	rid, pid := createRouteWithPickup(t, ts)
 
 	var vehicleID, driverID uuid.UUID
 	require.NoError(t, ts.Pool.QueryRow(ctx, `SELECT vehicle_id, driver_id FROM routes WHERE id = $1`, rid).Scan(&vehicleID, &driverID))
 
-	passID := seedPassengerUserLinked(t, ts.Pool, ts.TenantID, ts.AdminUID, cid, rid, pid)
+	passID := seedPassengerUserLinked(t, ts.Pool, ts.TenantID, ts.AdminUID, rid, pid)
 	_ = seedInProgressRouteExecution(t, ts.Pool, ts.TenantID, rid, vehicleID, driverID, passID)
 
 	req, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/v1/passengers/me/route-status", nil)
@@ -1562,10 +1513,10 @@ func TestGetMyRouteStatus_PassengerRole_ActiveExecution(t *testing.T) {
 func TestListPassengers_SearchAndFilters(t *testing.T) {
 	ts := setupPassengerTestServer(t, "tenant_admin")
 	defer ts.Cleanup()
-	rid, pid, cid := createRouteWithPickup(t, ts)
-	_ = createPassengerOn(t, ts.URL, rid, pid, cid, "BuscaUnica")
+	rid, pid := createRouteWithPickup(t, ts)
+	_ = createPassengerOn(t, ts.URL, pid, "BuscaUnica")
 
-	req, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/v1/passengers?page=1&per_page=20&status=active&has_route=true&has_pickup_point=true&q=BuscaUnica&client_id="+cid.String()+"&route_id="+rid.String(), nil)
+	req, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/v1/passengers?page=1&per_page=20&status=active&has_route=true&has_pickup_point=true&q=BuscaUnica&route_id="+rid.String(), nil)
 	resp, err := http.DefaultClient.Do(req)
 	require.NoError(t, err)
 	defer resp.Body.Close()
@@ -1578,20 +1529,14 @@ func TestListPassengers_SearchAndFilters(t *testing.T) {
 }
 
 func TestListPassengers_InvalidClientID(t *testing.T) {
-	ts := setupPassengerTestServer(t, "tenant_admin")
-	defer ts.Cleanup()
-	req, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/v1/passengers?page=1&per_page=20&client_id=not-a-uuid", nil)
-	resp, err := http.DefaultClient.Do(req)
-	require.NoError(t, err)
-	defer resp.Body.Close()
-	require.Equal(t, http.StatusBadRequest, resp.StatusCode)
+	t.Skip("client_id filter removed")
 }
 
 func TestPatchPassengerStatus_ReactivateActive(t *testing.T) {
 	ts := setupPassengerTestServer(t, "tenant_admin")
 	defer ts.Cleanup()
-	rid, pid, cid := createRouteWithPickup(t, ts)
-	passID := createPassengerOn(t, ts.URL, rid, pid, cid, "Reativar")
+	_, pid := createRouteWithPickup(t, ts)
+	passID := createPassengerOn(t, ts.URL, pid, "Reativar")
 
 	raw, _ := json.Marshal(map[string]any{"status": "inactive"})
 	req, _ := http.NewRequest(http.MethodPatch, ts.URL+"/api/v1/passengers/"+passID.String(), bytes.NewReader(raw))
@@ -1613,8 +1558,8 @@ func TestPatchPassengerStatus_ReactivateActive(t *testing.T) {
 func TestPatchPickupPoint_InvalidPickupID(t *testing.T) {
 	ts := setupPassengerTestServer(t, "tenant_admin")
 	defer ts.Cleanup()
-	rid, pid, cid := createRouteWithPickup(t, ts)
-	passID := createPassengerOn(t, ts.URL, rid, pid, cid, "BadPatch")
+	_, pid := createRouteWithPickup(t, ts)
+	passID := createPassengerOn(t, ts.URL, pid, "BadPatch")
 
 	raw, _ := json.Marshal(map[string]any{"pickup_point_id": "not-uuid"})
 	req, _ := http.NewRequest(http.MethodPatch, ts.URL+"/api/v1/passengers/"+passID.String()+"/pickup-point", bytes.NewReader(raw))
@@ -1628,8 +1573,8 @@ func TestPatchPickupPoint_InvalidPickupID(t *testing.T) {
 func TestMovePassengerToRoute_InvalidTargetRoute(t *testing.T) {
 	ts := setupPassengerTestServer(t, "tenant_admin")
 	defer ts.Cleanup()
-	rid, pid, cid := createRouteWithPickup(t, ts)
-	passID := createPassengerOn(t, ts.URL, rid, pid, cid, "MoveBad")
+	rid, pid := createRouteWithPickup(t, ts)
+	passID := createPassengerOn(t, ts.URL, pid, "MoveBad")
 
 	raw, _ := json.Marshal(map[string]any{"target_route_id": "bad", "pickup_point_id": pid.String()})
 	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/passengers/"+passID.String()+"/move-route", bytes.NewReader(raw))
@@ -1644,9 +1589,9 @@ func TestMovePassengerToRoute_InvalidTargetRoute(t *testing.T) {
 func TestMovePassengerToRoute_InvalidPickupID(t *testing.T) {
 	ts := setupPassengerTestServer(t, "tenant_admin")
 	defer ts.Cleanup()
-	rid, pid, cid := createRouteWithPickup(t, ts)
-	passID := createPassengerOn(t, ts.URL, rid, pid, cid, "MoveBadPickup")
-	rid2, _ := createSecondRouteWithSameClient(t, ts.Pool, ts.TenantID, cid)
+	rid, pid := createRouteWithPickup(t, ts)
+	passID := createPassengerOn(t, ts.URL, pid, "MoveBadPickup")
+	rid2, _ := createSecondRouteWithSameClient(t, ts.Pool, ts.TenantID)
 
 	raw, _ := json.Marshal(map[string]any{"target_route_id": rid2.String(), "pickup_point_id": "bad-id"})
 	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/passengers/"+passID.String()+"/move-route", bytes.NewReader(raw))
@@ -1661,8 +1606,8 @@ func TestMovePassengerToRoute_InvalidPickupID(t *testing.T) {
 func TestUpdatePassenger_GeocodeQualityAndNotes(t *testing.T) {
 	ts := setupPassengerTestServer(t, "tenant_admin")
 	defer ts.Cleanup()
-	rid, pid, cid := createRouteWithPickup(t, ts)
-	passID := createPassengerOn(t, ts.URL, rid, pid, cid, "FullUpdate")
+	_, pid := createRouteWithPickup(t, ts)
+	passID := createPassengerOn(t, ts.URL, pid, "FullUpdate")
 
 	notes := "obs"
 	gq := "partial"
@@ -1683,7 +1628,7 @@ func TestReorderPickupPoints_WrongLength(t *testing.T) {
 	ts := setupPassengerTestServer(t, "tenant_admin")
 	defer ts.Cleanup()
 	ctx := context.Background()
-	rid, pid1, _ := createRouteWithPickup(t, ts)
+	rid, pid1 := createRouteWithPickup(t, ts)
 
 	pid2 := uuid.New()
 	_, err := ts.Pool.Exec(ctx,
@@ -1726,16 +1671,15 @@ func TestPatchPassengerStatus_InvalidJSON(t *testing.T) {
 func TestListPickups_EmptyRoute(t *testing.T) {
 	ts := setupPassengerTestServer(t, "tenant_admin")
 	defer ts.Cleanup()
-	clientID := seedClient(t, ts.Pool, ts.TenantID, "77888999000155")
 	uid := seedUser(t, ts.Pool, ts.TenantID)
 	vid := seedVehicle(t, ts.Pool, ts.TenantID, "EMP1D23", 5)
 	did := seedDriver(t, ts.Pool, ts.TenantID, uid)
 	routeID := uuid.New()
 	ic := fmt.Sprintf("R-empty-%s", strings.ReplaceAll(routeID.String(), "-", ""))
 	_, err := ts.Pool.Exec(context.Background(),
-		`INSERT INTO routes (id, tenant_id, client_id, vehicle_id, driver_id, internal_code, code, name, arrival_deadline, status, operational_status)
+		`INSERT INTO routes (id, tenant_id, vehicle_id, driver_id, internal_code, code, name, arrival_deadline, status, operational_status)
 		 VALUES ($1,$2,$3,$4,$5,$6,'RT-E','Empty','08:00:00','draft','inactive')`,
-		routeID, ts.TenantID, clientID, vid, did, ic,
+		routeID, ts.TenantID, vid, did, ic,
 	)
 	require.NoError(t, err)
 
@@ -1749,8 +1693,8 @@ func TestListPickups_EmptyRoute(t *testing.T) {
 func TestGetMyRouteStatus_PassengerRole_NoActiveExecution(t *testing.T) {
 	ts := setupPassengerTestServer(t, "passenger")
 	defer ts.Cleanup()
-	rid, pid, cid := createRouteWithPickup(t, ts)
-	_ = seedPassengerUserLinked(t, ts.Pool, ts.TenantID, ts.AdminUID, cid, rid, pid)
+	rid, pid := createRouteWithPickup(t, ts)
+	_ = seedPassengerUserLinked(t, ts.Pool, ts.TenantID, ts.AdminUID, rid, pid)
 
 	req, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/v1/passengers/me/route-status", nil)
 	resp, err := http.DefaultClient.Do(req)
@@ -1769,11 +1713,11 @@ func TestGetMyRouteStatus_PassengerRole_NoActiveExecution(t *testing.T) {
 func TestCreatePassenger_DuplicateDocument_Conflict(t *testing.T) {
 	ts := setupPassengerTestServer(t, "tenant_admin")
 	defer ts.Cleanup()
-	rid, pid, cid := createRouteWithPickup(t, ts)
+	rid, pid := createRouteWithPickup(t, ts)
 	doc := "390.533.447-05"
 
 	body := map[string]any{
-		"name": "Primeiro", "client_id": cid.String(), "pickup_point_id": pid.String(), "document": doc,
+		"name": "Primeiro", "pickup_point_id": pid.String(), "document": doc,
 		"residential_street": "R", "residential_city": "C", "residential_state": "SP",
 	}
 	raw, _ := json.Marshal(body)
@@ -1798,10 +1742,10 @@ func TestCreatePassenger_DuplicateDocument_Conflict(t *testing.T) {
 func TestCreatePassenger_InvalidRouteID(t *testing.T) {
 	ts := setupPassengerTestServer(t, "tenant_admin")
 	defer ts.Cleanup()
-	_, pid, cid := createRouteWithPickup(t, ts)
+	_, pid := createRouteWithPickup(t, ts)
 
 	body := map[string]any{
-		"name": "BadRoute", "client_id": cid.String(), "pickup_point_id": pid.String(), "route_id": "not-uuid",
+		"name": "BadRoute", "pickup_point_id": pid.String(), "route_id": "not-uuid",
 		"residential_street": "R", "residential_city": "C", "residential_state": "SP",
 	}
 	raw, _ := json.Marshal(body)
@@ -1816,7 +1760,7 @@ func TestCreatePassenger_InvalidRouteID(t *testing.T) {
 func TestUpdatePickupPoint_LatLng(t *testing.T) {
 	ts := setupPassengerTestServer(t, "tenant_admin")
 	defer ts.Cleanup()
-	rid, pid, _ := createRouteWithPickup(t, ts)
+	rid, pid := createRouteWithPickup(t, ts)
 	raw, _ := json.Marshal(map[string]any{"lat": -23.551, "lng": -46.641, "address_description": "Esquina"})
 	req, _ := http.NewRequest(http.MethodPut, ts.URL+"/api/v1/routes/"+rid.String()+"/pickup-points/"+pid.String(), bytes.NewReader(raw))
 	req.Header.Set("Content-Type", "application/json")
@@ -1839,9 +1783,9 @@ func TestListPassengers_InvalidHasRouteValue(t *testing.T) {
 func TestCreatePassenger_InvalidPickupPointID(t *testing.T) {
 	ts := setupPassengerTestServer(t, "tenant_admin")
 	defer ts.Cleanup()
-	_, _, cid := createRouteWithPickup(t, ts)
+	createRouteWithPickup(t, ts)
 	body := map[string]any{
-		"name": "BadPickup", "client_id": cid.String(), "pickup_point_id": "not-uuid",
+		"name": "BadPickup", "pickup_point_id": "not-uuid",
 		"residential_street": "R", "residential_city": "C", "residential_state": "SP",
 	}
 	raw, _ := json.Marshal(body)
@@ -1864,18 +1808,5 @@ func TestListPassengers_InvalidRouteID(t *testing.T) {
 }
 
 func TestCreatePassenger_InvalidClientID(t *testing.T) {
-	ts := setupPassengerTestServer(t, "tenant_admin")
-	defer ts.Cleanup()
-	_, pid, _ := createRouteWithPickup(t, ts)
-	body := map[string]any{
-		"name": "BadClient", "client_id": "not-uuid", "pickup_point_id": pid.String(),
-		"residential_street": "R", "residential_city": "C", "residential_state": "SP",
-	}
-	raw, _ := json.Marshal(body)
-	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/passengers", bytes.NewReader(raw))
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := http.DefaultClient.Do(req)
-	require.NoError(t, err)
-	defer resp.Body.Close()
-	require.Equal(t, http.StatusBadRequest, resp.StatusCode)
+	t.Skip("client_id removed from passenger creation")
 }

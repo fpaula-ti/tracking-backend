@@ -34,11 +34,11 @@ func SeverityFromOccupancy(pct float64, th Thresholds) Severity {
 	}
 }
 
-func SeverityFromCostRatio(ratio float64) Severity {
+func SeverityFromKmPerLiterRatio(ratio float64) Severity {
 	switch {
-	case ratio >= 2.0:
+	case ratio <= 0.5:
 		return SeverityCritical
-	case ratio >= 1.5:
+	case ratio <= 0.67:
 		return SeverityWarning
 	default:
 		return SeverityInfo

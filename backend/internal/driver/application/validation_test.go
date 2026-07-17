@@ -6,26 +6,27 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestValidateBaseCoordinates_BothOrNeither(t *testing.T) {
-	lat := 1.0
-	lng := 2.0
-	require.Error(t, ValidateBaseCoordinates(&lat, nil))
-	require.Error(t, ValidateBaseCoordinates(nil, &lng))
-	require.NoError(t, ValidateBaseCoordinates(nil, nil))
-	require.NoError(t, ValidateBaseCoordinates(&lat, &lng))
+func TestValidateCPF(t *testing.T) {
+	require.NoError(t, ValidateCPF("52998224725"))
+	require.NoError(t, ValidateCPF("529.982.247-25"))
+	require.Error(t, ValidateCPF("123"))
+	require.Error(t, ValidateCPF(""))
 }
 
-func TestValidateBaseCoordinates_Ranges(t *testing.T) {
-	lat := 91.0
-	lng := 0.0
-	require.Error(t, ValidateBaseCoordinates(&lat, &lng))
-	lat = 0
-	lng = 200
-	require.Error(t, ValidateBaseCoordinates(&lat, &lng))
+func TestValidateEmail(t *testing.T) {
+	require.NoError(t, ValidateEmail("driver@test.com"))
+	require.Error(t, ValidateEmail(""))
+	require.Error(t, ValidateEmail("not-an-email"))
 }
 
-func TestValidateYearMonthFormat(t *testing.T) {
-	require.NoError(t, ValidateYearMonthFormat("2026-04"))
-	require.Error(t, ValidateYearMonthFormat("2026-13"))
-	require.Error(t, ValidateYearMonthFormat("202604"))
+func TestValidateDriverPhone(t *testing.T) {
+	phone, err := ValidateDriverPhone("11987654321")
+	require.NoError(t, err)
+	require.Equal(t, "5511987654321", phone)
+
+	_, err = ValidateDriverPhone("")
+	require.Error(t, err)
+
+	_, err = ValidateDriverPhone("123")
+	require.Error(t, err)
 }

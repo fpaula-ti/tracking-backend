@@ -19,7 +19,7 @@ type GenerateRoutesUseCase struct {
 	store    domain.RouteGenerationStore
 	engine   domain.RouteGenerationEngine
 	pass     domain.PassengerReader
-	client   domain.ClientReader
+	tenantDest domain.TenantDestinationReader
 	vehicle  domain.VehicleReader
 	driver   domain.DriverReader
 	contract domain.ContractMotorReader
@@ -33,7 +33,7 @@ func NewGenerateRoutesUseCase(
 	store domain.RouteGenerationStore,
 	engine domain.RouteGenerationEngine,
 	pass domain.PassengerReader,
-	client domain.ClientReader,
+	client domain.TenantDestinationReader,
 	vehicle domain.VehicleReader,
 	driver domain.DriverReader,
 	contract domain.ContractMotorReader,
@@ -41,7 +41,7 @@ func NewGenerateRoutesUseCase(
 	binder domain.ProposalPassengerBinder,
 ) *GenerateRoutesUseCase {
 	return &GenerateRoutesUseCase{
-		repo: repo, store: store, engine: engine, pass: pass, client: client,
+		repo: repo, store: store, engine: engine, pass: pass, tenantDest: client,
 		vehicle: vehicle, driver: driver, contract: contract, routes: routes, binder: binder,
 	}
 }
@@ -50,7 +50,6 @@ func NewGenerateRoutesUseCase(
 type GenerateRoutesInput struct {
 	TenantID     uuid.UUID
 	UserID       uuid.UUID
-	ClientID     uuid.UUID
 	Mode         domain.GenerateMode
 	PassengerIDs []uuid.UUID
 	VehicleID    *uuid.UUID
@@ -75,7 +74,7 @@ func (uc *GenerateRoutesUseCase) Execute(ctx context.Context, in GenerateRoutesI
 	if len(in.PassengerIDs) == 0 {
 		return GenerateRoutesOutput{}, &domain.NoPassengersSelectedError{}
 	}
-	eligible, err := uc.pass.ListMotorEligiblePassengers(ctx, in.TenantID, in.ClientID, in.PassengerIDs)
+	eligible, err := uc.pass.ListMotorEligiblePassengers(ctx, in.TenantID, in.PassengerIDs)
 	if err != nil {
 		return GenerateRoutesOutput{}, err
 	}
@@ -83,7 +82,7 @@ func (uc *GenerateRoutesUseCase) Execute(ctx context.Context, in GenerateRoutesI
 		return GenerateRoutesOutput{}, &domain.NoGeocodedPassengersError{}
 	}
 
-	routeCount, err := uc.routes.CountActiveRoutesByClient(ctx, in.TenantID, in.ClientID)
+	routeCount, err := uc.routes.CountActiveRoutesByTenant(ctx, in.TenantID)
 	if err != nil {
 		return GenerateRoutesOutput{}, err
 	}
@@ -91,22 +90,22 @@ func (uc *GenerateRoutesUseCase) Execute(ctx context.Context, in GenerateRoutesI
 		return GenerateRoutesOutput{}, &domain.RedistributeNoRoutesError{}
 	}
 
-	vid, did, deadline, err := uc.repo.GetLatestRouteVehicleDriverDeadline(ctx, in.TenantID, in.ClientID)
+	vid, did, deadline, err := uc.repo.GetLatestRouteVehicleDriverDeadline(ctx, in.TenantID)
 	if err != nil {
 		return GenerateRoutesOutput{}, err
 	}
 	if in.VehicleID != nil {
 		vid = *in.VehicleID
 	}
-	if err := validateRouteAssignments(ctx, in.TenantID, in.ClientID, vid, did, uc.repo, uc.vehicle, uc.driver, uc.client); err != nil {
+	if err := validateRouteAssignments(ctx, in.TenantID, vid, did, uc.repo, uc.vehicle, uc.driver, uc.tenantDest); err != nil {
 		return GenerateRoutesOutput{}, err
 	}
-	lat, lng, st, err := uc.client.GetClientDestination(ctx, in.TenantID, in.ClientID)
+	lat, lng, st, err := uc.tenantDest.GetDestination(ctx, in.TenantID)
 	if err != nil {
 		return GenerateRoutesOutput{}, err
 	}
 	if strings.TrimSpace(st) != "active" {
-		return GenerateRoutesOutput{}, &domain.ClientInactiveError{}
+		return GenerateRoutesOutput{}, &domain.TenantSuspendedError{}
 	}
 
 	capacity, category, _, err := uc.vehicle.GetVehicleCapacityCategoryAndStatus(ctx, in.TenantID, vid)
@@ -114,7 +113,7 @@ func (uc *GenerateRoutesUseCase) Execute(ctx context.Context, in GenerateRoutesI
 		return GenerateRoutesOutput{}, err
 	}
 
-	contractInfo, err := uc.contract.GetActiveContractForClient(ctx, in.TenantID, in.ClientID)
+	contractInfo, err := uc.contract.GetActiveContractForTenant(ctx, in.TenantID)
 	if err != nil {
 		return GenerateRoutesOutput{}, err
 	}
@@ -124,7 +123,7 @@ func (uc *GenerateRoutesUseCase) Execute(ctx context.Context, in GenerateRoutesI
 
 	var existing []domain.MotorExistingRoute
 	if in.Mode == domain.GenerateModeRedistribute {
-		existing, err = uc.routes.ListRedistributeSlots(ctx, in.TenantID, in.ClientID)
+		existing, err = uc.routes.ListRedistributeSlots(ctx, in.TenantID)
 		if err != nil {
 			return GenerateRoutesOutput{}, err
 		}
@@ -133,7 +132,6 @@ func (uc *GenerateRoutesUseCase) Execute(ctx context.Context, in GenerateRoutesI
 	engineIn := domain.RouteGenerationEngineInput{
 		Mode:            in.Mode,
 		TenantID:        in.TenantID,
-		ClientID:        in.ClientID,
 		VehicleID:       vid,
 		DriverID:        did,
 		ArrivalDeadline: deadline,
@@ -156,7 +154,6 @@ func (uc *GenerateRoutesUseCase) Execute(ctx context.Context, in GenerateRoutesI
 	exec := domain.RouteGenerationExecution{
 		ID:        uuid.New(),
 		TenantID:  in.TenantID,
-		ClientID:  &in.ClientID,
 		CreatedBy: in.UserID,
 		Status:    domain.RouteGenerationExecutionPending,
 	}
@@ -164,7 +161,7 @@ func (uc *GenerateRoutesUseCase) Execute(ctx context.Context, in GenerateRoutesI
 		return GenerateRoutesOutput{}, err
 	}
 
-	slug, _, err := uc.client.GetSlugAndStatus(ctx, in.TenantID, in.ClientID)
+	slug, _, err := uc.tenantDest.GetSlugAndStatus(ctx, in.TenantID)
 	if err != nil {
 		return GenerateRoutesOutput{}, err
 	}
@@ -180,7 +177,7 @@ func (uc *GenerateRoutesUseCase) Execute(ctx context.Context, in GenerateRoutesI
 			continue
 		}
 
-		seq, err := uc.repo.NextInternalCodeSequence(ctx, in.TenantID, in.ClientID)
+		seq, err := uc.repo.NextInternalCodeSequence(ctx, in.TenantID)
 		if err != nil {
 			return GenerateRoutesOutput{}, err
 		}
@@ -196,7 +193,6 @@ func (uc *GenerateRoutesUseCase) Execute(ctx context.Context, in GenerateRoutesI
 		rt := &domain.Route{
 			ID:                uuid.New(),
 			TenantID:          in.TenantID,
-			ClientID:          in.ClientID,
 			VehicleID:         p.VehicleID,
 			DriverID:          p.DriverID,
 			InternalCode:      internalCode,

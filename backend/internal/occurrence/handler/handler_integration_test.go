@@ -8,8 +8,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
-	"runtime"
 	"testing"
 	"time"
 
@@ -24,6 +22,7 @@ import (
 	occinfra "github.com/FlavioVilaca/tracking/internal/occurrence/infrastructure"
 	"github.com/FlavioVilaca/tracking/internal/platform/integrationtest"
 	"github.com/FlavioVilaca/tracking/internal/platform/middleware"
+	"github.com/FlavioVilaca/tracking/internal/routeexecution/testfixtures"
 )
 
 type allowAllPerm struct{}
@@ -70,7 +69,7 @@ func TestOccurrence_CreateAndClose(t *testing.T) {
 		"title":       "Pane no eixo traseiro",
 		"description": "Paragem não planeada durante operação",
 		"severity":    "high",
-		"category":    "mechanical",
+		"category":    "delay",
 		"reported_at": time.Now().UTC().Format(time.RFC3339Nano),
 	}
 	res := postJSON(t, srv.URL+"/api/v1/occurrences", body)
@@ -109,25 +108,7 @@ func startDB(t *testing.T, ctx context.Context) (*pgxpool.Pool, testcontainers.C
 }
 
 func applyMigrations(ctx context.Context, pool *pgxpool.Pool) error {
-	files := []string{
-		"0001_create_tenants.up.sql",
-		"0002_create_auth_tables.up.sql",
-		"0005_create_clients_tables.up.sql",
-		"0006_create_vehicles_tables.up.sql",
-		"0007_create_drivers_tables.up.sql",
-		"0026_create_operational_cost_events.up.sql",
-		"0050_create_occurrences.up.sql",
-		"0051_create_occurrence_evidences_status_changes.up.sql",
-		"0052_seed_occurrence_permissions.up.sql",
-		"0053_operational_cost_occurrence_id_idx.up.sql",
-	}
-	_, current, _, _ := runtime.Caller(0)
-	root := filepath.Clean(filepath.Join(filepath.Dir(current), "..", "..", "..", ".."))
-	paths := make([]string, 0, len(files))
-	for _, f := range files {
-		paths = append(paths, filepath.Join(root, "backend", "db", "migrations", f))
-	}
-	return integrationtest.ApplyMigrations(ctx, pool, paths)
+	return integrationtest.ApplyMigrations(ctx, pool, testfixtures.MigrationPathsRelative())
 }
 
 func seedTenant(t *testing.T, pool *pgxpool.Pool) uuid.UUID {

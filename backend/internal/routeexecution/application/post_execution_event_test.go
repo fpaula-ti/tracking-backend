@@ -281,8 +281,8 @@ func TestPostExecutionEvent_idempotentReplay(t *testing.T) {
 	t.Parallel()
 	tid := uuid.New()
 	uid := uuid.New()
-	ex := baseExec(tid, uuid.New(), uuid.New(), uuid.New(), rexecd.ExecPlanned)
 	cid := uuid.New()
+	ex := baseExec(tid, uuid.New(), uuid.New(), uuid.New(), rexecd.ExecPlanned)
 	prev := &rexecd.ExecutionEvent{
 		ID:               uuid.New(),
 		TenantID:         tid,
@@ -314,9 +314,9 @@ func TestPostExecutionEvent_idempotent_conflictDifferentExec(t *testing.T) {
 	t.Parallel()
 	tid := uuid.New()
 	uid := uuid.New()
+	cid := uuid.New()
 	ex := baseExec(tid, uuid.New(), uuid.New(), uuid.New(), rexecd.ExecPlanned)
 	other := uuid.New()
-	cid := uuid.New()
 	prev := &rexecd.ExecutionEvent{
 		ID:               uuid.New(),
 		TenantID:         tid,

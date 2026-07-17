@@ -90,8 +90,8 @@ ORDER BY scheduled_implement_on ASC, created_at ASC;
 INSERT INTO route_simulation_results (
     id, tenant_id, simulation_id,
     km_before, km_after,
-    estimated_cost_before, estimated_cost_after,
-    estimated_savings, confidence_interval_pct,
+    estimated_liters_before, estimated_liters_after,
+    estimated_liters_saved, confidence_interval_pct,
     proposed_routes, map_comparative_data, disclaimers
 ) VALUES (
     $1, $2, $3,
@@ -103,9 +103,9 @@ INSERT INTO route_simulation_results (
 ON CONFLICT (simulation_id) DO UPDATE SET
     km_before = EXCLUDED.km_before,
     km_after = EXCLUDED.km_after,
-    estimated_cost_before = EXCLUDED.estimated_cost_before,
-    estimated_cost_after = EXCLUDED.estimated_cost_after,
-    estimated_savings = EXCLUDED.estimated_savings,
+    estimated_liters_before = EXCLUDED.estimated_liters_before,
+    estimated_liters_after = EXCLUDED.estimated_liters_after,
+    estimated_liters_saved = EXCLUDED.estimated_liters_saved,
     confidence_interval_pct = EXCLUDED.confidence_interval_pct,
     proposed_routes = EXCLUDED.proposed_routes,
     map_comparative_data = EXCLUDED.map_comparative_data,
@@ -113,8 +113,8 @@ ON CONFLICT (simulation_id) DO UPDATE SET
 RETURNING
     id, tenant_id, simulation_id,
     km_before, km_after,
-    estimated_cost_before, estimated_cost_after,
-    estimated_savings, confidence_interval_pct,
+    estimated_liters_before, estimated_liters_after,
+    estimated_liters_saved, confidence_interval_pct,
     proposed_routes, map_comparative_data, disclaimers,
     proposal_pdf_internal_s3_key, proposal_pdf_factory_s3_key,
     created_at;
@@ -123,8 +123,8 @@ RETURNING
 SELECT
     id, tenant_id, simulation_id,
     km_before, km_after,
-    estimated_cost_before, estimated_cost_after,
-    estimated_savings, confidence_interval_pct,
+    estimated_liters_before, estimated_liters_after,
+    estimated_liters_saved, confidence_interval_pct,
     proposed_routes, map_comparative_data, disclaimers,
     proposal_pdf_internal_s3_key, proposal_pdf_factory_s3_key,
     created_at

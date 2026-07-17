@@ -4,7 +4,6 @@ package infrastructure_test
 
 import (
 	"context"
-	"os"
 	"testing"
 	"time"
 
@@ -14,6 +13,7 @@ import (
 	"github.com/testcontainers/testcontainers-go/modules/postgres"
 
 	"github.com/FlavioVilaca/tracking/internal/identity/infrastructure"
+	"github.com/FlavioVilaca/tracking/internal/routeexecution/testfixtures"
 )
 
 func TestInMemoryPermissionCache_Reload_seesNewRoleFromDB(t *testing.T) {
@@ -44,15 +44,7 @@ func TestInMemoryPermissionCache_Reload_seesNewRoleFromDB(t *testing.T) {
 	}
 	require.NoError(t, pingErr, "could not connect to test postgres after retries")
 
-	for _, f := range []string{
-		"../../../db/migrations/0001_create_tenants.up.sql",
-		"../../../db/migrations/0002_create_auth_tables.up.sql",
-	} {
-		sqlBytes, err := os.ReadFile(f)
-		require.NoError(t, err, "read migration %s", f)
-		_, err = pool.Exec(ctx, string(sqlBytes))
-		require.NoError(t, err, "apply migration %s", f)
-	}
+	require.NoError(t, testfixtures.ApplyTrackingMigrations(ctx, pool))
 
 	cache := infrastructure.NewInMemoryPermissionCache(pool)
 	require.NoError(t, cache.Load(ctx))

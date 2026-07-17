@@ -1,35 +1,55 @@
 package application
 
 import (
-	"regexp"
+	"net/mail"
 	"strings"
+	"unicode"
 
 	"github.com/FlavioVilaca/tracking/internal/driver/domain"
+	tenantdomain "github.com/FlavioVilaca/tracking/internal/tenant/domain"
 )
 
-var yearMonthRe = regexp.MustCompile(`^\d{4}-(0[1-9]|1[0-2])$`)
-
-// ValidateBaseCoordinates enforces both-or-neither and ranges (dados-gestao-motoristas.md application rules).
-func ValidateBaseCoordinates(baseLat, baseLng *float64) error {
-	if (baseLat == nil) != (baseLng == nil) {
-		return &domain.ValidationError{Field: "base_lat", Rule: "pair", Message: "base_lat and base_lng must both be set or both omitted"}
-	}
-	if baseLat == nil {
-		return nil
-	}
-	if *baseLat < -90 || *baseLat > 90 {
-		return &domain.ValidationError{Field: "base_lat", Rule: "range", Message: "base_lat must be between -90 and 90"}
-	}
-	if *baseLng < -180 || *baseLng > 180 {
-		return &domain.ValidationError{Field: "base_lng", Rule: "range", Message: "base_lng must be between -180 and 180"}
+// ValidateCPF checks that document is exactly 11 digits (CPF storage format).
+func ValidateCPF(document string) error {
+	d := digitsOnly(document)
+	if len(d) != 11 {
+		return &domain.ValidationError{Field: "document", Rule: "cpf", Message: "document must be 11 digits (CPF)"}
 	}
 	return nil
 }
 
-// ValidateYearMonthFormat checks YYYY-MM against the same regex as the DB CHECK.
-func ValidateYearMonthFormat(ym string) error {
-	if !yearMonthRe.MatchString(strings.TrimSpace(ym)) {
-		return &domain.ValidationError{Field: "year_month", Rule: "format", Message: "year_month must match YYYY-MM"}
+// ValidateEmail checks a non-empty RFC5322-ish email address.
+func ValidateEmail(email string) error {
+	email = strings.TrimSpace(email)
+	if email == "" {
+		return &domain.ValidationError{Field: "email", Rule: "required", Message: "email is required"}
+	}
+	if _, err := mail.ParseAddress(email); err != nil {
+		return &domain.ValidationError{Field: "email", Rule: "format", Message: "email is invalid"}
 	}
 	return nil
+}
+
+// ValidateDriverPhone normalizes and validates a Brazil phone with country code 55.
+func ValidateDriverPhone(raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", &domain.ValidationError{Field: "phone", Rule: "required", Message: "phone is required"}
+	}
+	phone, err := tenantdomain.NormalizeBrazilPhone(raw)
+	if err != nil {
+		return "", &domain.ValidationError{Field: "phone", Rule: "invalid_phone", Message: err.Error()}
+	}
+	return phone, nil
+}
+
+func digitsOnly(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	for _, r := range s {
+		if unicode.IsDigit(r) {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
 }

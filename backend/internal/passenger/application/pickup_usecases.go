@@ -104,7 +104,7 @@ func NewListPickupPointsByRouteUseCase(repo domain.PickupPointRepository, rr dom
 }
 
 func (uc *ListPickupPointsByRouteUseCase) Execute(ctx context.Context, tenantID, routeID uuid.UUID) ([]domain.PickupPoint, error) {
-	if _, _, err := uc.routeReader.GetRouteForPassengerValidation(ctx, tenantID, routeID); err != nil {
+	if _, err := uc.routeReader.GetRouteForPassengerValidation(ctx, tenantID, routeID); err != nil {
 		return nil, err
 	}
 	return uc.repo.ListByRoute(ctx, tenantID, routeID)
@@ -121,7 +121,7 @@ func NewGetPickupPointUseCase(repo domain.PickupPointRepository, rr domain.Route
 }
 
 func (uc *GetPickupPointUseCase) Execute(ctx context.Context, tenantID, routeID, pickupID uuid.UUID) (*domain.PickupPoint, error) {
-	if _, _, err := uc.routeReader.GetRouteForPassengerValidation(ctx, tenantID, routeID); err != nil {
+	if _, err := uc.routeReader.GetRouteForPassengerValidation(ctx, tenantID, routeID); err != nil {
 		return nil, err
 	}
 	pp, err := uc.repo.GetByID(ctx, tenantID, pickupID)
@@ -157,7 +157,7 @@ type UpdatePickupPointInput struct {
 }
 
 func (uc *UpdatePickupPointUseCase) Execute(ctx context.Context, in UpdatePickupPointInput) (*domain.PickupPoint, error) {
-	if _, _, err := uc.routeReader.GetRouteForPassengerValidation(ctx, in.TenantID, in.RouteID); err != nil {
+	if _, err := uc.routeReader.GetRouteForPassengerValidation(ctx, in.TenantID, in.RouteID); err != nil {
 		return nil, err
 	}
 	pp, err := uc.repo.GetByID(ctx, in.TenantID, in.PickupID)
@@ -255,7 +255,7 @@ func NewDeletePickupPointUseCase(repo domain.PickupPointRepository, pr domain.Pa
 }
 
 func (uc *DeletePickupPointUseCase) Execute(ctx context.Context, tenantID, routeID, pickupID uuid.UUID) error {
-	if _, _, err := uc.routeReader.GetRouteForPassengerValidation(ctx, tenantID, routeID); err != nil {
+	if _, err := uc.routeReader.GetRouteForPassengerValidation(ctx, tenantID, routeID); err != nil {
 		return err
 	}
 	pp, err := uc.repo.GetByID(ctx, tenantID, pickupID)
@@ -287,7 +287,7 @@ func NewReorderPickupPointsUseCase(repo domain.PickupPointRepository, rr domain.
 }
 
 func (uc *ReorderPickupPointsUseCase) Execute(ctx context.Context, tenantID, routeID uuid.UUID, orderedIDs []uuid.UUID) ([]domain.PickupPoint, error) {
-	if _, _, err := uc.routeReader.GetRouteForPassengerValidation(ctx, tenantID, routeID); err != nil {
+	if _, err := uc.routeReader.GetRouteForPassengerValidation(ctx, tenantID, routeID); err != nil {
 		return nil, err
 	}
 	all, err := uc.repo.ListByRoute(ctx, tenantID, routeID)

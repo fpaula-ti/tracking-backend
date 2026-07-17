@@ -5,7 +5,7 @@ import "errors"
 var (
 	ErrSimulationNotFound              = errors.New("simulation not found")
 	ErrInvalidTransition               = errors.New("invalid simulation status transition")
-	ErrCrossClientRoute                = errors.New("input route does not belong to client")
+	ErrRouteNotFoundForSimulation        = errors.New("input route not found for tenant")
 	ErrEmptyInputRoutes                = errors.New("at least one input route is required")
 	ErrCapacityExceeded                = errors.New("proposed route exceeds vehicle capacity")
 	ErrDiscardReasonRequired           = errors.New("discard_reason is required")

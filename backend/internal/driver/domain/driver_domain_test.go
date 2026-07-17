@@ -22,9 +22,6 @@ func TestDomainErrors_ErrorMessages(t *testing.T) {
 
 	assert.Equal(t, "driver not found", (&domain.DriverNotFoundError{}).Error())
 	assert.Equal(t, "duplicate driver document for tenant", (&domain.DuplicateDriverDocumentError{}).Error())
-	assert.Equal(t, "monthly cost not found", (&domain.MonthlyCostNotFoundError{}).Error())
-	assert.Equal(t, "monthly cost already superseded", (&domain.MonthlyCostAlreadySupersededError{}).Error())
-	assert.Equal(t, "active monthly cost already exists for this driver and month", (&domain.MonthlyCostDuplicateActiveError{}).Error())
 }
 
 func TestInvalidDriverStatusTransitionError_Error(t *testing.T) {
@@ -48,13 +45,4 @@ func TestDriverFilterFields(t *testing.T) {
 	}
 	assert.Equal(t, tid, f.TenantID)
 	assert.Equal(t, domain.DriverStatusActive, *f.Status)
-}
-
-func TestDriverMonthlyCostFields(t *testing.T) {
-	c := domain.DriverMonthlyCost{
-		ID:        uuid.New(),
-		YearMonth: "2026-01",
-		Amount:    "100.00",
-	}
-	assert.Equal(t, "2026-01", c.YearMonth)
 }

@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
-	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -56,15 +55,26 @@ func TestKMeansCluster_assignsAllPoints(t *testing.T) {
 	assert.Equal(t, len(points), total)
 }
 
-func TestEstimateSavings_positiveDelta(t *testing.T) {
+func TestEstimateFuelImpact_positiveDelta(t *testing.T) {
 	t.Parallel()
-	savings, confidence := EstimateSavings(100, 80, decimal.NewFromFloat(2.5))
-	assert.True(t, savings.Equal(decimal.NewFromFloat(50)))
-	assert.True(t, confidence.Equal(decimal.NewFromFloat(20)))
+	litersBefore, litersAfter, litersSaved, confidence := EstimateFuelImpact(100, 80, 10)
+	assert.InDelta(t, 10.0, litersBefore, 0.001)
+	assert.InDelta(t, 8.0, litersAfter, 0.001)
+	assert.InDelta(t, 2.0, litersSaved, 0.001)
+	assert.InDelta(t, 20.0, confidence, 0.001)
 }
 
-func TestEstimateSavings_negativeDelta(t *testing.T) {
+func TestEstimateFuelImpact_negativeDelta(t *testing.T) {
 	t.Parallel()
-	savings, _ := EstimateSavings(80, 100, decimal.NewFromFloat(2.0))
-	assert.True(t, savings.Equal(decimal.NewFromFloat(-40)))
+	_, _, litersSaved, _ := EstimateFuelImpact(80, 100, 5)
+	assert.InDelta(t, -4.0, litersSaved, 0.001)
+}
+
+func TestEstimateFuelImpact_zeroKmPerLiter(t *testing.T) {
+	t.Parallel()
+	litersBefore, litersAfter, litersSaved, confidence := EstimateFuelImpact(100, 80, 0)
+	assert.Equal(t, 0.0, litersBefore)
+	assert.Equal(t, 0.0, litersAfter)
+	assert.Equal(t, 0.0, litersSaved)
+	assert.Equal(t, 0.0, confidence)
 }

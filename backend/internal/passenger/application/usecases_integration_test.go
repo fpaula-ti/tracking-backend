@@ -18,6 +18,7 @@ import (
 	"github.com/testcontainers/testcontainers-go"
 
 	platformintegrationtest "github.com/FlavioVilaca/tracking/internal/platform/integrationtest"
+	"github.com/FlavioVilaca/tracking/internal/routeexecution/testfixtures"
 	"github.com/FlavioVilaca/tracking/internal/passenger/application"
 	"github.com/FlavioVilaca/tracking/internal/passenger/domain"
 	passengerinfra "github.com/FlavioVilaca/tracking/internal/passenger/infrastructure"
@@ -31,20 +32,6 @@ var (
 	plateCounter      int32
 )
 
-var appMigrations = []string{
-	"../../../db/migrations/0001_create_tenants.up.sql",
-	"../../../db/migrations/0002_create_auth_tables.up.sql",
-	"../../../db/migrations/0003_create_credentials_tables.up.sql",
-	"../../../db/migrations/0004_create_device_token_tables.up.sql",
-	"../../../db/migrations/0005_create_clients_tables.up.sql",
-	"../../../db/migrations/0006_create_vehicles_tables.up.sql",
-	"../../../db/migrations/0007_create_drivers_tables.up.sql",
-	"../../../db/migrations/0008_create_routes_tables.up.sql",
-	"../../../db/migrations/0009_create_pickup_points_passengers.up.sql",
-	"../../../db/migrations/0024_route_proposal_bag_osrm.up.sql",
-	"../../../db/migrations/0039_passengers_route_id_pickup_lifecycle.up.sql",
-}
-
 func TestMain(m *testing.M) {
 	ctx := context.Background()
 
@@ -55,7 +42,7 @@ func TestMain(m *testing.M) {
 	}
 	sharedContainer = container
 
-	if err := platformintegrationtest.ApplyMigrations(ctx, pool, appMigrations); err != nil {
+	if err := platformintegrationtest.ApplyMigrations(ctx, pool, testfixtures.MigrationPathsRelative()); err != nil {
 		pool.Close()
 		_ = container.Terminate(ctx)
 		log.Fatalf("migrations: %v", err)
@@ -92,7 +79,7 @@ func setupAppPool(t *testing.T) (*pgxpool.Pool, func()) {
 	return sharedPool, func() {}
 }
 
-func seedAppRoute(t *testing.T, pool *pgxpool.Pool) (tenantID, clientID, routeID uuid.UUID, vehicleID uuid.UUID) {
+func seedAppRoute(t *testing.T, pool *pgxpool.Pool) (tenantID, routeID uuid.UUID, vehicleID uuid.UUID) {
 	t.Helper()
 	ctx := context.Background()
 	tenantID = uuid.New()
@@ -106,12 +93,10 @@ func seedAppRoute(t *testing.T, pool *pgxpool.Pool) (tenantID, clientID, routeID
 	_, err = pool.Exec(ctx, `INSERT INTO tenant_configs (tenant_id, min_stop_distance_m) VALUES ($1, 50)`, tenantID)
 	require.NoError(t, err)
 
-	clientID = uuid.New()
-	clientDoc := freshClientCNPJ()
+		slug := fmt.Sprintf("fab-%s", tenantID.String()[:8])
 	_, err = pool.Exec(ctx,
-		`INSERT INTO clients (id, tenant_id, name, legal_name, document, slug, address_street, address_number, address_city, address_state, address_zip, lat, lng, phone, status)
-		 VALUES ($1,$2,'C','C',$3,'c-app','Rua','100','City','SP','01310100',-23.5,-46.6,'5511972346639','active')`,
-		clientID, tenantID, clientDoc,
+		`UPDATE tenants SET slug = $2, lat = -23.5, lng = -46.6, address_street = 'Rua', address_number = '100', address_city = 'City', address_state = 'SP', address_zip = '01310100' WHERE id = $1`,
+		tenantID, slug,
 	)
 	require.NoError(t, err)
 
@@ -128,33 +113,33 @@ func seedAppRoute(t *testing.T, pool *pgxpool.Pool) (tenantID, clientID, routeID
 	routeID = uuid.New()
 	ic := "R-" + strings.ReplaceAll(routeID.String(), "-", "")
 	_, err = pool.Exec(ctx,
-		`INSERT INTO routes (id, tenant_id, client_id, vehicle_id, driver_id, internal_code, code, name, arrival_deadline, status, operational_status)
+		`INSERT INTO routes (id, tenant_id, vehicle_id, driver_id, internal_code, code, name, arrival_deadline, status, operational_status)
 		 VALUES ($1,$2,$3,$4,$5,$6,'RT-APP','R','08:00:00','draft','inactive')`,
-		routeID, tenantID, clientID, vehicleID, did, ic,
+		routeID, tenantID, vehicleID, did, ic,
 	)
 	require.NoError(t, err)
-	return tenantID, clientID, routeID, vehicleID
+	return tenantID, routeID, vehicleID
 }
 
 type appRouteReader struct{ pool *pgxpool.Pool }
 
-func (r appRouteReader) GetRouteForPassengerValidation(ctx context.Context, tenantID, routeID uuid.UUID) (uuid.UUID, uuid.UUID, error) {
-	var clientID, vehicleID uuid.UUID
-	err := r.pool.QueryRow(ctx, `SELECT client_id, vehicle_id FROM routes WHERE tenant_id = $1 AND id = $2`, tenantID, routeID).Scan(&clientID, &vehicleID)
+func (r appRouteReader) GetRouteForPassengerValidation(ctx context.Context, tenantID, routeID uuid.UUID) (uuid.UUID, error) {
+	var vehicleID uuid.UUID
+	err := r.pool.QueryRow(ctx, `SELECT vehicle_id FROM routes WHERE tenant_id = $1 AND id = $2`, tenantID, routeID).Scan(&vehicleID)
 	if err != nil {
-		return uuid.Nil, uuid.Nil, &domain.RouteNotFoundError{}
+		return uuid.Nil, &domain.RouteNotFoundError{}
 	}
-	return clientID, vehicleID, nil
+	return vehicleID, nil
 }
 
 func (r appRouteReader) GetRoutePickupAnchorContext(ctx context.Context, tenantID, routeID uuid.UUID) (*domain.RoutePickupAnchorContext, error) {
-	clientID, vehicleID, err := r.GetRouteForPassengerValidation(ctx, tenantID, routeID)
+	vehicleID, err := r.GetRouteForPassengerValidation(ctx, tenantID, routeID)
 	if err != nil {
 		return nil, err
 	}
 	var lat, lng float64
-	_ = r.pool.QueryRow(ctx, `SELECT lat, lng FROM clients c JOIN routes r ON r.client_id = c.id WHERE r.tenant_id = $1 AND r.id = $2`, tenantID, routeID).Scan(&lat, &lng)
-	return &domain.RoutePickupAnchorContext{ClientID: clientID, VehicleID: vehicleID, ClientLat: lat, ClientLng: lng}, nil
+	_ = r.pool.QueryRow(ctx, `SELECT lat, lng FROM tenants WHERE id = $1`, tenantID).Scan(&lat, &lng)
+	return &domain.RoutePickupAnchorContext{VehicleID: vehicleID, ClientLat: lat, ClientLng: lng}, nil
 }
 
 type appVehicleReader struct{ pool *pgxpool.Pool }
@@ -186,7 +171,7 @@ func TestReorderPickupPoints_Integration(t *testing.T) {
 	pool, cleanup := setupAppPool(t)
 	defer cleanup()
 	ctx := context.Background()
-	tenantID, _, routeID, _ := seedAppRoute(t, pool)
+	tenantID, routeID, _ := seedAppRoute(t, pool)
 
 	pickupRepo := passengerinfra.NewPickupPointRepository(pool)
 	p1 := uuid.New()
@@ -210,7 +195,7 @@ func TestMovePickupPoint_Integration_SameRoute(t *testing.T) {
 	pool, cleanup := setupAppPool(t)
 	defer cleanup()
 	ctx := context.Background()
-	tenantID, clientID, routeID, _ := seedAppRoute(t, pool)
+	tenantID, routeID, _ := seedAppRoute(t, pool)
 
 	p1 := uuid.New()
 	p2 := uuid.New()
@@ -229,10 +214,10 @@ func TestMovePickupPoint_Integration_SameRoute(t *testing.T) {
 	pass1 := uuid.New()
 	pass2 := uuid.New()
 	_, err = pool.Exec(ctx,
-		`INSERT INTO passengers (id, tenant_id, user_id, client_id, route_id, pickup_point_id, name, residential_street, residential_city, residential_state, status) VALUES
+		`INSERT INTO passengers (id, tenant_id, user_id, route_id, pickup_point_id, name, residential_street, residential_city, residential_state, status) VALUES
 		 ($1,$2,$3,$4,$5,$6,'M1','R','C','SP','active'),
 		 ($7,$2,$8,$4,$5,$6,'M2','R','C','SP','active')`,
-		pass1, tenantID, uid1, clientID, routeID, p1, pass2, uid2,
+		pass1, tenantID, uid1, routeID, p1, pass2, uid2,
 	)
 	require.NoError(t, err)
 
@@ -252,7 +237,7 @@ func TestDeletePickupPoint_Integration_BlocksWhenActive(t *testing.T) {
 	pool, cleanup := setupAppPool(t)
 	defer cleanup()
 	ctx := context.Background()
-	tenantID, clientID, routeID, _ := seedAppRoute(t, pool)
+	tenantID, routeID, _ := seedAppRoute(t, pool)
 	pickupID := uuid.New()
 	_, err := pool.Exec(ctx,
 		`INSERT INTO pickup_points (id, tenant_id, route_id, sequence_order, reference_name, lat, lng) VALUES ($1,$2,$3,1,'P',-23.55,-46.63)`,
@@ -263,9 +248,9 @@ func TestDeletePickupPoint_Integration_BlocksWhenActive(t *testing.T) {
 	_, err = pool.Exec(ctx, `INSERT INTO users (id, tenant_id, name, email, status) VALUES ($1,$2,'U',$3,'active')`, uid, tenantID, "del@test.com")
 	require.NoError(t, err)
 	_, err = pool.Exec(ctx,
-		`INSERT INTO passengers (id, tenant_id, user_id, client_id, route_id, pickup_point_id, name, residential_street, residential_city, residential_state, status)
+		`INSERT INTO passengers (id, tenant_id, user_id, route_id, pickup_point_id, name, residential_street, residential_city, residential_state, status)
 		 VALUES ($1,$2,$3,$4,$5,$6,'Active','R','C','SP','active')`,
-		uuid.New(), tenantID, uid, clientID, routeID, pickupID,
+		uuid.New(), tenantID, uid, routeID, pickupID,
 	)
 	require.NoError(t, err)
 

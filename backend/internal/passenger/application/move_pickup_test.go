@@ -14,22 +14,21 @@ import (
 
 func TestMovePickupPoint_SameRoute(t *testing.T) {
 	tenantID := uuid.New()
-	clientID := uuid.New()
-	routeID := uuid.New()
+		routeID := uuid.New()
 	passID := uuid.New()
 	oldPickup := uuid.New()
 	newPickup := uuid.New()
 
 	repo := newFakePassengerRepo()
 	repo.byID[passID] = &domain.Passenger{
-		ID: passID, TenantID: tenantID, ClientID: clientID, Status: domain.PassengerStatusActive,
+		ID: passID, TenantID: tenantID, Status: domain.PassengerStatusActive,
 		RouteID: &routeID, PickupPointID: &oldPickup,
 	}
 	ppRepo := &fakePickupRepo{byID: map[uuid.UUID]*domain.PickupPoint{
 		newPickup: {ID: newPickup, TenantID: tenantID, RouteID: routeID},
 	}}
 	mover := &fakeRouteMover{}
-	uc := application.NewMovePickupPointUseCase(repo, ppRepo, &fakeRouteReader{clientID: clientID, vehicleID: uuid.New()}, &fakeVehicleReader{capacity: 10}, mover)
+	uc := application.NewMovePickupPointUseCase(repo, ppRepo, &fakeRouteReader{vehicleID: uuid.New()}, &fakeVehicleReader{capacity: 10}, mover)
 
 	out, err := uc.Execute(context.Background(), tenantID, passID, newPickup)
 	require.NoError(t, err)
@@ -41,22 +40,21 @@ func TestMovePickupPoint_SameRoute(t *testing.T) {
 
 func TestMovePickupPoint_CrossRouteChecksCapacity(t *testing.T) {
 	tenantID := uuid.New()
-	clientID := uuid.New()
-	route1 := uuid.New()
+		route1 := uuid.New()
 	route2 := uuid.New()
 	passID := uuid.New()
 	newPickup := uuid.New()
 
 	repo := newFakePassengerRepo()
 	repo.byID[passID] = &domain.Passenger{
-		ID: passID, TenantID: tenantID, ClientID: clientID, Status: domain.PassengerStatusActive,
+		ID: passID, TenantID: tenantID, Status: domain.PassengerStatusActive,
 		RouteID: &route1,
 	}
 	repo.countByRoute[route2] = 5
 	ppRepo := &fakePickupRepo{byID: map[uuid.UUID]*domain.PickupPoint{
 		newPickup: {ID: newPickup, TenantID: tenantID, RouteID: route2},
 	}}
-	uc := application.NewMovePickupPointUseCase(repo, ppRepo, &fakeRouteReader{clientID: clientID, vehicleID: uuid.New()}, &fakeVehicleReader{capacity: 5}, &fakeRouteMover{})
+	uc := application.NewMovePickupPointUseCase(repo, ppRepo, &fakeRouteReader{vehicleID: uuid.New()}, &fakeVehicleReader{capacity: 5}, &fakeRouteMover{})
 
 	_, err := uc.Execute(context.Background(), tenantID, passID, newPickup)
 	var capErr *domain.CapacityExceededError
@@ -83,12 +81,12 @@ func TestMovePickupPoint_ClientMismatch(t *testing.T) {
 	newPickup := uuid.New()
 	repo := newFakePassengerRepo()
 	repo.byID[passID] = &domain.Passenger{
-		ID: passID, TenantID: tenantID, ClientID: uuid.New(), Status: domain.PassengerStatusActive, RouteID: &routeID,
+		ID: passID, TenantID: tenantID, Status: domain.PassengerStatusActive, RouteID: &routeID,
 	}
 	ppRepo := &fakePickupRepo{byID: map[uuid.UUID]*domain.PickupPoint{
 		newPickup: {ID: newPickup, TenantID: tenantID, RouteID: routeID},
 	}}
-	uc := application.NewMovePickupPointUseCase(repo, ppRepo, &fakeRouteReader{clientID: uuid.New(), vehicleID: uuid.New()}, &fakeVehicleReader{capacity: 10}, &fakeRouteMover{})
+	uc := application.NewMovePickupPointUseCase(repo, ppRepo, &fakeRouteReader{vehicleID: uuid.New()}, &fakeVehicleReader{capacity: 10}, &fakeRouteMover{})
 	_, err := uc.Execute(context.Background(), tenantID, passID, newPickup)
 	var cm *domain.ClientMismatchError
 	require.ErrorAs(t, err, &cm)

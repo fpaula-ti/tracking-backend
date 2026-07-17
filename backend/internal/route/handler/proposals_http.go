@@ -27,7 +27,6 @@ func (h *RouteHandler) ExecutionRoutes() http.Handler {
 }
 
 type generateRoutesBody struct {
-	ClientID     string   `json:"client_id"`
 	Mode         string   `json:"mode"`
 	PassengerIDs []string `json:"passenger_ids"`
 	VehicleID    string   `json:"vehicle_id"`
@@ -42,7 +41,7 @@ type reorderStopsBody struct {
 }
 
 func executionJSON(e *domain.RouteGenerationExecution) map[string]any {
-	m := map[string]any{
+	return map[string]any{
 		"id":         e.ID.String(),
 		"tenant_id":  e.TenantID.String(),
 		"created_by": e.CreatedBy.String(),
@@ -50,12 +49,6 @@ func executionJSON(e *domain.RouteGenerationExecution) map[string]any {
 		"created_at": e.CreatedAt.UTC().Format(timeRFC3339Nano),
 		"updated_at": e.UpdatedAt.UTC().Format(timeRFC3339Nano),
 	}
-	if e.ClientID != nil {
-		m["client_id"] = e.ClientID.String()
-	} else {
-		m["client_id"] = nil
-	}
-	return m
 }
 
 func (h *RouteHandler) generateRoutes(w http.ResponseWriter, r *http.Request) {
@@ -64,11 +57,6 @@ func (h *RouteHandler) generateRoutes(w http.ResponseWriter, r *http.Request) {
 	var body generateRoutesBody
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		apierror.BadRequest(w, "invalid JSON body", nil)
-		return
-	}
-	cid, err := uuid.Parse(strings.TrimSpace(body.ClientID))
-	if err != nil {
-		apierror.BadRequest(w, "invalid client_id", nil)
 		return
 	}
 	mode := domain.GenerateMode(strings.TrimSpace(body.Mode))
@@ -97,7 +85,6 @@ func (h *RouteHandler) generateRoutes(w http.ResponseWriter, r *http.Request) {
 	out, err := h.generateRoutesUC.Execute(r.Context(), application.GenerateRoutesInput{
 		TenantID:     tenantID,
 		UserID:       userID,
-		ClientID:     cid,
 		Mode:         mode,
 		PassengerIDs: pids,
 		VehicleID:    vid,

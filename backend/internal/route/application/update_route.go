@@ -14,14 +14,14 @@ type UpdateRouteUseCase struct {
 	repo    domain.RouteRepository
 	vehicle domain.VehicleReader
 	driver  domain.DriverReader
-	client  domain.ClientReader
+	client  domain.TenantDestinationReader
 }
 
 func NewUpdateRouteUseCase(
 	repo domain.RouteRepository,
 	vehicle domain.VehicleReader,
 	driver domain.DriverReader,
-	client domain.ClientReader,
+	client domain.TenantDestinationReader,
 ) *UpdateRouteUseCase {
 	return &UpdateRouteUseCase{repo: repo, vehicle: vehicle, driver: driver, client: client}
 }
@@ -52,7 +52,7 @@ func (uc *UpdateRouteUseCase) Execute(ctx context.Context, in UpdateRouteInput) 
 	if code == "" {
 		return nil, &domain.RouteCodeRequiredError{}
 	}
-	if err := validateRouteAssignments(ctx, in.TenantID, cur.ClientID, in.VehicleID, in.DriverID,
+	if err := validateRouteAssignments(ctx, in.TenantID, in.VehicleID, in.DriverID,
 		uc.repo, uc.vehicle, uc.driver, uc.client); err != nil {
 		return nil, err
 	}

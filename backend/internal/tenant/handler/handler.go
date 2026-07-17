@@ -157,13 +157,24 @@ func (h *TenantHandler) create(w http.ResponseWriter, r *http.Request) {
 	}
 
 	out, err := h.createTenantUC.Execute(r.Context(), application.CreateTenantInput{
-		Name:            strings.TrimSpace(req.Name),
-		LegalName:       strings.TrimSpace(req.LegalName),
-		Document:        strings.TrimSpace(req.Document),
-		Email:           strings.ToLower(strings.TrimSpace(req.Email)),
-		Phone:           phoneNorm,
-		Timezone:        strings.TrimSpace(req.Timezone),
-		IbgeMunicipioID: req.IbgeMunicipioID,
+		Name:                strings.TrimSpace(req.Name),
+		LegalName:           strings.TrimSpace(req.LegalName),
+		Document:            strings.TrimSpace(req.Document),
+		Email:               strings.ToLower(strings.TrimSpace(req.Email)),
+		Phone:               phoneNorm,
+		Slug:                strings.TrimSpace(req.Slug),
+		AddressStreet:       strings.TrimSpace(req.AddressStreet),
+		AddressNumber:       strings.TrimSpace(req.AddressNumber),
+		AddressComplement:   strings.TrimSpace(req.AddressComplement),
+		AddressNeighborhood: strings.TrimSpace(req.AddressNeighborhood),
+		AddressCity:         strings.TrimSpace(req.AddressCity),
+		AddressState:        strings.ToUpper(strings.TrimSpace(req.AddressState)),
+		AddressZip:          strings.TrimSpace(req.AddressZip),
+		Lat:                 req.Lat,
+		Lng:                 req.Lng,
+		Notes:               strings.TrimSpace(req.Notes),
+		Timezone:            strings.TrimSpace(req.Timezone),
+		IbgeMunicipioID:     req.IbgeMunicipioID,
 	})
 	if err != nil {
 		h.handleDomainError(w, err)
@@ -253,13 +264,23 @@ func (h *TenantHandler) update(w http.ResponseWriter, r *http.Request) {
 	}
 
 	t, err := h.updateTenantUC.Execute(r.Context(), application.UpdateTenantInput{
-		ID:              id,
-		Name:            strings.TrimSpace(req.Name),
-		LegalName:       strings.TrimSpace(req.LegalName),
-		Email:           strings.ToLower(strings.TrimSpace(req.Email)),
-		Phone:           phoneNorm,
-		Timezone:        strings.TrimSpace(req.Timezone),
-		IbgeMunicipioID: req.IbgeMunicipioID,
+		ID:                  id,
+		Name:                strings.TrimSpace(req.Name),
+		LegalName:           strings.TrimSpace(req.LegalName),
+		Email:               strings.ToLower(strings.TrimSpace(req.Email)),
+		Phone:               phoneNorm,
+		AddressStreet:       strings.TrimSpace(req.AddressStreet),
+		AddressNumber:       strings.TrimSpace(req.AddressNumber),
+		AddressComplement:   strings.TrimSpace(req.AddressComplement),
+		AddressNeighborhood: strings.TrimSpace(req.AddressNeighborhood),
+		AddressCity:         strings.TrimSpace(req.AddressCity),
+		AddressState:        strings.ToUpper(strings.TrimSpace(req.AddressState)),
+		AddressZip:          strings.TrimSpace(req.AddressZip),
+		Lat:                 req.Lat,
+		Lng:                 req.Lng,
+		Notes:               strings.TrimSpace(req.Notes),
+		Timezone:            strings.TrimSpace(req.Timezone),
+		IbgeMunicipioID:     req.IbgeMunicipioID,
 	})
 	if err != nil {
 		h.handleDomainError(w, err)
@@ -377,6 +398,20 @@ func (h *TenantHandler) handleDomainError(w http.ResponseWriter, err error) {
 		return
 	}
 
+	var dupSlug *domain.DuplicateSlugError
+	if errors.As(err, &dupSlug) {
+		apierror.ConflictWithCode(w, "DUPLICATE_SLUG", dupSlug.Error())
+		return
+	}
+
+	var val *domain.ValidationError
+	if errors.As(err, &val) {
+		apierror.BadRequest(w, "validation failed", []apierror.FieldError{
+			{Field: val.Field, Rule: val.Rule, Message: val.Message},
+		})
+		return
+	}
+
 	var inv *domain.InvalidCNPJError
 	if errors.As(err, &inv) {
 		apierror.BadRequest(w, inv.Error(), nil)
@@ -431,11 +466,32 @@ func validateCreateRequest(req createTenantRequest) []apierror.FieldError {
 	if strings.TrimSpace(req.Phone) == "" {
 		errs = append(errs, apierror.FieldError{Field: "phone", Rule: "required", Message: "phone is required"})
 	}
+	if strings.TrimSpace(req.Slug) == "" {
+		errs = append(errs, apierror.FieldError{Field: "slug", Rule: "required", Message: "slug is required"})
+	}
 	if strings.TrimSpace(req.Timezone) == "" {
 		errs = append(errs, apierror.FieldError{Field: "timezone", Rule: "required", Message: "timezone is required"})
 	}
 	if req.IbgeMunicipioID <= 0 {
 		errs = append(errs, apierror.FieldError{Field: "ibge_municipio_id", Rule: "required", Message: "ibge_municipio_id is required"})
+	}
+	if strings.TrimSpace(req.AddressStreet) == "" {
+		errs = append(errs, apierror.FieldError{Field: "address_street", Rule: "required", Message: "address_street is required"})
+	}
+	if strings.TrimSpace(req.AddressNumber) == "" {
+		errs = append(errs, apierror.FieldError{Field: "address_number", Rule: "required", Message: "address_number is required"})
+	}
+	if strings.TrimSpace(req.AddressNeighborhood) == "" {
+		errs = append(errs, apierror.FieldError{Field: "address_neighborhood", Rule: "required", Message: "address_neighborhood is required"})
+	}
+	if strings.TrimSpace(req.AddressCity) == "" {
+		errs = append(errs, apierror.FieldError{Field: "address_city", Rule: "required", Message: "address_city is required"})
+	}
+	if strings.TrimSpace(req.AddressState) == "" {
+		errs = append(errs, apierror.FieldError{Field: "address_state", Rule: "required", Message: "address_state is required"})
+	}
+	if strings.TrimSpace(req.AddressZip) == "" {
+		errs = append(errs, apierror.FieldError{Field: "address_zip", Rule: "required", Message: "address_zip is required"})
 	}
 	return errs
 }
@@ -445,6 +501,9 @@ func validateUpdateRequest(req updateTenantRequest) []apierror.FieldError {
 	if strings.TrimSpace(req.Name) == "" {
 		errs = append(errs, apierror.FieldError{Field: "name", Rule: "required", Message: "name is required"})
 	}
+	if strings.TrimSpace(req.LegalName) == "" {
+		errs = append(errs, apierror.FieldError{Field: "legal_name", Rule: "required", Message: "legal_name is required"})
+	}
 	if strings.TrimSpace(req.Email) == "" {
 		errs = append(errs, apierror.FieldError{Field: "email", Rule: "required", Message: "email is required"})
 	}
@@ -453,6 +512,24 @@ func validateUpdateRequest(req updateTenantRequest) []apierror.FieldError {
 	}
 	if req.IbgeMunicipioID <= 0 {
 		errs = append(errs, apierror.FieldError{Field: "ibge_municipio_id", Rule: "required", Message: "ibge_municipio_id is required"})
+	}
+	if strings.TrimSpace(req.AddressStreet) == "" {
+		errs = append(errs, apierror.FieldError{Field: "address_street", Rule: "required", Message: "address_street is required"})
+	}
+	if strings.TrimSpace(req.AddressNumber) == "" {
+		errs = append(errs, apierror.FieldError{Field: "address_number", Rule: "required", Message: "address_number is required"})
+	}
+	if strings.TrimSpace(req.AddressNeighborhood) == "" {
+		errs = append(errs, apierror.FieldError{Field: "address_neighborhood", Rule: "required", Message: "address_neighborhood is required"})
+	}
+	if strings.TrimSpace(req.AddressCity) == "" {
+		errs = append(errs, apierror.FieldError{Field: "address_city", Rule: "required", Message: "address_city is required"})
+	}
+	if strings.TrimSpace(req.AddressState) == "" {
+		errs = append(errs, apierror.FieldError{Field: "address_state", Rule: "required", Message: "address_state is required"})
+	}
+	if strings.TrimSpace(req.AddressZip) == "" {
+		errs = append(errs, apierror.FieldError{Field: "address_zip", Rule: "required", Message: "address_zip is required"})
 	}
 	return errs
 }

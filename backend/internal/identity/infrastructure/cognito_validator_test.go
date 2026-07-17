@@ -96,7 +96,7 @@ func baseClaims() jwt.MapClaims {
 	return jwt.MapClaims{
 		"iss":              testIssuer,
 		"sub":              sub,
-		"client_id":        testClientID,
+
 		"token_use":        "access",
 		"custom:tenant_id": tid,
 		"custom:role":      "tenant_admin",
@@ -106,7 +106,7 @@ func baseClaims() jwt.MapClaims {
 }
 
 func TestCognitoValidator_Issuer(t *testing.T) {
-	v := NewCognitoJWKSValidator(CognitoValidatorOptions{Issuer: testIssuer, JWKSURL: "http://example/jwks", ClientID: testClientID})
+	v := NewCognitoJWKSValidator(CognitoValidatorOptions{Issuer: testIssuer, JWKSURL: "http://example/jwks"})
 	if v.Issuer() != testIssuer {
 		t.Fatalf("issuer = %q", v.Issuer())
 	}
@@ -118,7 +118,6 @@ func TestCognitoValidator_HappyPath(t *testing.T) {
 	v := NewCognitoJWKSValidator(CognitoValidatorOptions{
 		Issuer:   testIssuer,
 		JWKSURL:  js.srv.URL,
-		ClientID: testClientID,
 	})
 
 	claims := baseClaims()
@@ -148,7 +147,6 @@ func TestCognitoValidator_RejectsUnknownIssuer(t *testing.T) {
 	v := NewCognitoJWKSValidator(CognitoValidatorOptions{
 		Issuer:   testIssuer,
 		JWKSURL:  js.srv.URL,
-		ClientID: testClientID,
 	})
 
 	claims := baseClaims()
@@ -166,7 +164,6 @@ func TestCognitoValidator_RejectsWrongAudience(t *testing.T) {
 	v := NewCognitoJWKSValidator(CognitoValidatorOptions{
 		Issuer:   testIssuer,
 		JWKSURL:  js.srv.URL,
-		ClientID: testClientID,
 	})
 
 	claims := baseClaims()
@@ -184,7 +181,6 @@ func TestCognitoValidator_RejectsUnknownKid(t *testing.T) {
 	v := NewCognitoJWKSValidator(CognitoValidatorOptions{
 		Issuer:   testIssuer,
 		JWKSURL:  js.srv.URL,
-		ClientID: testClientID,
 	})
 
 	other, err := rsa.GenerateKey(rand.Reader, 2048)
@@ -204,7 +200,6 @@ func TestCognitoValidator_CachesJWKSAcrossRequests(t *testing.T) {
 	v := NewCognitoJWKSValidator(CognitoValidatorOptions{
 		Issuer:   testIssuer,
 		JWKSURL:  js.srv.URL,
-		ClientID: testClientID,
 		CacheTTL: time.Hour,
 	})
 
@@ -225,7 +220,6 @@ func TestCognitoValidator_RefreshesOnKidMiss(t *testing.T) {
 	v := NewCognitoJWKSValidator(CognitoValidatorOptions{
 		Issuer:   testIssuer,
 		JWKSURL:  js.srv.URL,
-		ClientID: testClientID,
 		CacheTTL: time.Hour,
 	})
 

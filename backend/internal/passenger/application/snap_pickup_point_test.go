@@ -57,8 +57,8 @@ func (s *stubSnapPickupRepo) Delete(context.Context, uuid.UUID, uuid.UUID) error
 
 type stubSnapRouteReader struct{}
 
-func (stubSnapRouteReader) GetRouteForPassengerValidation(context.Context, uuid.UUID, uuid.UUID) (uuid.UUID, uuid.UUID, error) {
-	return uuid.New(), uuid.New(), nil
+func (stubSnapRouteReader) GetRouteForPassengerValidation(context.Context, uuid.UUID, uuid.UUID) (uuid.UUID, error) {
+	return uuid.New(), nil
 }
 
 func (stubSnapRouteReader) GetRoutePickupAnchorContext(context.Context, uuid.UUID, uuid.UUID) (*domain.RoutePickupAnchorContext, error) {
@@ -122,8 +122,8 @@ func TestSnapPickupPointUseCase_RouteValidationFails(t *testing.T) {
 
 type stubSnapRouteReaderFail struct{}
 
-func (stubSnapRouteReaderFail) GetRouteForPassengerValidation(context.Context, uuid.UUID, uuid.UUID) (uuid.UUID, uuid.UUID, error) {
-	return uuid.Nil, uuid.Nil, &domain.RouteNotFoundError{}
+func (stubSnapRouteReaderFail) GetRouteForPassengerValidation(context.Context, uuid.UUID, uuid.UUID) (uuid.UUID, error) {
+	return uuid.Nil, &domain.RouteNotFoundError{}
 }
 
 func (stubSnapRouteReaderFail) GetRoutePickupAnchorContext(context.Context, uuid.UUID, uuid.UUID) (*domain.RoutePickupAnchorContext, error) {
@@ -133,8 +133,7 @@ func (stubSnapRouteReaderFail) GetRoutePickupAnchorContext(context.Context, uuid
 func TestCreatePickupPointUseCase_TooCloseToLastStop(t *testing.T) {
 	tenantID := uuid.New()
 	routeID := uuid.New()
-	clientID := uuid.New()
-	existingID := uuid.New()
+		existingID := uuid.New()
 	repo := &listPickupRepo{
 		byRoute: map[uuid.UUID][]domain.PickupPoint{
 			routeID: {{
@@ -149,7 +148,7 @@ func TestCreatePickupPointUseCase_TooCloseToLastStop(t *testing.T) {
 	uc := application.NewCreatePickupPointUseCase(
 		repo,
 		&fakeRouteReaderWithAnchor{
-			fakeRouteReader: fakeRouteReader{clientID: clientID, vehicleID: uuid.New()},
+			fakeRouteReader: fakeRouteReader{vehicleID: uuid.New()},
 			clientLat:       -23.5, clientLng: -46.6,
 		},
 		fakeTenantCfg{minM: 500},

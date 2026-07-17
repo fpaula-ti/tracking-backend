@@ -36,7 +36,6 @@ func NewCreateSimulationUseCase(
 
 type CreateSimulationInput struct {
 	TenantID       uuid.UUID
-	ClientID       uuid.UUID
 	Name           string
 	Description    string
 	SimulationType domain.SimulationType
@@ -45,22 +44,22 @@ type CreateSimulationInput struct {
 	CreatedBy      uuid.UUID
 }
 
-// Execute validates routes belong to the client, checks capacity, saves snapshots and enqueues generation.
+// Execute validates routes belong to the tenant, checks capacity, saves snapshots and enqueues generation.
 func (uc *CreateSimulationUseCase) Execute(ctx context.Context, in CreateSimulationInput) (*domain.RouteSimulation, error) {
 	sim, err := domain.NewRouteSimulation(
-		in.TenantID, in.ClientID, in.Name, in.Description,
+		in.TenantID, in.Name, in.Description,
 		in.SimulationType, in.InputRouteIDs, in.Parameters, in.CreatedBy,
 	)
 	if err != nil {
 		return nil, err
 	}
 
-	routes, err := uc.routes.GetRoutesForSimulation(ctx, in.TenantID, in.ClientID, in.InputRouteIDs)
+	routes, err := uc.routes.GetRoutesForSimulation(ctx, in.TenantID, in.InputRouteIDs)
 	if err != nil {
 		return nil, err
 	}
 	if len(routes) != len(in.InputRouteIDs) {
-		return nil, domain.ErrCrossClientRoute
+		return nil, domain.ErrRouteNotFoundForSimulation
 	}
 
 	passengers, err := uc.passengers.GetActivePassengersByRoute(ctx, in.TenantID, in.InputRouteIDs)
@@ -96,7 +95,6 @@ func (uc *CreateSimulationUseCase) Execute(ctx context.Context, in CreateSimulat
 		sid := sim.ID
 		diff, _ := json.Marshal(map[string]any{
 			"simulation_type": string(sim.SimulationType),
-			"client_id":       sim.ClientID.String(),
 			"status":          string(sim.Status),
 		})
 		uc.audit.Record(ctx, auditdomain.Event{

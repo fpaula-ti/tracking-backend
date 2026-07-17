@@ -27,7 +27,6 @@ func (r *OccupancyReaderPostgres) GetActiveRouteOccupancy(ctx context.Context, t
 		SELECT
 			r.id,
 			r.vehicle_id,
-			r.client_id,
 			COALESCE(r.code, r.internal_code, ''),
 			COUNT(p.id) FILTER (WHERE p.status = 'active')::int,
 			v.passenger_capacity
@@ -42,7 +41,7 @@ func (r *OccupancyReaderPostgres) GetActiveRouteOccupancy(ctx context.Context, t
 		WHERE r.tenant_id = $1
 		  AND r.status = 'published'
 		  AND r.operational_status = 'active'
-		GROUP BY r.id, r.vehicle_id, r.client_id, r.code, r.internal_code, v.passenger_capacity
+		GROUP BY r.id, r.vehicle_id, r.code, r.internal_code, v.passenger_capacity
 	`, tenantID)
 	if err != nil {
 		return nil, err
@@ -51,7 +50,7 @@ func (r *OccupancyReaderPostgres) GetActiveRouteOccupancy(ctx context.Context, t
 	var out []domain.RouteOccupancy
 	for rows.Next() {
 		var o domain.RouteOccupancy
-		if err := rows.Scan(&o.RouteID, &o.VehicleID, &o.ClientID, &o.RouteCode, &o.ActivePassengers, &o.VehicleCapacity); err != nil {
+		if err := rows.Scan(&o.RouteID, &o.VehicleID, &o.RouteCode, &o.ActivePassengers, &o.VehicleCapacity); err != nil {
 			return nil, err
 		}
 		out = append(out, o)

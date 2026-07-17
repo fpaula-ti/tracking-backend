@@ -80,9 +80,9 @@ func (f fakeOccupancy) GetActiveRouteOccupancy(context.Context, uuid.UUID) ([]do
 	return f.occ, nil
 }
 
-type fakeConsolidation struct{ metrics []domain.RouteMetrics }
+type fakeFuelEfficiency struct{ metrics []domain.RouteFuelMetrics }
 
-func (f fakeConsolidation) GetLatestReliableRouteMetrics(context.Context, uuid.UUID) ([]domain.RouteMetrics, error) {
+func (f fakeFuelEfficiency) ListRouteKmPerLiter(context.Context, uuid.UUID, time.Time, time.Time) ([]domain.RouteFuelMetrics, error) {
 	return f.metrics, nil
 }
 
@@ -173,7 +173,7 @@ func TestGenerateInsightsUseCase_carryForwardAndInsert(t *testing.T) {
 	uc := application.NewGenerateInsightsUseCase(
 		nil,
 		fakeOccupancy{occ: []domain.RouteOccupancy{{
-			RouteID: uuid.New(), ClientID: uuid.New(), RouteCode: "LO",
+			RouteID: uuid.New(), RouteCode: "LO",
 			ActivePassengers: 2, VehicleCapacity: 20,
 		}}},
 		nil, repo, fakeTenants{ids: []uuid.UUID{tenantID}},
@@ -194,7 +194,7 @@ func TestGenerateInsightsUseCase_isolatesTenantErrors(t *testing.T) {
 	uc := application.NewGenerateInsightsUseCase(
 		nil,
 		fakeOccupancy{occ: []domain.RouteOccupancy{{
-			RouteID: uuid.New(), ClientID: uuid.New(), RouteCode: "X",
+			RouteID: uuid.New(), RouteCode: "X",
 			ActivePassengers: 1, VehicleCapacity: 10,
 		}}},
 		nil, repo, fakeTenants{ids: []uuid.UUID{t1, t2}},
@@ -211,7 +211,7 @@ func TestGenerationTicker_RunOnce(t *testing.T) {
 	uc := application.NewGenerateInsightsUseCase(
 		nil,
 		fakeOccupancy{occ: []domain.RouteOccupancy{{
-			RouteID: uuid.New(), ClientID: uuid.New(), RouteCode: "T",
+			RouteID: uuid.New(), RouteCode: "T",
 			ActivePassengers: 1, VehicleCapacity: 10,
 		}}},
 		nil, repo, fakeTenants{ids: []uuid.UUID{uuid.New()}},
@@ -228,7 +228,7 @@ func TestInsightContextFromGeneration(t *testing.T) {
 	tenantID := uuid.New()
 	now := time.Now().UTC()
 	insights := domain.DetectLowOccupancy(tenantID, []domain.RouteOccupancy{{
-		RouteID: uuid.New(), ClientID: uuid.New(), RouteCode: "CTX",
+		RouteID: uuid.New(), RouteCode: "CTX",
 		ActivePassengers: 2, VehicleCapacity: 20,
 	}}, domain.DefaultThresholds(), now, now.Add(time.Hour), "j")
 	require.NotEmpty(t, insights)
