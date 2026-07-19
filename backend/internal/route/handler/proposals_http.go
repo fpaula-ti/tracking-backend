@@ -28,6 +28,7 @@ func (h *RouteHandler) ExecutionRoutes() http.Handler {
 
 type generateRoutesBody struct {
 	Mode         string   `json:"mode"`
+	CarrierID    string   `json:"carrier_id"`
 	PassengerIDs []string `json:"passenger_ids"`
 	VehicleID    string   `json:"vehicle_id"`
 }
@@ -73,6 +74,11 @@ func (h *RouteHandler) generateRoutes(w http.ResponseWriter, r *http.Request) {
 		}
 		pids = append(pids, id)
 	}
+	cid, err := uuid.Parse(strings.TrimSpace(body.CarrierID))
+	if err != nil {
+		apierror.BadRequest(w, "invalid carrier_id", nil)
+		return
+	}
 	var vid *uuid.UUID
 	if strings.TrimSpace(body.VehicleID) != "" {
 		parsed, err := uuid.Parse(strings.TrimSpace(body.VehicleID))
@@ -86,6 +92,7 @@ func (h *RouteHandler) generateRoutes(w http.ResponseWriter, r *http.Request) {
 		TenantID:     tenantID,
 		UserID:       userID,
 		Mode:         mode,
+		CarrierID:    cid,
 		PassengerIDs: pids,
 		VehicleID:    vid,
 	})

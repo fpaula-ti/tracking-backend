@@ -14,7 +14,6 @@ type GenerateSimulationUseCase struct {
 	repo       domain.SimulationRepository
 	routes     domain.RouteReader
 	passengers domain.PassengerReader
-	baseline   domain.FuelBaselineReader
 	routing    domain.RoutingEngine
 }
 
@@ -22,11 +21,10 @@ func NewGenerateSimulationUseCase(
 	repo domain.SimulationRepository,
 	routes domain.RouteReader,
 	passengers domain.PassengerReader,
-	baseline domain.FuelBaselineReader,
 	routing domain.RoutingEngine,
 ) *GenerateSimulationUseCase {
 	return &GenerateSimulationUseCase{
-		repo: repo, routes: routes, passengers: passengers, baseline: baseline, routing: routing,
+		repo: repo, routes: routes, passengers: passengers, routing: routing,
 	}
 }
 
@@ -105,26 +103,19 @@ func (uc *GenerateSimulationUseCase) Run(ctx context.Context, tenantID, simulati
 		})
 	}
 
-	kmPerLiter := 0.0
-	if uc.baseline != nil {
-		if v, ok, err := uc.baseline.FleetKmPerLiter(ctx, tenantID); err == nil && ok {
-			kmPerLiter = v
-		}
-	}
-	litersBefore, litersAfter, litersSaved, confidencePct := domain.EstimateFuelImpact(kmBefore, kmAfter, kmPerLiter)
+	deltaKm, floorKm, ceilingKm := domain.ComputeDeltaKmMetrics(kmBefore, kmAfter, 0.7, 1.0)
 
 	result := &domain.SimulationResult{
-		ID:                    uuid.New(),
-		TenantID:              tenantID,
-		SimulationID:          simulationID,
-		KmBefore:              floatPtr(kmBefore),
-		KmAfter:               floatPtr(kmAfter),
-		EstimatedLitersBefore: floatPtr(litersBefore),
-		EstimatedLitersAfter:  floatPtr(litersAfter),
-		EstimatedLitersSaved:  floatPtr(litersSaved),
-		ConfidenceIntervalPct: floatPtr(confidencePct),
-		ProposedRoutes:        proposed,
-		Disclaimers:           domain.DefaultDisclaimers(),
+		ID:                  uuid.New(),
+		TenantID:            tenantID,
+		SimulationID:        simulationID,
+		KmBefore:            floatPtr(kmBefore),
+		KmAfter:             floatPtr(kmAfter),
+		DeltaKm:             floatPtr(deltaKm),
+		ConfidenceFloorKm:   floatPtr(floorKm),
+		ConfidenceCeilingKm: floatPtr(ceilingKm),
+		ProposedRoutes:      proposed,
+		Disclaimers:         domain.DefaultDisclaimers(),
 	}
 	return uc.repo.SaveResult(ctx, result)
 }

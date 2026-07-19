@@ -15,24 +15,18 @@ import (
 
 // CreateTenantInput holds the data required to onboard a new tenant.
 type CreateTenantInput struct {
-	Name                string
-	LegalName           string
-	Document            string // 14-digit CNPJ, validated here
-	Email               string
-	Phone               string
-	Slug                string
-	AddressStreet       string
-	AddressNumber       string
-	AddressComplement   string
-	AddressNeighborhood string
-	AddressCity         string
-	AddressState        string
-	AddressZip          string
-	Lat                 float64
-	Lng                 float64
-	Notes               string
-	Timezone            string // IANA timezone (Brazil allowlist)
-	IbgeMunicipioID     int    // FK ibge_municipios.codigo_ibge
+	Name               string
+	LegalName          string
+	Document           string // 14-digit CNPJ, validated here
+	Email              string
+	Phone              string
+	Slug               string
+	DestinationAddress string
+	DestinationLat     float64
+	DestinationLng     float64
+	Notes              string
+	Timezone           string // IANA timezone (Brazil allowlist)
+	IbgeMunicipioID    int    // FK ibge_municipios.codigo_ibge
 }
 
 // CreateTenantOutput is returned on successful creation.
@@ -54,17 +48,12 @@ func NewCreateTenantUseCase(repo domain.TenantRepository, ibge domain.IbgeMunici
 
 // Execute validates input, builds domain objects, and persists them atomically (RN-01.6).
 func (uc *CreateTenantUseCase) Execute(ctx context.Context, in CreateTenantInput) (CreateTenantOutput, error) {
-	doc, zip, err := domain.ValidateMandatoryTenantFactoryFields(
+	doc, err := domain.ValidateMandatoryTenantFields(
 		strings.TrimSpace(in.Name),
 		strings.TrimSpace(in.LegalName),
 		strings.TrimSpace(in.Document),
-		strings.TrimSpace(in.AddressStreet),
-		strings.TrimSpace(in.AddressNumber),
-		strings.TrimSpace(in.AddressNeighborhood),
-		strings.TrimSpace(in.AddressCity),
-		strings.ToUpper(strings.TrimSpace(in.AddressState)),
-		strings.TrimSpace(in.AddressZip),
-		in.Lat, in.Lng,
+		strings.TrimSpace(in.DestinationAddress),
+		in.DestinationLat, in.DestinationLng,
 	)
 	if err != nil {
 		return CreateTenantOutput{}, err
@@ -98,26 +87,20 @@ func (uc *CreateTenantUseCase) Execute(ctx context.Context, in CreateTenantInput
 
 	tenantID := uuid.New()
 	t := &domain.Tenant{
-		ID:                  tenantID,
-		Name:                strings.TrimSpace(in.Name),
-		LegalName:           strings.TrimSpace(in.LegalName),
-		Document:            doc,
-		Email:               in.Email,
-		Phone:               in.Phone,
-		Slug:                slug,
-		AddressStreet:       strings.TrimSpace(in.AddressStreet),
-		AddressNumber:       strings.TrimSpace(in.AddressNumber),
-		AddressComplement:   strings.TrimSpace(in.AddressComplement),
-		AddressNeighborhood: strings.TrimSpace(in.AddressNeighborhood),
-		AddressCity:         strings.TrimSpace(in.AddressCity),
-		AddressState:        strings.ToUpper(strings.TrimSpace(in.AddressState)),
-		AddressZip:          zip,
-		Lat:                 in.Lat,
-		Lng:                 in.Lng,
-		Notes:               strings.TrimSpace(in.Notes),
-		Status:              domain.TenantStatusActive,
-		Timezone:            in.Timezone,
-		IbgeMunicipioID:     in.IbgeMunicipioID,
+		ID:                 tenantID,
+		Name:               strings.TrimSpace(in.Name),
+		LegalName:          strings.TrimSpace(in.LegalName),
+		Document:           doc,
+		Email:              in.Email,
+		Phone:              in.Phone,
+		Slug:               slug,
+		DestinationAddress: strings.TrimSpace(in.DestinationAddress),
+		DestinationLat:     in.DestinationLat,
+		DestinationLng:     in.DestinationLng,
+		Notes:              strings.TrimSpace(in.Notes),
+		Status:             domain.TenantStatusActive,
+		Timezone:           in.Timezone,
+		IbgeMunicipioID:    in.IbgeMunicipioID,
 	}
 
 	cfg := domain.DefaultTenantConfig(tenantID)

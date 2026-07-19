@@ -19,7 +19,7 @@ func TestInProcessGenerationRunner_enqueues(t *testing.T) {
 	repo := &fakeRepo{sims: map[uuid.UUID]*domain.RouteSimulation{
 		simID: {ID: simID, TenantID: tenantID, InputRouteIDs: []uuid.UUID{uuid.New()}, Parameters: []byte(`{}`)},
 	}}
-	gen := application.NewGenerateSimulationUseCase(repo, &fakeRoutes{}, &fakePassengers{}, fakeBaseline{}, fakeRouting{})
+	gen := application.NewGenerateSimulationUseCase(repo, &fakeRoutes{}, &fakePassengers{}, fakeRouting{})
 	runner := application.NewInProcessGenerationRunner(gen)
 	require.NoError(t, runner.EnqueueGeneration(context.Background(), tenantID, simID))
 	time.Sleep(200 * time.Millisecond)

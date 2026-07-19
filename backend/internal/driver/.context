@@ -1,1 +1,1 @@
-Bounded context 06 — drivers + driver_monthly_costs; HTTP /api/v1/drivers; migration 0007.
+Bounded context 06 — cadastro mínimo de motoristas (nome, CPF, telefone, email, status); credenciais via módulo 02; HTTP /api/v1/drivers.

@@ -23,8 +23,7 @@ type DriverCredentialsRepository interface {
 }
 
 // OfficeUserCredentialsRepository handles email/password credentials for
-// office users (tenant_admin, route_manager, finance, operations, viewer,
-// platform_*). Coexists with Cognito via dual-issuer JWT middleware.
+// office users (tenant_admin, route_manager, operations, viewer, platform_*).
 type OfficeUserCredentialsRepository interface {
 	Create(ctx context.Context, oc *OfficeUserCredentials) error
 	GetByEmail(ctx context.Context, email string) (*OfficeUserCredentials, error)
@@ -61,7 +60,6 @@ type UserRepository interface {
 	Create(ctx context.Context, u *User) error
 	GetByID(ctx context.Context, id uuid.UUID) (*User, error)
 	GetByEmail(ctx context.Context, email string) (*User, error)
-	GetByCognitoSub(ctx context.Context, sub string) (*User, error)
 	// CountUsersWithEmailInTenant returns how many users in the tenant share the same email (case-insensitive, trimmed).
 	CountUsersWithEmailInTenant(ctx context.Context, tenantID uuid.UUID, email string) (int, error)
 	UpdateStatus(ctx context.Context, id uuid.UUID, status UserStatus) error

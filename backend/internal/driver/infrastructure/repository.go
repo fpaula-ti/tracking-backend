@@ -49,8 +49,8 @@ func (r *RepositoryPostgres) CreateDriverWithAuth(ctx context.Context, in domain
 	credID := uuid.New()
 
 	const insertUser = `
-		INSERT INTO users (id, tenant_id, name, email, phone, cognito_sub, status)
-		VALUES ($1, $2, $3, $4, $5, NULL, 'active')
+		INSERT INTO users (id, tenant_id, name, email, phone, status)
+		VALUES ($1, $2, $3, $4, $5, 'active')
 		RETURNING created_at, updated_at`
 	var uCreated, uUpdated time.Time
 	if err := tx.QueryRow(ctx, insertUser,

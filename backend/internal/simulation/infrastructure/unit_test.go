@@ -37,9 +37,10 @@ func TestProposalPDFRenderer_rendersBothVariants(t *testing.T) {
 	t.Parallel()
 	r := NewProposalPDFRenderer()
 	sim := domain.RouteSimulation{Name: "Test", SimulationType: domain.SimTypeMerge}
-	kmBefore, kmAfter, litersSaved, conf := 10.0, 8.0, 5.0, 20.0
+	kmBefore, kmAfter, deltaKm, floorKm, ceilingKm := 10.0, 8.0, 2.0, 1.4, 2.0
 	res := domain.SimulationResult{
-		KmBefore: &kmBefore, KmAfter: &kmAfter, EstimatedLitersSaved: &litersSaved, ConfidenceIntervalPct: &conf,
+		KmBefore: &kmBefore, KmAfter: &kmAfter, DeltaKm: &deltaKm,
+		ConfidenceFloorKm: &floorKm, ConfidenceCeilingKm: &ceilingKm,
 		ProposedRoutes: domain.ProposedRoutes{Routes: []domain.ProposedRoute{{Km: 8, Stops: []domain.ProposedRouteStop{{SequenceOrder: 1}}}}},
 		Disclaimers:    domain.DefaultDisclaimers(),
 	}
@@ -79,8 +80,6 @@ func TestReaders_nilPoolErrors(t *testing.T) {
 	_, err := (*PassengerReaderPostgres)(nil).GetActivePassengersByRoute(ctx, uuid.New(), []uuid.UUID{uuid.New()})
 	require.Error(t, err)
 	_, err = (*VehicleReaderPostgres)(nil).GetCapacities(ctx, uuid.New(), []uuid.UUID{uuid.New()})
-	require.Error(t, err)
-	_, _, err = (*FuelBaselineReaderPostgres)(nil).FleetKmPerLiter(ctx, uuid.New())
 	require.Error(t, err)
 	_, err = (*RouteReaderPostgres)(nil).GetRoutesForSimulation(ctx, uuid.New(), nil)
 	require.Error(t, err)

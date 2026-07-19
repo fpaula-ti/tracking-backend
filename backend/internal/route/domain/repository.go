@@ -9,7 +9,7 @@ import (
 
 // RouteRepository persists routes.
 type RouteRepository interface {
-	ValidateRouteAssignments(ctx context.Context, tenantID, vehicleID, driverID uuid.UUID) error
+	ValidateRouteAssignments(ctx context.Context, tenantID, carrierID, vehicleID, driverID uuid.UUID) error
 	Create(ctx context.Context, r *Route) error
 	GetByID(ctx context.Context, tenantID, id uuid.UUID) (*Route, error)
 	List(ctx context.Context, filter RouteFilter) ([]Route, int, error)
@@ -22,7 +22,7 @@ type RouteRepository interface {
 
 	SetOperationalStatus(ctx context.Context, tenantID, routeID uuid.UUID, status OperationalStatus) error
 	ListRoutesPendingInactive(ctx context.Context, limit int) ([]PendingRoute, error)
-	NextInternalCodeSequence(ctx context.Context, tenantID uuid.UUID) (int, error)
+	NextInternalCodeSequence(ctx context.Context, tenantID, carrierID uuid.UUID) (int, error)
 
 	SetApprovalStatus(ctx context.Context, tenantID, routeID uuid.UUID, status ApprovalStatus) error
 	HardDeleteProposalRoute(ctx context.Context, tenantID, routeID uuid.UUID) error
@@ -117,6 +117,13 @@ type TenantConfigReader interface {
 type VehicleReader interface {
 	GetVehicleCapacityAndStatus(ctx context.Context, tenantID, id uuid.UUID) (capacity int, status string, err error)
 	GetVehicleCapacityCategoryAndStatus(ctx context.Context, tenantID, id uuid.UUID) (capacity int, category, status string, err error)
+	GetVehicleCarrierID(ctx context.Context, tenantID, vehicleID uuid.UUID) (uuid.UUID, error)
+}
+
+// CarrierReader reads carrier status and motor constraints (module 03).
+type CarrierReader interface {
+	GetCarrierNameAndStatus(ctx context.Context, tenantID, carrierID uuid.UUID) (name, status string, err error)
+	GetCarrierContractRoutesCount(ctx context.Context, tenantID, carrierID uuid.UUID) (int, error)
 }
 
 // DriverReader reads driver status (module 06).
@@ -147,15 +154,15 @@ type PassengerReader interface {
 	ListMotorEligiblePassengers(ctx context.Context, tenantID uuid.UUID, passengerIDs []uuid.UUID) ([]MotorPassenger, error)
 }
 
-// ContractMotorReader reads motor constraints for the tenant.
+// ContractMotorReader reads motor constraints for a carrier (module 03).
 type ContractMotorReader interface {
-	GetActiveContractForTenant(ctx context.Context, tenantID uuid.UUID) (*MotorContractInfo, error)
+	GetCarrierMotorInfo(ctx context.Context, tenantID, carrierID uuid.UUID) (*MotorContractInfo, error)
 }
 
-// RouteMotorReader lists tenant routes for redistribute mode.
+// RouteMotorReader lists carrier routes for redistribute mode.
 type RouteMotorReader interface {
-	CountActiveRoutesByTenant(ctx context.Context, tenantID uuid.UUID) (int, error)
-	ListRedistributeSlots(ctx context.Context, tenantID uuid.UUID) ([]MotorExistingRoute, error)
+	CountActiveRoutesByCarrier(ctx context.Context, tenantID, carrierID uuid.UUID) (int, error)
+	ListRedistributeSlots(ctx context.Context, tenantID, carrierID uuid.UUID) ([]MotorExistingRoute, error)
 }
 
 // ProposalPassengerBinder assigns bag passengers to a pickup point inside a transaction (module 08 MVP).

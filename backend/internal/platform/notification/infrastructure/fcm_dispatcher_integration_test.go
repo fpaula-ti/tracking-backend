@@ -62,12 +62,10 @@ func setupPushIntegrationPool(t *testing.T) (*pgxpool.Pool, uuid.UUID, uuid.UUID
 	_, err = pool.Exec(ctx, `
 		INSERT INTO tenants (
 			id, name, legal_name, document, email, phone, slug,
-			address_street, address_number, address_city, address_state, address_zip,
-			lat, lng, status, timezone, ibge_municipio_id
+			destination_address, destination_lat, destination_lng, status, timezone, ibge_municipio_id
 		) VALUES (
 			$1, 'Push', 'Push LTDA', '11222333000199', 'push@test.local', '11999990000', 'push-tenant',
-			'Rua Push', '1', 'São Paulo', 'SP', '01310100',
-			-23.5505200, -46.6333080, 'active', 'America/Sao_Paulo', 3550308
+			'Av. Paulista, 1000, São Paulo, SP', -23.5505200, -46.6333080, 'active', 'America/Sao_Paulo', 3550308
 		)`, tenantID)
 	require.NoError(t, err)
 	_, err = pool.Exec(ctx, `INSERT INTO users (id, tenant_id, name, status) VALUES ($1, $2, 'Pax', 'active')`, userID, tenantID)

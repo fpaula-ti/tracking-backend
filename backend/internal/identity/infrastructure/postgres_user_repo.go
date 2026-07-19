@@ -29,16 +29,16 @@ func (r *UserRepositoryPostgres) exec(ctx context.Context) database.DBTX {
 
 func (r *UserRepositoryPostgres) Create(ctx context.Context, u *domain.User) error {
 	const q = `
-		INSERT INTO users (id, tenant_id, name, email, phone, sector, cognito_sub, status)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+		INSERT INTO users (id, tenant_id, name, email, phone, sector, status)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)
 		RETURNING created_at, updated_at`
 
 	err := r.exec(ctx).QueryRow(ctx, q,
-		u.ID, u.TenantID, u.Name, u.Email, u.Phone, u.Sector, u.CognitoSub, string(u.Status),
+		u.ID, u.TenantID, u.Name, u.Email, u.Phone, u.Sector, string(u.Status),
 	).Scan(&u.CreatedAt, &u.UpdatedAt)
 	if err != nil {
 		if isUniqueViolation(err) {
-			return &domain.ConflictUserError{Field: "email_or_cognito_sub"}
+			return &domain.ConflictUserError{Field: "email"}
 		}
 		return err
 	}
@@ -47,14 +47,14 @@ func (r *UserRepositoryPostgres) Create(ctx context.Context, u *domain.User) err
 
 func (r *UserRepositoryPostgres) GetByID(ctx context.Context, id uuid.UUID) (*domain.User, error) {
 	const q = `
-		SELECT id, tenant_id, name, email, phone, sector, cognito_sub, status, last_login_at, created_at, updated_at
+		SELECT id, tenant_id, name, email, phone, sector, status, last_login_at, created_at, updated_at
 		FROM users WHERE id = $1`
 	return r.scanUser(r.exec(ctx).QueryRow(ctx, q, id))
 }
 
 func (r *UserRepositoryPostgres) GetByEmail(ctx context.Context, email string) (*domain.User, error) {
 	const q = `
-		SELECT id, tenant_id, name, email, phone, sector, cognito_sub, status, last_login_at, created_at, updated_at
+		SELECT id, tenant_id, name, email, phone, sector, status, last_login_at, created_at, updated_at
 		FROM users WHERE email = $1`
 	return r.scanUser(r.exec(ctx).QueryRow(ctx, q, email))
 }
@@ -68,13 +68,6 @@ func (r *UserRepositoryPostgres) CountUsersWithEmailInTenant(ctx context.Context
 	var n int
 	err := r.exec(ctx).QueryRow(ctx, q, tenantID, email).Scan(&n)
 	return n, err
-}
-
-func (r *UserRepositoryPostgres) GetByCognitoSub(ctx context.Context, sub string) (*domain.User, error) {
-	const q = `
-		SELECT id, tenant_id, name, email, phone, sector, cognito_sub, status, last_login_at, created_at, updated_at
-		FROM users WHERE cognito_sub = $1`
-	return r.scanUser(r.exec(ctx).QueryRow(ctx, q, sub))
 }
 
 func (r *UserRepositoryPostgres) UpdateStatus(ctx context.Context, id uuid.UUID, status domain.UserStatus) error {
@@ -115,7 +108,7 @@ func (r *UserRepositoryPostgres) scanUser(row pgx.Row) (*domain.User, error) {
 	var u domain.User
 	var sector sql.NullString
 	if err := row.Scan(
-		&u.ID, &u.TenantID, &u.Name, &u.Email, &u.Phone, &sector, &u.CognitoSub,
+		&u.ID, &u.TenantID, &u.Name, &u.Email, &u.Phone, &sector,
 		&u.Status, &u.LastLoginAt, &u.CreatedAt, &u.UpdatedAt,
 	); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -205,7 +198,7 @@ func (r *PermissionRepositoryPostgres) FetchRolePermissionMatrix(ctx context.Con
 	return out, nil
 }
 
-const sqlOfficeRoleNames = `('tenant_admin','route_manager','finance','operations','viewer')`
+const sqlOfficeRoleNames = `('tenant_admin','route_manager','operations','viewer')`
 
 func (r *UserRepositoryPostgres) ListOfficeRoleCatalog(ctx context.Context, scope string) ([]domain.RoleCatalogEntry, error) {
 	scope = strings.TrimSpace(strings.ToLower(scope))
@@ -394,7 +387,7 @@ func (r *UserRepositoryPostgres) ListOfficeUsersWithRoles(ctx context.Context, t
 	}
 
 	dataQ := `
-		SELECT u.id, u.tenant_id, u.name, u.email, u.phone, u.sector, u.cognito_sub, u.status, u.last_login_at, u.created_at, u.updated_at,
+		SELECT u.id, u.tenant_id, u.name, u.email, u.phone, u.sector, u.status, u.last_login_at, u.created_at, u.updated_at,
 		       coalesce(array_agg(r.name ORDER BY r.name) FILTER (WHERE r.name IN ` + sqlOfficeRoleNames + `), '{}') AS role_names
 		FROM users u
 		JOIN (
@@ -413,7 +406,7 @@ func (r *UserRepositoryPostgres) ListOfficeUsersWithRoles(ctx context.Context, t
 		) filt ON filt.id = u.id
 		LEFT JOIN user_roles ur3 ON ur3.user_id = u.id AND ur3.tenant_id = u.tenant_id
 		LEFT JOIN roles r ON r.id = ur3.role_id AND r.name IN ` + sqlOfficeRoleNames + `
-		GROUP BY u.id, u.tenant_id, u.name, u.email, u.phone, u.sector, u.cognito_sub, u.status, u.last_login_at, u.created_at, u.updated_at
+		GROUP BY u.id, u.tenant_id, u.name, u.email, u.phone, u.sector, u.status, u.last_login_at, u.created_at, u.updated_at
 		ORDER BY u.name
 		LIMIT $4 OFFSET $5`
 
@@ -429,7 +422,7 @@ func (r *UserRepositoryPostgres) ListOfficeUsersWithRoles(ctx context.Context, t
 		var sector sql.NullString
 		var roles []string
 		if err := rows.Scan(
-			&u.ID, &u.TenantID, &u.Name, &u.Email, &u.Phone, &sector, &u.CognitoSub,
+			&u.ID, &u.TenantID, &u.Name, &u.Email, &u.Phone, &sector,
 			&u.Status, &u.LastLoginAt, &u.CreatedAt, &u.UpdatedAt, &roles,
 		); err != nil {
 			return nil, 0, err

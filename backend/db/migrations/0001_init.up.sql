@@ -1,4 +1,4 @@
--- Migration 0001 — Tracking fork initial schema (routes + fuel liters)
+-- Migration 0001 — Tracking fork initial schema (routes + telemetry)
 -- Fresh database only.
 
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
@@ -37,19 +37,6 @@ CREATE SCHEMA IF NOT EXISTS public;
 COMMENT ON SCHEMA public IS 'standard public schema';
 
 
---
--- Name: forbid_vehicle_status_changes_mutation(); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.forbid_vehicle_status_changes_mutation() RETURNS trigger
-    LANGUAGE plpgsql
-    AS $$
-BEGIN
-    RAISE EXCEPTION 'vehicle_status_changes is append-only (RN-05.12)';
-END;
-$$;
-
-
 SET default_tablespace = '';
 
 SET default_table_access_method = heap;
@@ -72,6 +59,36 @@ CREATE TABLE public.audit_logs (
     ip_ua character varying(512),
     trace_id character varying(64),
     CONSTRAINT chk_audit_logs_tenant_platform CHECK (((tenant_id IS NOT NULL) OR ((actor_role)::text ~~ 'platform%'::text)))
+);
+
+
+--
+-- Name: carriers; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.carriers (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    tenant_id uuid NOT NULL,
+    name character varying(200) NOT NULL,
+    legal_name character varying(300) NOT NULL,
+    document character varying(14) NOT NULL,
+    contact_name character varying(200) NOT NULL,
+    phone character varying(20) NOT NULL,
+    email character varying(255),
+    contracted_vehicles integer NOT NULL,
+    seats_per_vehicle integer NOT NULL,
+    contract_routes_count integer NOT NULL,
+    contract_closed_value numeric(14,2) NOT NULL,
+    currency character(3) DEFAULT 'BRL'::bpchar NOT NULL,
+    notes text,
+    status character varying(20) DEFAULT 'active'::character varying NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT carriers_contract_closed_value_check CHECK ((contract_closed_value >= (0)::numeric)),
+    CONSTRAINT carriers_contract_routes_count_check CHECK ((contract_routes_count >= 1)),
+    CONSTRAINT carriers_contracted_vehicles_check CHECK ((contracted_vehicles >= 1)),
+    CONSTRAINT carriers_seats_per_vehicle_check CHECK ((seats_per_vehicle >= 1)),
+    CONSTRAINT carriers_status_check CHECK (((status)::text = ANY ((ARRAY['active'::character varying, 'inactive'::character varying])::text[])))
 );
 
 
@@ -171,29 +188,6 @@ CREATE TABLE public.execution_events (
     device_occurred_at timestamp with time zone NOT NULL,
     received_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT execution_events_event_type_check CHECK (((event_type)::text = ANY ((ARRAY['journey_start'::character varying, 'journey_end'::character varying, 'route_start'::character varying, 'route_end'::character varying, 'passenger_boarded'::character varying, 'passenger_absent'::character varying, 'stop_completed'::character varying, 'note'::character varying, 'vehicle_breakdown'::character varying])::text[])))
-);
-
-
---
--- Name: fuel_efficiency_alerts; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.fuel_efficiency_alerts (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    tenant_id uuid NOT NULL,
-    vehicle_id uuid NOT NULL,
-    cost_event_id uuid NOT NULL,
-    km_per_liter double precision NOT NULL,
-    baseline_km_per_liter double precision NOT NULL,
-    deviation_pct double precision NOT NULL,
-    severity character varying(20) NOT NULL,
-    status character varying(20) DEFAULT 'pending'::character varying NOT NULL,
-    reviewed_by uuid,
-    reviewed_at timestamp with time zone,
-    review_note text,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT fuel_efficiency_alerts_severity_check CHECK (((severity)::text = ANY ((ARRAY['warning'::character varying, 'critical'::character varying])::text[]))),
-    CONSTRAINT fuel_efficiency_alerts_status_check CHECK (((status)::text = ANY ((ARRAY['pending'::character varying, 'reviewed'::character varying, 'corrected'::character varying])::text[])))
 );
 
 
@@ -308,31 +302,6 @@ CREATE TABLE public.office_user_credentials (
     locked_until timestamp with time zone,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL
-);
-
-
---
--- Name: operational_cost_events; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.operational_cost_events (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    tenant_id uuid NOT NULL,
-    vehicle_id uuid NOT NULL,
-    event_type character varying(30) NOT NULL,
-    occurred_at timestamp with time zone NOT NULL,
-    amount numeric(15,2),
-    currency character varying(3) DEFAULT 'BRL'::character varying NOT NULL,
-    source character varying(20) NOT NULL,
-    created_by uuid NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    refers_to_event_id uuid,
-    reason text,
-    payload jsonb DEFAULT '{}'::jsonb NOT NULL,
-    client_event_id uuid NOT NULL,
-    CONSTRAINT ck_operational_cost_events_fuel_supply CHECK ((((event_type)::text <> 'fuel_supply'::text) OR ((payload ? 'liters'::text) AND (payload ? 'odometer_km'::text)))),
-    CONSTRAINT operational_cost_events_event_type_check CHECK (((event_type)::text = 'fuel_supply'::text)),
-    CONSTRAINT operational_cost_events_source_check CHECK (((source)::text = ANY ((ARRAY['web'::character varying, 'app_driver'::character varying, 'import'::character varying])::text[])))
 );
 
 
@@ -459,7 +428,7 @@ CREATE TABLE public.recommendation_insights (
     batch_job_id character varying(64),
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT ck_recommendation_insights_valid_window CHECK ((valid_until >= valid_from)),
-    CONSTRAINT recommendation_insights_insight_type_check CHECK (((insight_type)::text = ANY ((ARRAY['low_occupancy'::character varying, 'low_km_per_liter'::character varying, 'geo_overlap'::character varying, 'oversized_vehicle'::character varying])::text[]))),
+    CONSTRAINT recommendation_insights_insight_type_check CHECK (((insight_type)::text = ANY ((ARRAY['low_occupancy'::character varying, 'excess_km'::character varying, 'geo_overlap'::character varying, 'oversized_vehicle'::character varying])::text[]))),
     CONSTRAINT recommendation_insights_severity_check CHECK (((severity)::text = ANY ((ARRAY['info'::character varying, 'warning'::character varying, 'critical'::character varying])::text[])))
 );
 
@@ -599,6 +568,7 @@ CREATE TABLE public.route_generation_executions (
 
 CREATE TABLE public.route_internal_code_counters (
     tenant_id uuid NOT NULL,
+    carrier_id uuid NOT NULL,
     next_seq integer DEFAULT 1 NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT route_internal_code_counters_next_seq_check CHECK ((next_seq >= 1))
@@ -609,7 +579,7 @@ CREATE TABLE public.route_internal_code_counters (
 -- Name: TABLE route_internal_code_counters; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON TABLE public.route_internal_code_counters IS 'Contador sequencial de internal_code por tenant. Serviço GenerateInternalCode faz UPSERT ... RETURNING next_seq e incrementa.';
+COMMENT ON TABLE public.route_internal_code_counters IS 'Contador sequencial de internal_code por (tenant_id, carrier_id). Serviço GenerateInternalCode faz UPSERT ... RETURNING next_seq e incrementa.';
 
 
 --
@@ -638,10 +608,9 @@ CREATE TABLE public.route_simulation_results (
     simulation_id uuid NOT NULL,
     km_before numeric(12,3),
     km_after numeric(12,3),
-    estimated_liters_before numeric(15,3),
-    estimated_liters_after numeric(15,3),
-    estimated_liters_saved numeric(15,3),
-    confidence_interval_pct numeric(5,2),
+    delta_km numeric(12,3),
+    confidence_floor_km numeric(12,3),
+    confidence_ceiling_km numeric(12,3),
     proposed_routes jsonb NOT NULL,
     map_comparative_data jsonb,
     disclaimers jsonb DEFAULT '[]'::jsonb NOT NULL,
@@ -688,12 +657,14 @@ CREATE TABLE public.route_simulations (
 CREATE TABLE public.routes (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     tenant_id uuid NOT NULL,
+    carrier_id uuid NOT NULL,
     vehicle_id uuid NOT NULL,
     driver_id uuid NOT NULL,
     internal_code character varying(80) NOT NULL,
     code character varying(50) NOT NULL,
     name character varying(200) NOT NULL,
     arrival_deadline time without time zone NOT NULL,
+    unit_cost numeric(12,2),
     status character varying(20) DEFAULT 'draft'::character varying NOT NULL,
     operational_status character varying(20) DEFAULT 'inactive'::character varying NOT NULL,
     operational_status_changed_at timestamp with time zone DEFAULT now() NOT NULL,
@@ -715,7 +686,8 @@ CREATE TABLE public.routes (
     CONSTRAINT routes_estimated_travel_duration_min_check CHECK (((estimated_travel_duration_min IS NULL) OR (estimated_travel_duration_min >= 0))),
     CONSTRAINT routes_operational_status_check CHECK (((operational_status)::text = ANY ((ARRAY['active'::character varying, 'inactive_pending'::character varying, 'inactive'::character varying])::text[]))),
     CONSTRAINT routes_published_version_check CHECK ((published_version >= 0)),
-    CONSTRAINT routes_status_check CHECK (((status)::text = ANY ((ARRAY['draft'::character varying, 'published'::character varying, 'archived'::character varying])::text[])))
+    CONSTRAINT routes_status_check CHECK (((status)::text = ANY ((ARRAY['draft'::character varying, 'published'::character varying, 'archived'::character varying])::text[]))),
+    CONSTRAINT routes_unit_cost_check CHECK (((unit_cost IS NULL) OR (unit_cost >= (0)::numeric)))
 );
 
 
@@ -789,15 +761,9 @@ CREATE TABLE public.tenants (
     email character varying(255) NOT NULL,
     phone character varying(20),
     slug character varying(60) NOT NULL,
-    address_street character varying(300) NOT NULL,
-    address_number character varying(20),
-    address_complement character varying(100),
-    address_neighborhood character varying(100),
-    address_city character varying(100) NOT NULL,
-    address_state character varying(2) NOT NULL,
-    address_zip character varying(8),
-    lat numeric(10,7) NOT NULL,
-    lng numeric(10,7) NOT NULL,
+    destination_address text NOT NULL,
+    destination_lat numeric(10,7) NOT NULL,
+    destination_lng numeric(10,7) NOT NULL,
     notes text,
     status character varying(20) DEFAULT 'active'::character varying NOT NULL,
     timezone character varying(50) DEFAULT 'America/Sao_Paulo'::character varying NOT NULL,
@@ -838,7 +804,6 @@ CREATE TABLE public.users (
     name character varying(255) NOT NULL,
     email character varying(255),
     phone character varying(20),
-    cognito_sub character varying(255),
     status character varying(20) DEFAULT 'active'::character varying NOT NULL,
     last_login_at timestamp with time zone,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
@@ -876,26 +841,6 @@ CREATE TABLE public.vehicle_live_position (
 
 
 --
--- Name: vehicle_status_changes; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.vehicle_status_changes (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    tenant_id uuid NOT NULL,
-    vehicle_id uuid NOT NULL,
-    from_status character varying(20),
-    to_status character varying(20) NOT NULL,
-    changed_at timestamp with time zone DEFAULT now() NOT NULL,
-    changed_by uuid,
-    reason text,
-    notes text,
-    CONSTRAINT ck_vehicle_status_transition CHECK (((from_status IS NULL) OR ((from_status)::text IS DISTINCT FROM (to_status)::text))),
-    CONSTRAINT vehicle_status_changes_from_status_check CHECK (((from_status IS NULL) OR ((from_status)::text = ANY ((ARRAY['active'::character varying, 'maintenance'::character varying, 'inactive'::character varying])::text[])))),
-    CONSTRAINT vehicle_status_changes_to_status_check CHECK (((to_status)::text = ANY ((ARRAY['active'::character varying, 'maintenance'::character varying, 'inactive'::character varying])::text[])))
-);
-
-
---
 -- Name: vehicle_telemetry_points; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -923,6 +868,7 @@ PARTITION BY RANGE (recorded_at);
 CREATE TABLE public.vehicles (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     tenant_id uuid NOT NULL,
+    carrier_id uuid NOT NULL,
     license_plate character varying(10) NOT NULL,
     internal_code character varying(30),
     brand character varying(50),
@@ -936,7 +882,7 @@ CREATE TABLE public.vehicles (
     vehicle_category character varying(30),
     CONSTRAINT vehicles_manufacture_year_check CHECK (((manufacture_year IS NULL) OR ((manufacture_year >= 1990) AND (manufacture_year <= 2100)))),
     CONSTRAINT vehicles_passenger_capacity_check CHECK (((passenger_capacity >= 1) AND (passenger_capacity <= 200))),
-    CONSTRAINT vehicles_status_check CHECK (((status)::text = ANY ((ARRAY['active'::character varying, 'maintenance'::character varying, 'inactive'::character varying])::text[]))),
+    CONSTRAINT vehicles_status_check CHECK (((status)::text = ANY ((ARRAY['active'::character varying, 'inactive'::character varying])::text[]))),
     CONSTRAINT vehicles_vehicle_category_check CHECK (((vehicle_category IS NULL) OR ((vehicle_category)::text = ANY ((ARRAY['van'::character varying, 'micro_onibus'::character varying, 'onibus'::character varying, 'car'::character varying])::text[]))))
 );
 
@@ -954,6 +900,14 @@ COMMENT ON COLUMN public.vehicles.vehicle_category IS 'Categoria para validaçã
 
 ALTER TABLE ONLY public.audit_logs
     ADD CONSTRAINT audit_logs_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: carriers carriers_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.carriers
+    ADD CONSTRAINT carriers_pkey PRIMARY KEY (id);
 
 
 --
@@ -994,14 +948,6 @@ ALTER TABLE ONLY public.drivers
 
 ALTER TABLE ONLY public.execution_events
     ADD CONSTRAINT execution_events_pkey PRIMARY KEY (id);
-
-
---
--- Name: fuel_efficiency_alerts fuel_efficiency_alerts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.fuel_efficiency_alerts
-    ADD CONSTRAINT fuel_efficiency_alerts_pkey PRIMARY KEY (id);
 
 
 --
@@ -1050,14 +996,6 @@ ALTER TABLE ONLY public.occurrences
 
 ALTER TABLE ONLY public.office_user_credentials
     ADD CONSTRAINT office_user_credentials_pkey PRIMARY KEY (id);
-
-
---
--- Name: operational_cost_events operational_cost_events_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.operational_cost_events
-    ADD CONSTRAINT operational_cost_events_pkey PRIMARY KEY (id);
 
 
 --
@@ -1177,7 +1115,7 @@ ALTER TABLE ONLY public.route_generation_executions
 --
 
 ALTER TABLE ONLY public.route_internal_code_counters
-    ADD CONSTRAINT route_internal_code_counters_pkey PRIMARY KEY (tenant_id);
+    ADD CONSTRAINT route_internal_code_counters_pkey PRIMARY KEY (tenant_id, carrier_id);
 
 
 --
@@ -1258,6 +1196,14 @@ ALTER TABLE ONLY public.driver_journeys
 
 ALTER TABLE ONLY public.driver_credentials
     ADD CONSTRAINT uq_driver_tenant_personal UNIQUE (tenant_code, personal_code);
+
+
+--
+-- Name: carriers uq_carriers_tenant_document; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.carriers
+    ADD CONSTRAINT uq_carriers_tenant_document UNIQUE (tenant_id, document);
 
 
 --
@@ -1452,13 +1398,6 @@ ALTER TABLE ONLY public.user_roles
     ADD CONSTRAINT uq_user_role_tenant UNIQUE (user_id, role_id, tenant_id);
 
 
---
--- Name: users uq_users_cognito_sub; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.users
-    ADD CONSTRAINT uq_users_cognito_sub UNIQUE (cognito_sub);
-
 
 --
 -- Name: vehicles uq_vehicles_tenant_plate; Type: CONSTRAINT; Schema: public; Owner: -
@@ -1490,14 +1429,6 @@ ALTER TABLE ONLY public.users
 
 ALTER TABLE ONLY public.vehicle_live_position
     ADD CONSTRAINT vehicle_live_position_pkey PRIMARY KEY (tenant_id, vehicle_id);
-
-
---
--- Name: vehicle_status_changes vehicle_status_changes_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.vehicle_status_changes
-    ADD CONSTRAINT vehicle_status_changes_pkey PRIMARY KEY (id);
 
 
 --
@@ -1535,6 +1466,20 @@ CREATE INDEX idx_audit_logs_entity ON public.audit_logs USING btree (entity_type
 --
 
 CREATE INDEX idx_audit_logs_tenant_ts ON public.audit_logs USING btree (tenant_id, ts DESC);
+
+
+--
+-- Name: idx_carriers_tenant; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_carriers_tenant ON public.carriers USING btree (tenant_id);
+
+
+--
+-- Name: idx_carriers_tenant_status; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_carriers_tenant_status ON public.carriers USING btree (tenant_id, status);
 
 
 --
@@ -1615,20 +1560,6 @@ CREATE INDEX idx_execution_events_route_execution ON public.execution_events USI
 
 
 --
--- Name: idx_fuel_efficiency_alerts_cost_event; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_fuel_efficiency_alerts_cost_event ON public.fuel_efficiency_alerts USING btree (cost_event_id);
-
-
---
--- Name: idx_fuel_efficiency_alerts_tenant_status; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_fuel_efficiency_alerts_tenant_status ON public.fuel_efficiency_alerts USING btree (tenant_id, status, created_at DESC);
-
-
---
 -- Name: idx_ibge_municipios_uf_nome; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -1682,27 +1613,6 @@ CREATE INDEX idx_occurrences_tenant_vehicle ON public.occurrences USING btree (t
 --
 
 CREATE INDEX idx_office_user_credentials_user ON public.office_user_credentials USING btree (user_id);
-
-
---
--- Name: idx_operational_cost_events_refers; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_operational_cost_events_refers ON public.operational_cost_events USING btree (tenant_id, refers_to_event_id) WHERE (refers_to_event_id IS NOT NULL);
-
-
---
--- Name: idx_operational_cost_events_tenant_created; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_operational_cost_events_tenant_created ON public.operational_cost_events USING btree (tenant_id, created_at DESC);
-
-
---
--- Name: idx_operational_cost_events_tenant_vehicle_time; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_operational_cost_events_tenant_vehicle_time ON public.operational_cost_events USING btree (tenant_id, vehicle_id, occurred_at DESC);
 
 
 --
@@ -1915,6 +1825,9 @@ CREATE INDEX idx_route_simulation_results_tenant ON public.route_simulation_resu
 CREATE INDEX idx_route_simulations_tenant_status ON public.route_simulations USING btree (tenant_id, status, scheduled_implement_on);
 
 
+CREATE INDEX idx_routes_tenant_carrier ON public.routes USING btree (tenant_id, carrier_id);
+
+
 --
 -- Name: idx_routes_driver; Type: INDEX; Schema: public; Owner: -
 --
@@ -2000,20 +1913,6 @@ CREATE INDEX idx_vehicle_live_position_tenant ON public.vehicle_live_position US
 
 
 --
--- Name: idx_vehicle_status_changes_tenant_time; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_vehicle_status_changes_tenant_time ON public.vehicle_status_changes USING btree (tenant_id, changed_at DESC);
-
-
---
--- Name: idx_vehicle_status_changes_vehicle_time; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_vehicle_status_changes_vehicle_time ON public.vehicle_status_changes USING btree (tenant_id, vehicle_id, changed_at DESC);
-
-
---
 -- Name: idx_vehicle_telemetry_tenant_rec; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -2042,31 +1941,17 @@ CREATE INDEX idx_vehicles_tenant_status ON public.vehicles USING btree (tenant_i
 
 
 --
+-- Name: idx_vehicles_tenant_carrier; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_vehicles_tenant_carrier ON public.vehicles USING btree (tenant_id, carrier_id);
+
+
+--
 -- Name: uq_execution_events_boarding_once; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE UNIQUE INDEX uq_execution_events_boarding_once ON public.execution_events USING btree (tenant_id, route_execution_id, passenger_id) WHERE (((event_type)::text = ANY ((ARRAY['passenger_boarded'::character varying, 'passenger_absent'::character varying])::text[])) AND (route_execution_id IS NOT NULL) AND (passenger_id IS NOT NULL));
-
-
---
--- Name: uq_fuel_efficiency_alerts_cost_event; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE UNIQUE INDEX uq_fuel_efficiency_alerts_cost_event ON public.fuel_efficiency_alerts USING btree (cost_event_id);
-
-
---
--- Name: uq_operational_cost_events_tenant_client_event; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE UNIQUE INDEX uq_operational_cost_events_tenant_client_event ON public.operational_cost_events USING btree (tenant_id, client_event_id);
-
-
---
--- Name: vehicle_status_changes tr_vehicle_status_changes_append_only; Type: TRIGGER; Schema: public; Owner: -
---
-
-CREATE TRIGGER tr_vehicle_status_changes_append_only BEFORE DELETE OR UPDATE ON public.vehicle_status_changes FOR EACH ROW EXECUTE FUNCTION public.forbid_vehicle_status_changes_mutation();
 
 
 --
@@ -2083,6 +1968,14 @@ ALTER TABLE ONLY public.audit_logs
 
 ALTER TABLE ONLY public.audit_logs
     ADD CONSTRAINT audit_logs_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
+
+
+--
+-- Name: carriers carriers_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.carriers
+    ADD CONSTRAINT carriers_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
 
 
 --
@@ -2187,38 +2080,6 @@ ALTER TABLE ONLY public.execution_events
 
 ALTER TABLE ONLY public.execution_events
     ADD CONSTRAINT execution_events_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
-
-
---
--- Name: fuel_efficiency_alerts fuel_efficiency_alerts_cost_event_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.fuel_efficiency_alerts
-    ADD CONSTRAINT fuel_efficiency_alerts_cost_event_id_fkey FOREIGN KEY (cost_event_id) REFERENCES public.operational_cost_events(id);
-
-
---
--- Name: fuel_efficiency_alerts fuel_efficiency_alerts_reviewed_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.fuel_efficiency_alerts
-    ADD CONSTRAINT fuel_efficiency_alerts_reviewed_by_fkey FOREIGN KEY (reviewed_by) REFERENCES public.users(id);
-
-
---
--- Name: fuel_efficiency_alerts fuel_efficiency_alerts_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.fuel_efficiency_alerts
-    ADD CONSTRAINT fuel_efficiency_alerts_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
-
-
---
--- Name: fuel_efficiency_alerts fuel_efficiency_alerts_vehicle_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.fuel_efficiency_alerts
-    ADD CONSTRAINT fuel_efficiency_alerts_vehicle_id_fkey FOREIGN KEY (vehicle_id) REFERENCES public.vehicles(id);
 
 
 --
@@ -2339,38 +2200,6 @@ ALTER TABLE ONLY public.occurrences
 
 ALTER TABLE ONLY public.office_user_credentials
     ADD CONSTRAINT office_user_credentials_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id);
-
-
---
--- Name: operational_cost_events operational_cost_events_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.operational_cost_events
-    ADD CONSTRAINT operational_cost_events_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
-
-
---
--- Name: operational_cost_events operational_cost_events_refers_to_event_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.operational_cost_events
-    ADD CONSTRAINT operational_cost_events_refers_to_event_id_fkey FOREIGN KEY (refers_to_event_id) REFERENCES public.operational_cost_events(id);
-
-
---
--- Name: operational_cost_events operational_cost_events_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.operational_cost_events
-    ADD CONSTRAINT operational_cost_events_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
-
-
---
--- Name: operational_cost_events operational_cost_events_vehicle_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.operational_cost_events
-    ADD CONSTRAINT operational_cost_events_vehicle_id_fkey FOREIGN KEY (vehicle_id) REFERENCES public.vehicles(id);
 
 
 --
@@ -2618,6 +2447,13 @@ ALTER TABLE ONLY public.route_generation_executions
 --
 
 ALTER TABLE ONLY public.route_internal_code_counters
+    ADD CONSTRAINT route_internal_code_counters_carrier_id_fkey FOREIGN KEY (carrier_id) REFERENCES public.carriers(id);
+
+--
+-- Name: route_internal_code_counters route_internal_code_counters_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.route_internal_code_counters
     ADD CONSTRAINT route_internal_code_counters_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
 
 
@@ -2676,6 +2512,9 @@ ALTER TABLE ONLY public.route_simulations
 ALTER TABLE ONLY public.route_simulations
     ADD CONSTRAINT route_simulations_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
 
+
+ALTER TABLE ONLY public.routes
+    ADD CONSTRAINT routes_carrier_id_fkey FOREIGN KEY (carrier_id) REFERENCES public.carriers(id);
 
 --
 -- Name: routes routes_driver_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -2758,27 +2597,11 @@ ALTER TABLE ONLY public.users
 
 
 --
--- Name: vehicle_status_changes vehicle_status_changes_changed_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+-- Name: vehicles vehicles_carrier_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
-ALTER TABLE ONLY public.vehicle_status_changes
-    ADD CONSTRAINT vehicle_status_changes_changed_by_fkey FOREIGN KEY (changed_by) REFERENCES public.users(id);
-
-
---
--- Name: vehicle_status_changes vehicle_status_changes_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.vehicle_status_changes
-    ADD CONSTRAINT vehicle_status_changes_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
-
-
---
--- Name: vehicle_status_changes vehicle_status_changes_vehicle_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.vehicle_status_changes
-    ADD CONSTRAINT vehicle_status_changes_vehicle_id_fkey FOREIGN KEY (vehicle_id) REFERENCES public.vehicles(id) ON DELETE CASCADE;
+ALTER TABLE ONLY public.vehicles
+    ADD CONSTRAINT vehicles_carrier_id_fkey FOREIGN KEY (carrier_id) REFERENCES public.carriers(id);
 
 
 --
@@ -8428,8 +8251,6 @@ INSERT INTO public.permissions (id, code, description) VALUES ('57e9abb0-2690-40
 INSERT INTO public.permissions (id, code, description) VALUES ('dd5e959b-76e9-4643-99f5-8319250c74de', 'route.read', 'Ver rotas');
 INSERT INTO public.permissions (id, code, description) VALUES ('0031518c-5da9-4614-8a62-75d5e4a8c273', 'route.update', 'Editar rotas');
 INSERT INTO public.permissions (id, code, description) VALUES ('cac181fe-68ba-4826-88d3-7c9f72ba6cc9', 'route.deactivate', 'Desativar rotas');
-INSERT INTO public.permissions (id, code, description) VALUES ('1c1878d5-f019-4a50-bf34-c84a8e5a146b', 'cost.fuel.create', 'Lançar abastecimento');
-INSERT INTO public.permissions (id, code, description) VALUES ('dd3601af-197f-42bf-8d82-bc1d097eca79', 'cost.read', 'Ver custos operacionais');
 INSERT INTO public.permissions (id, code, description) VALUES ('9752d1af-48c1-4a20-97df-beb0ea7e5035', 'simulation.request', 'Solicitar simulação');
 INSERT INTO public.permissions (id, code, description) VALUES ('e8be1dd0-e481-4623-ae03-32a61788e65e', 'recommendation.read', 'Ver recomendações/insights');
 INSERT INTO public.permissions (id, code, description) VALUES ('b43dfeac-1985-4a6c-a80d-7b341ce3fdc0', 'monitoring.read', 'Ver monitoramento');
@@ -8452,9 +8273,10 @@ INSERT INTO public.permissions (id, code, description) VALUES ('5ae5c841-a842-49
 INSERT INTO public.permissions (id, code, description) VALUES ('4023f8ea-3161-4412-9ae0-661f5d489dfe', 'passenger.bag.read', 'Listar e filtrar colaboradores sem rota (bolsa)');
 INSERT INTO public.permissions (id, code, description) VALUES ('a42278be-2352-4956-b4f8-7ef1ca231830', 'passenger.move_route', 'Mover colaborador entre rotas / da bolsa para rota');
 INSERT INTO public.permissions (id, code, description) VALUES ('b2f87c56-0649-4e03-bc82-76e125a53514', 'audit.export', 'Solicitar exportação da trilha de auditoria');
-INSERT INTO public.permissions (id, code, description) VALUES ('851c2a7d-8651-4314-ba0a-b1d623ababfa', 'cost.alert.review', 'Revisar alertas de consumo anômalo (km/L)');
 INSERT INTO public.permissions (id, code, description) VALUES ('cfb32644-a71c-4823-82fd-1fa842e511ca', 'occurrence.read', 'Visualizar ocorrências operacionais');
 INSERT INTO public.permissions (id, code, description) VALUES ('bb2d3c6d-c6d5-4579-b672-a47672bbdf0e', 'occurrence.manage', 'Gerir ocorrências operacionais');
+INSERT INTO public.permissions (id, code, description) VALUES ('c8a1f2e3-4b5d-6789-a012-3456789abcde', 'carrier.read', 'Ver transportadoras');
+INSERT INTO public.permissions (id, code, description) VALUES ('d9b2a3f4-5c6e-7890-b123-456789abcdef', 'carrier.write', 'Criar/editar transportadoras');
 
 
 --
@@ -8463,8 +8285,6 @@ INSERT INTO public.permissions (id, code, description) VALUES ('bb2d3c6d-c6d5-45
 
 INSERT INTO public.roles (id, name, scope, description) VALUES ('2fa5d3b6-d36b-4d76-97bd-318dfabc9b3e', 'platform_admin', 'platform', 'Administrador da plataforma');
 INSERT INTO public.roles (id, name, scope, description) VALUES ('5f16f8c7-a9f6-4904-92e6-0b566b875883', 'platform_operations', 'platform', 'Suporte operacional');
-INSERT INTO public.roles (id, name, scope, description) VALUES ('9bd6842c-1c45-43aa-9d4b-f1725fc3fdb3', 'platform_finance', 'platform', 'Faturamento da plataforma');
-INSERT INTO public.roles (id, name, scope, description) VALUES ('532b3919-16ae-4d7b-8aba-4efc29271cfe', 'finance', 'tenant', 'Financeiro');
 INSERT INTO public.roles (id, name, scope, description) VALUES ('fb1e8da0-022d-4da5-aaad-b61e8cfb59d6', 'platform_analyst', 'platform', 'Analista cross-tenant');
 INSERT INTO public.roles (id, name, scope, description) VALUES ('d46d125b-d39e-4d6a-a796-d08780be86d3', 'tenant_admin', 'tenant', 'Administrador do tenant');
 INSERT INTO public.roles (id, name, scope, description) VALUES ('47b45781-7815-4a1a-9ed6-f69dd5a958b7', 'route_manager', 'tenant', 'Gerente de rotas');
@@ -8499,8 +8319,6 @@ INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('fc9217
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('0ff4d946-faa3-453c-99fe-21ec0f114b11', 'd46d125b-d39e-4d6a-a796-d08780be86d3', 'dd5e959b-76e9-4643-99f5-8319250c74de');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('d348bdd2-6366-4aa2-a0dd-087092e2ecb4', 'd46d125b-d39e-4d6a-a796-d08780be86d3', '0031518c-5da9-4614-8a62-75d5e4a8c273');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('51724827-1789-41fe-9649-5ae5ecff9d42', 'd46d125b-d39e-4d6a-a796-d08780be86d3', 'cac181fe-68ba-4826-88d3-7c9f72ba6cc9');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('78d33713-71b0-45e3-af22-51e2d58f2ec9', 'd46d125b-d39e-4d6a-a796-d08780be86d3', '1c1878d5-f019-4a50-bf34-c84a8e5a146b');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('43476406-7c2b-4927-88a7-1f5246709d50', 'd46d125b-d39e-4d6a-a796-d08780be86d3', 'dd3601af-197f-42bf-8d82-bc1d097eca79');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('1e7d5adb-a5b7-401f-b2e7-38e8c48483f1', 'd46d125b-d39e-4d6a-a796-d08780be86d3', '9752d1af-48c1-4a20-97df-beb0ea7e5035');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('2e3ea82b-be0b-40a6-8e87-89b84a6ca1bb', 'd46d125b-d39e-4d6a-a796-d08780be86d3', 'e8be1dd0-e481-4623-ae03-32a61788e65e');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('f2944280-efaa-4fc9-99b2-4233c7257cad', 'd46d125b-d39e-4d6a-a796-d08780be86d3', 'b43dfeac-1985-4a6c-a80d-7b341ce3fdc0');
@@ -8521,7 +8339,6 @@ INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('b52bc3
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('e688bbab-0fea-49e7-a790-b3e4c39a7f7a', '47b45781-7815-4a1a-9ed6-f69dd5a958b7', 'dd5e959b-76e9-4643-99f5-8319250c74de');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('dc63a01a-93bc-4217-a82f-2c10c888c4ca', '47b45781-7815-4a1a-9ed6-f69dd5a958b7', '0031518c-5da9-4614-8a62-75d5e4a8c273');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('124c8fd3-3c53-454e-a5a1-7b2bab1efb0b', '47b45781-7815-4a1a-9ed6-f69dd5a958b7', 'cac181fe-68ba-4826-88d3-7c9f72ba6cc9');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('097fce37-4e8a-4935-9fd1-027b5c63dec0', '47b45781-7815-4a1a-9ed6-f69dd5a958b7', 'dd3601af-197f-42bf-8d82-bc1d097eca79');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('043fc5e1-4b8e-4a0a-b517-912211cf8663', '47b45781-7815-4a1a-9ed6-f69dd5a958b7', '9752d1af-48c1-4a20-97df-beb0ea7e5035');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('2abcaf7a-fc3b-45df-b30a-d1234acba481', '47b45781-7815-4a1a-9ed6-f69dd5a958b7', 'e8be1dd0-e481-4623-ae03-32a61788e65e');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('265c4017-cece-4b7e-88cf-257e8272ad5d', '47b45781-7815-4a1a-9ed6-f69dd5a958b7', 'b43dfeac-1985-4a6c-a80d-7b341ce3fdc0');
@@ -8532,20 +8349,16 @@ INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('4227fb
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('07ee045e-1f91-41b1-9fb7-6c36c446306a', '184f8918-e8dc-4661-bce4-02526497df4f', '76229b53-2dfd-4e94-8c6f-4470ee9ccebf');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('0d4d9f88-b653-42b5-89ca-19a48868f804', '184f8918-e8dc-4661-bce4-02526497df4f', 'a977bef3-8a90-4700-9667-69a74b7aa891');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('98f3563f-7e75-4c6f-9c24-5f061171f2a2', '184f8918-e8dc-4661-bce4-02526497df4f', 'dd5e959b-76e9-4643-99f5-8319250c74de');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('41800747-58db-4363-936c-64e249f7a48f', '184f8918-e8dc-4661-bce4-02526497df4f', '1c1878d5-f019-4a50-bf34-c84a8e5a146b');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('2a461326-6e59-40a1-8219-06c493c75aa2', '184f8918-e8dc-4661-bce4-02526497df4f', 'dd3601af-197f-42bf-8d82-bc1d097eca79');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('099e917f-6ae4-4f2a-8fa3-ac6c61973020', '0f9f8831-aee0-4b96-a1d6-87d02f2faa7d', '3663597b-3f63-49b1-8633-6aa68059b20b');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('4fd54678-0575-4bcd-9598-59120f7e4cbb', '0f9f8831-aee0-4b96-a1d6-87d02f2faa7d', '5b665a9f-6835-46d0-a5a2-152826a008f7');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('fe1c0644-8934-4229-9f07-1e8d4ce160b4', '0f9f8831-aee0-4b96-a1d6-87d02f2faa7d', 'd7b58dee-0415-49aa-807e-ead1c465799b');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('72b32f0f-d886-4068-8b40-e435e33ada04', '0f9f8831-aee0-4b96-a1d6-87d02f2faa7d', '76229b53-2dfd-4e94-8c6f-4470ee9ccebf');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('7925340d-de0a-4a91-9f6b-3ec4a716dfdb', '0f9f8831-aee0-4b96-a1d6-87d02f2faa7d', 'a977bef3-8a90-4700-9667-69a74b7aa891');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('05265e17-1c73-47c6-8be4-8e6c0ee3c517', '0f9f8831-aee0-4b96-a1d6-87d02f2faa7d', 'dd5e959b-76e9-4643-99f5-8319250c74de');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('d5065fab-3331-4139-9410-90b9f0cbc2a5', '0f9f8831-aee0-4b96-a1d6-87d02f2faa7d', 'dd3601af-197f-42bf-8d82-bc1d097eca79');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('1d6a9c9b-c558-4139-8b94-f0d20196a6ca', '0f9f8831-aee0-4b96-a1d6-87d02f2faa7d', 'e8be1dd0-e481-4623-ae03-32a61788e65e');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('890e755e-7611-462d-bd58-362015fc348a', '0f9f8831-aee0-4b96-a1d6-87d02f2faa7d', '49bef491-d174-4e3e-9d3f-f44031695248');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('dc74646a-18b5-457d-94fe-459c82687580', '0e86795f-c3a5-41fa-b1cc-bc20993e1ba5', 'a977bef3-8a90-4700-9667-69a74b7aa891');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('049ce16a-d9e4-40e8-890d-385e9417fb26', '0e86795f-c3a5-41fa-b1cc-bc20993e1ba5', 'dd5e959b-76e9-4643-99f5-8319250c74de');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('c75e2cd2-f664-4e38-b635-702f74cbb974', '0e86795f-c3a5-41fa-b1cc-bc20993e1ba5', '1c1878d5-f019-4a50-bf34-c84a8e5a146b');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('0c4e0d64-321e-4d51-83d6-ad2cc42daeeb', '0e86795f-c3a5-41fa-b1cc-bc20993e1ba5', 'd1752108-2581-41c4-b7b3-c57118f1bb92');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('3f3bf559-2513-4e9c-84f7-c5179adb6a32', '30fcc708-f117-4b5a-a8a9-fc377507037f', '2d907640-b5d9-4772-9931-e140baa0b84f');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('7324d59c-661e-46a9-9e3f-3c8494b96da1', '2fa5d3b6-d36b-4d76-97bd-318dfabc9b3e', '3663597b-3f63-49b1-8633-6aa68059b20b');
@@ -8586,8 +8399,6 @@ INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('780083
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('faf7596d-2109-44fe-bf05-8b1dc960b2dc', '2fa5d3b6-d36b-4d76-97bd-318dfabc9b3e', 'b8659986-2fde-4c5e-84d8-f05e00409745');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('7e17c5c6-0ccd-493a-98f2-261d6bc9685c', '2fa5d3b6-d36b-4d76-97bd-318dfabc9b3e', 'b2f87c56-0649-4e03-bc82-76e125a53514');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('b4d72fe7-10e0-4cab-9d43-3692d28a177e', '5f16f8c7-a9f6-4904-92e6-0b566b875883', 'b8659986-2fde-4c5e-84d8-f05e00409745');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('d1e46fa1-0a2e-430e-8c33-735b90d283ef', 'd46d125b-d39e-4d6a-a796-d08780be86d3', '851c2a7d-8651-4314-ba0a-b1d623ababfa');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('152c0ac7-2953-41f4-80af-ccbdeaf826db', '184f8918-e8dc-4661-bce4-02526497df4f', '851c2a7d-8651-4314-ba0a-b1d623ababfa');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('a58ef869-c339-44fe-b5b1-042bea86be33', 'd46d125b-d39e-4d6a-a796-d08780be86d3', 'cfb32644-a71c-4823-82fd-1fa842e511ca');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('21271fad-fd9a-4643-98db-e3e67653fe31', '47b45781-7815-4a1a-9ed6-f69dd5a958b7', 'cfb32644-a71c-4823-82fd-1fa842e511ca');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('a5ceb89c-f275-4f2e-a871-bd9be023f8c7', '184f8918-e8dc-4661-bce4-02526497df4f', 'cfb32644-a71c-4823-82fd-1fa842e511ca');
@@ -8596,19 +8407,10 @@ INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('88ef1b
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('f30b9941-8540-4036-a5b3-214a8cded52f', '184f8918-e8dc-4661-bce4-02526497df4f', 'bb2d3c6d-c6d5-4579-b672-a47672bbdf0e');
 
 
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('454fc352-f7e7-4ba9-8046-d17ce41cd25f', '532b3919-16ae-4d7b-8aba-4efc29271cfe', '3663597b-3f63-49b1-8633-6aa68059b20b');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('d1fd8b71-13af-46e9-a21e-be007ffadf9f', '532b3919-16ae-4d7b-8aba-4efc29271cfe', '5b665a9f-6835-46d0-a5a2-152826a008f7');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('6cac66ea-1136-4d1c-9ae5-a20f8428ce69', '532b3919-16ae-4d7b-8aba-4efc29271cfe', 'd7b58dee-0415-49aa-807e-ead1c465799b');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('d2e44bcd-5b42-4dea-b8d4-ee61ee34ffac', '532b3919-16ae-4d7b-8aba-4efc29271cfe', '76229b53-2dfd-4e94-8c6f-4470ee9ccebf');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('81a91ad8-fff0-47d7-80b6-25cfb75eac26', '532b3919-16ae-4d7b-8aba-4efc29271cfe', 'a977bef3-8a90-4700-9667-69a74b7aa891');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('cbb44a0e-052b-43f7-8247-24bf7d950bc9', '532b3919-16ae-4d7b-8aba-4efc29271cfe', 'dd5e959b-76e9-4643-99f5-8319250c74de');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('f38f63d2-a71a-40b3-8a8f-61627cc89e79', '532b3919-16ae-4d7b-8aba-4efc29271cfe', 'dd3601af-197f-42bf-8d82-bc1d097eca79');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('65110251-da93-4bb3-89de-07da78eb6a1e', '532b3919-16ae-4d7b-8aba-4efc29271cfe', '9752d1af-48c1-4a20-97df-beb0ea7e5035');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('7ed12bf1-7d9b-4d1c-a87f-18051c27ddcc', '532b3919-16ae-4d7b-8aba-4efc29271cfe', 'e8be1dd0-e481-4623-ae03-32a61788e65e');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('1e689c0e-fb1b-4667-a05b-59343190ac8d', '532b3919-16ae-4d7b-8aba-4efc29271cfe', '49bef491-d174-4e3e-9d3f-f44031695248');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('7e18c40f-093d-4685-bbe8-59d369c28bd8', '532b3919-16ae-4d7b-8aba-4efc29271cfe', '851c2a7d-8651-4314-ba0a-b1d623ababfa');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('5a91b8de-1e9e-47c4-b735-0171f85d692a', '532b3919-16ae-4d7b-8aba-4efc29271cfe', 'cfb32644-a71c-4823-82fd-1fa842e511ca');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('1f8f2bf1-1fca-4567-8420-8e2854681d03', '532b3919-16ae-4d7b-8aba-4efc29271cfe', 'bb2d3c6d-c6d5-4579-b672-a47672bbdf0e');
+INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('ea01c234-5678-4abc-9012-345678901234', 'd46d125b-d39e-4d6a-a796-d08780be86d3', 'c8a1f2e3-4b5d-6789-a012-3456789abcde');
+INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('eb02d345-6789-4abc-9012-345678901235', 'd46d125b-d39e-4d6a-a796-d08780be86d3', 'd9b2a3f4-5c6e-7890-b123-456789abcdef');
+INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('ec03e456-7890-4abc-9012-345678901236', '47b45781-7815-4a1a-9ed6-f69dd5a958b7', 'c8a1f2e3-4b5d-6789-a012-3456789abcde');
+INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('ed04f567-8901-4abc-9012-345678901237', '47b45781-7815-4a1a-9ed6-f69dd5a958b7', 'd9b2a3f4-5c6e-7890-b123-456789abcdef');
 
 --
 -- PostgreSQL database dump complete

@@ -32,7 +32,7 @@ type TenantRepository interface {
 	// List returns a page of tenants matching the filter, plus the total count.
 	List(ctx context.Context, f TenantFilter) ([]Tenant, int, error)
 
-	// Update persists name, legal_name, email, phone, timezone, address fields.
+	// Update persists name, legal_name, email, phone, timezone, destination fields.
 	Update(ctx context.Context, t *Tenant) error
 
 	// UpdateStatus transitions the tenant to the given status and returns the updated record.

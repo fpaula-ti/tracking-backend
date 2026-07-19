@@ -20,10 +20,10 @@ func (errOccupancy) GetActiveRouteOccupancy(context.Context, uuid.UUID) ([]domai
 	return nil, errors.New("occupancy unavailable")
 }
 
-type errFuelEfficiency struct{}
+type errRouteKm struct{}
 
-func (errFuelEfficiency) ListRouteKmPerLiter(context.Context, uuid.UUID, time.Time, time.Time) ([]domain.RouteFuelMetrics, error) {
-	return nil, errors.New("fuel efficiency unavailable")
+func (errRouteKm) ListRouteKmMetrics(context.Context, uuid.UUID, time.Time, time.Time) ([]domain.RouteKmMetrics, error) {
+	return nil, errors.New("route km unavailable")
 }
 
 type errRoutes struct{}
@@ -137,10 +137,10 @@ func TestGenerateInsightsUseCase_allDetectors(t *testing.T) {
 
 	repo := &fakeRepo{}
 	uc := application.NewGenerateInsightsUseCase(
-		fakeFuelEfficiency{metrics: []domain.RouteFuelMetrics{
-			{RouteID: routeLow, RouteCode: "R1", KmPerLiter: 2, UsefulKm: 20},
-			{RouteID: routeHigh, RouteCode: "R2", KmPerLiter: 2, UsefulKm: 20},
-			{RouteID: uuid.New(), RouteCode: "R3", KmPerLiter: 10, UsefulKm: 20},
+		fakeRouteKm{metrics: []domain.RouteKmMetrics{
+			{RouteID: routeLow, RouteCode: "R1", RealKm: 50, PlannedKm: 20},
+			{RouteID: routeHigh, RouteCode: "R2", RealKm: 45, PlannedKm: 20},
+			{RouteID: uuid.New(), RouteCode: "R3", RealKm: 20, PlannedKm: 20},
 		}},
 		fakeOccupancy{occ: []domain.RouteOccupancy{
 			{RouteID: routeLow, RouteCode: "R1", ActivePassengers: 2, VehicleCapacity: 20},
@@ -184,7 +184,7 @@ func TestGenerateInsightsUseCase_readerErrors(t *testing.T) {
 	_, err := ucOcc.Run(context.Background(), tenantID, now)
 	assert.Error(t, err)
 
-	ucCons := application.NewGenerateInsightsUseCase(errFuelEfficiency{}, fakeOccupancy{occ: []domain.RouteOccupancy{{
+	ucCons := application.NewGenerateInsightsUseCase(errRouteKm{}, fakeOccupancy{occ: []domain.RouteOccupancy{{
 		RouteID: uuid.New(), RouteCode: "X", ActivePassengers: 1, VehicleCapacity: 10,
 	}}}, nil, repo, nil, domain.DefaultThresholds(), fakeClock{t: now})
 	_, err = ucCons.Run(context.Background(), tenantID, now)

@@ -116,10 +116,11 @@ func makeAuthMiddleware(tenantID, userID uuid.UUID, role string) func(http.Handl
 func seedTenantWithDocument(t *testing.T, pool *pgxpool.Pool, document string) uuid.UUID {
 	t.Helper()
 	id := uuid.New()
+	slug := fmt.Sprintf("pax-%s", id.String()[:8])
 	_, err := pool.Exec(context.Background(),
-		`INSERT INTO tenants (id, name, legal_name, document, email, status, timezone)
-		 VALUES ($1,$2,$2,$3,$4,'active','America/Sao_Paulo')`,
-		id, "T", document, fmt.Sprintf("t%s@test.com", id.String()[:8]),
+		`INSERT INTO tenants (id, name, legal_name, document, email, slug, destination_address, destination_lat, destination_lng, status, timezone, ibge_municipio_id)
+		 VALUES ($1,$2,$2,$3,$4,$5,'Av. Paulista, 1000, São Paulo, SP',-23.5505200,-46.6333080,'active','America/Sao_Paulo',3550308)`,
+		id, "T", document, fmt.Sprintf("t%s@test.com", id.String()[:8]), slug,
 	)
 	require.NoError(t, err)
 	_, err = pool.Exec(context.Background(), `INSERT INTO tenant_configs (tenant_id, min_stop_distance_m) VALUES ($1, 200)`, id)
@@ -145,24 +146,12 @@ func seedUser(t *testing.T, pool *pgxpool.Pool, tenantID uuid.UUID) uuid.UUID {
 
 func seedVehicle(t *testing.T, pool *pgxpool.Pool, tenantID uuid.UUID, plate string, cap int) uuid.UUID {
 	t.Helper()
-	id := uuid.New()
-	_, err := pool.Exec(context.Background(),
-		`INSERT INTO vehicles (id, tenant_id, license_plate, passenger_capacity, status) VALUES ($1,$2,$3,$4,'active')`,
-		id, tenantID, plate, cap,
-	)
-	require.NoError(t, err)
-	return id
+	return testfixtures.SeedVehicle(t, pool, tenantID, plate, cap, "active")
 }
 
 func seedDriver(t *testing.T, pool *pgxpool.Pool, tenantID, userID uuid.UUID) uuid.UUID {
 	t.Helper()
-	id := uuid.New()
-	_, err := pool.Exec(context.Background(),
-		`INSERT INTO drivers (id, tenant_id, user_id, name, status) VALUES ($1,$2,$3,'D','active')`,
-		id, tenantID, userID,
-	)
-	require.NoError(t, err)
-	return id
+	return testfixtures.SeedDriver(t, pool, tenantID, userID, "active")
 }
 
 func wirePassengerAndRouteHandlers(t *testing.T, pool *pgxpool.Pool, permCache platformmw.PermissionCache, roadSnapper passengerdomain.RoadSnapper) (
@@ -175,6 +164,7 @@ func wirePassengerAndRouteHandlers(t *testing.T, pool *pgxpool.Pool, permCache p
 	vr := routeinfra.NewVehicleReader(pool)
 	dr := routeinfra.NewDriverReader(pool)
 	cr := routeinfra.NewTenantDestinationReader(pool)
+	carrierR := routeinfra.NewCarrierReader(pool)
 	pr := routeinfra.NewPickupPointReader(pool)
 	pas := routeinfra.NewPassengerReader(pool)
 	detail := routeapp.NewRouteDetailBuilder(tenantCfg, vr, pas, pr)
@@ -185,7 +175,7 @@ func wirePassengerAndRouteHandlers(t *testing.T, pool *pgxpool.Pool, permCache p
 	routeMotorReader := routeinfra.NewRouteMotorReader(pool)
 	routePropBinder := routeinfra.NewProposalPassengerBinder(pool)
 	generateRoutesUC := routeapp.NewGenerateRoutesUseCase(
-		repo, routeGenStore, routeGenEngine, pas, cr, vr, dr, routeContractMotor, routeMotorReader, routePropBinder,
+		repo, routeGenStore, routeGenEngine, pas, cr, carrierR, vr, dr, routeContractMotor, routeMotorReader, routePropBinder,
 	)
 	assignPassengersUC := routeapp.NewAssignPassengersUseCase(repo, pas, vr, routePropBinder)
 	listExecUC := routeapp.NewListRouteGenerationExecutionsUseCase(routeGenStore)
@@ -204,11 +194,11 @@ func wirePassengerAndRouteHandlers(t *testing.T, pool *pgxpool.Pool, permCache p
 	reorderRouteStopsUC := routeapp.NewReorderRouteStopsUseCase(repo, pickupReorderBridge)
 
 	routeH := routehandler.New(
-		routeapp.NewCreateRouteUseCase(repo, vr, dr, cr),
+		routeapp.NewCreateRouteUseCase(repo, carrierR, vr, dr, cr),
 		routeapp.NewGetRouteUseCase(repo, detail),
 		routeapp.NewListRoutesUseCase(repo, pas),
-		routeapp.NewUpdateRouteUseCase(repo, vr, dr, cr),
-		routeapp.NewPatchRouteUseCase(repo, vr, dr, cr, pas, detail, nil),
+		routeapp.NewUpdateRouteUseCase(repo, carrierR, vr, dr, cr),
+		routeapp.NewPatchRouteUseCase(repo, carrierR, vr, dr, cr, pas, detail, nil),
 		routeapp.NewCalculateGeometryUseCase(repo, pr, cr, tenantCfg, routeinfra.HaversineRoutingEngine{}, detail),
 		routeapp.NewApproveDurationOverrideUseCase(repo, cr, tenantCfg, detail),
 		routeapp.NewPublishRouteUseCase(repo, tenantCfg, vr, cr, pas, pr, detail, nil),
@@ -401,10 +391,11 @@ func createRouteWithPickupForTenant(t *testing.T, pool *pgxpool.Pool, tenantID u
 	routeID = uuid.New()
 	ic := fmt.Sprintf("R-seed-%s", strings.ReplaceAll(routeID.String(), "-", ""))
 	rc := fmt.Sprintf("RT-%s", routeID.String()[:8])
+	carrierID := testfixtures.VehicleCarrierID(t, pool, tenantID, vid)
 	_, err := pool.Exec(context.Background(),
-		`INSERT INTO routes (id, tenant_id, vehicle_id, driver_id, internal_code, code, name, arrival_deadline, status, operational_status)
-		 VALUES ($1,$2,$3,$4,$5,$6,$7,'R1','08:00:00','draft','inactive')`,
-		routeID, tenantID, vid, did, ic, rc,
+		`INSERT INTO routes (id, tenant_id, carrier_id, vehicle_id, driver_id, internal_code, code, name, arrival_deadline, status, operational_status)
+		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'08:00:00','draft','inactive')`,
+		routeID, tenantID, carrierID, vid, did, ic, rc, "R1",
 	)
 	require.NoError(t, err)
 
@@ -475,8 +466,8 @@ func TestPassengerRole_ForbiddenOnOfficeEndpoints(t *testing.T) {
 	assert.Equal(t, http.StatusForbidden, resp.StatusCode)
 }
 
-func TestFinance_ForbiddenCreatePassenger(t *testing.T) {
-	ts := setupPassengerTestServer(t, "finance")
+func TestViewer_ForbiddenCreatePassenger(t *testing.T) {
+	ts := setupPassengerTestServer(t, "viewer")
 	defer ts.Cleanup()
 
 	_, pid := createRouteWithPickup(t, ts)
@@ -1021,7 +1012,7 @@ func seedBagPassenger(t *testing.T, pool *pgxpool.Pool, tenantID uuid.UUID) uuid
 	_, err := pool.Exec(ctx,
 		`INSERT INTO passengers (id, tenant_id, user_id, pickup_point_id, name, document,
 			residential_street, residential_city, residential_state, status)
-		 VALUES ($1,$2,$3,$4,NULL,$5,NULL,'Rua Bolsa','São Paulo','SP','active')`,
+		 VALUES ($1,$2,$3,NULL,$4,NULL,'Rua Bolsa','São Paulo','SP','active')`,
 		passID, tenantID, uid, "Colaborador Bolsa",
 	)
 	require.NoError(t, err)
@@ -1037,10 +1028,11 @@ func createSecondRouteWithSameClient(t *testing.T, pool *pgxpool.Pool, tenantID 
 	routeID = uuid.New()
 	ic := fmt.Sprintf("R2-%s", strings.ReplaceAll(routeID.String(), "-", "")[:12])
 	rc := fmt.Sprintf("RT2-%s", routeID.String()[:8])
+	carrierID := testfixtures.VehicleCarrierID(t, pool, tenantID, v)
 	_, err := pool.Exec(ctx,
-		`INSERT INTO routes (id, tenant_id, vehicle_id, driver_id, internal_code, code, name, arrival_deadline, status, operational_status)
-		 VALUES ($1,$2,$3,$4,$5,$6,$7,'Rota B','09:00:00','draft','inactive')`,
-		routeID, tenantID, v, d, ic, rc,
+		`INSERT INTO routes (id, tenant_id, carrier_id, vehicle_id, driver_id, internal_code, code, name, arrival_deadline, status, operational_status)
+		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'09:00:00','draft','inactive')`,
+		routeID, tenantID, carrierID, v, d, ic, rc, "Rota B",
 	)
 	require.NoError(t, err)
 	pickupID = uuid.New()
@@ -1443,8 +1435,8 @@ func seedPassengerUserLinked(t *testing.T, pool *pgxpool.Pool, tenantID, userID,
 	passID := uuid.New()
 	_, err := pool.Exec(ctx,
 		`INSERT INTO passengers (id, tenant_id, user_id, route_id, pickup_point_id, name, residential_street, residential_city, residential_state, status, geocode_quality)
-		 VALUES ($1,$2,$3,$4,$5,$6,'Self','R','C','SP','active','none')`,
-		passID, tenantID, userID, routeID, pickupID,
+		 VALUES ($1,$2,$3,$4,$5,$6,'R','C','SP','active','none')`,
+		passID, tenantID, userID, routeID, pickupID, "Self",
 	)
 	require.NoError(t, err)
 	return passID
@@ -1676,10 +1668,12 @@ func TestListPickups_EmptyRoute(t *testing.T) {
 	did := seedDriver(t, ts.Pool, ts.TenantID, uid)
 	routeID := uuid.New()
 	ic := fmt.Sprintf("R-empty-%s", strings.ReplaceAll(routeID.String(), "-", ""))
+	rc := fmt.Sprintf("RT-E-%s", routeID.String()[:8])
+	carrierID := testfixtures.VehicleCarrierID(t, ts.Pool, ts.TenantID, vid)
 	_, err := ts.Pool.Exec(context.Background(),
-		`INSERT INTO routes (id, tenant_id, vehicle_id, driver_id, internal_code, code, name, arrival_deadline, status, operational_status)
-		 VALUES ($1,$2,$3,$4,$5,$6,'RT-E','Empty','08:00:00','draft','inactive')`,
-		routeID, ts.TenantID, vid, did, ic,
+		`INSERT INTO routes (id, tenant_id, carrier_id, vehicle_id, driver_id, internal_code, code, name, arrival_deadline, status, operational_status)
+		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'08:00:00','draft','inactive')`,
+		routeID, ts.TenantID, carrierID, vid, did, ic, rc, "Empty",
 	)
 	require.NoError(t, err)
 

@@ -80,11 +80,6 @@ type VehicleReader interface {
 	GetCapacities(ctx context.Context, tenantID uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]int, error)
 }
 
-// FuelBaselineReader reads fleet km/L baseline for fuel impact estimates.
-type FuelBaselineReader interface {
-	FleetKmPerLiter(ctx context.Context, tenantID uuid.UUID) (kmPerLiter float64, ok bool, err error)
-}
-
 // StaleDataDetector compares snapshots against live entity timestamps.
 type StaleDataDetector interface {
 	HasStaleEntities(ctx context.Context, snaps []InputSnapshot) (bool, []uuid.UUID, error)

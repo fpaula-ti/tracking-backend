@@ -46,6 +46,21 @@ func (uc *VehicleImportUseCase) Preview(ctx context.Context, in VehicleImportInp
 			item.Errors = append(item.Errors, "passenger_capacity must be between 1 and 200")
 		}
 
+		carrierDigits := duplicateKey(row.CarrierDocument)
+		if carrierDigits == "" {
+			item.Blocking = true
+			item.Errors = append(item.Errors, "carrier_document is required")
+		} else {
+			carrier, err := uc.lookup.FindCarrierByDocumentDigits(ctx, in.TenantID, carrierDigits)
+			if err != nil {
+				return nil, err
+			}
+			if carrier == nil {
+				item.Blocking = true
+				item.Errors = append(item.Errors, "carrier not found for carrier_document")
+			}
+		}
+
 		key := duplicateKeyFromString(plate)
 		if key != "" {
 			if prev, ok := seen[key]; ok {
@@ -90,6 +105,13 @@ func (uc *VehicleImportUseCase) Execute(ctx context.Context, in VehicleImportInp
 	for _, row := range in.Rows {
 		plate := strings.TrimSpace(row.LicensePlate)
 		key := duplicateKeyFromString(plate)
+		carrier, err := uc.lookup.FindCarrierByDocumentDigits(ctx, in.TenantID, duplicateKey(row.CarrierDocument))
+		if err != nil {
+			return nil, err
+		}
+		if carrier == nil {
+			return nil, domain.ErrCannotCommit
+		}
 		existing, err := uc.lookup.FindVehicleByPlateDigits(ctx, in.TenantID, key)
 		if err != nil {
 			return nil, err
@@ -97,7 +119,7 @@ func (uc *VehicleImportUseCase) Execute(ctx context.Context, in VehicleImportInp
 		if existing == nil {
 			createOut, err := uc.createUC.Execute(ctx, vehicleapp.CreateVehicleInput{
 				TenantID:          in.TenantID,
-				UserID:            in.UserID,
+				CarrierID:         carrier.ID,
 				LicensePlate:      plate,
 				PassengerCapacity: *row.PassengerCapacity,
 				Notes:             trimPtr(row.Description),
@@ -116,6 +138,7 @@ func (uc *VehicleImportUseCase) Execute(ctx context.Context, in VehicleImportInp
 		updateOut, err := uc.updateUC.Execute(ctx, vehicleapp.UpdateVehicleInput{
 			TenantID:          in.TenantID,
 			ID:                existing.ID,
+			CarrierID:         existing.CarrierID,
 			LicensePlate:      plate,
 			PassengerCapacity: capacity,
 			Notes:             trimPtr(row.Description),

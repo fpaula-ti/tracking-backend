@@ -48,13 +48,14 @@ func BuildSimulationPrefill(simType string, routeIDs []uuid.UUID) map[string]any
 
 func thresholdsToMap(th Thresholds) map[string]any {
 	return map[string]any{
-		"low_occupancy_pct":       th.LowOccupancyPct,
-		"window_days":             th.WindowDays,
-		"high_cost_stddev_factor": th.HighCostStdDevFactor,
-		"overlap_distance_m":      th.OverlapDistanceM,
-		"min_overlap_points":      th.MinOverlapPoints,
-		"time_window_minutes":     th.TimeWindowMinutes,
-		"oversized_spare_pct":     th.OversizedSparePct,
+		"low_occupancy_pct":        th.LowOccupancyPct,
+		"window_days":              th.WindowDays,
+		"excess_km_stddev_factor":  th.ExcessKmStdDevFactor,
+		"excess_planned_ratio":     th.ExcessPlannedRatio,
+		"overlap_distance_m":       th.OverlapDistanceM,
+		"min_overlap_points":       th.MinOverlapPoints,
+		"time_window_minutes":      th.TimeWindowMinutes,
+		"oversized_spare_pct":      th.OversizedSparePct,
 	}
 }
 

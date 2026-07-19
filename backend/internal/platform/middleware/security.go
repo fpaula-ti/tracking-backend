@@ -18,7 +18,7 @@ const defaultCSP = "default-src 'self'; " +
 	"script-src 'self'; " +
 	"style-src 'self' 'unsafe-inline'; " +
 	"img-src 'self' data: https://*.googleapis.com https://*.gstatic.com; " +
-	"connect-src 'self' https://api.tracking.example.com https://cognito-idp.*.amazonaws.com; " +
+	"connect-src 'self' https://api.tracking.example.com; " +
 	"frame-ancestors 'none'"
 
 // SecurityHeaders sets HTTP response headers required by docs/10-seguranca.md §8.

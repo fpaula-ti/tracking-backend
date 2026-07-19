@@ -72,7 +72,7 @@ func TestHMACJWTIssuer_ExpiredTokenReturnsError(t *testing.T) {
 			IssuedAt:  jwt.NewNumericDate(time.Now().Add(-2 * time.Hour)),
 			ExpiresAt: jwt.NewNumericDate(time.Now().Add(-time.Hour)),
 		},
-		Role:  "finance",
+		Role:  "operations",
 		Scope: "tenant",
 	}
 	raw, err := jwt.NewWithClaims(jwt.SigningMethodHS256, bc).SignedString([]byte("k-current"))

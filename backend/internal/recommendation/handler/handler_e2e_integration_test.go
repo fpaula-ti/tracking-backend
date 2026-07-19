@@ -53,7 +53,7 @@ func mountRecommendationServer(t *testing.T, pool *pgxpool.Pool, tenantID, userI
 	clock := recinfra.NewClock()
 	repo := recinfra.NewInsightRepository(pool)
 	genUC := recapp.NewGenerateInsightsUseCase(
-		recinfra.NewFuelEfficiencyReader(pool),
+		recinfra.NewRouteKmReader(pool),
 		recinfra.NewOccupancyReader(pool),
 		recinfra.NewRouteReader(pool),
 		repo,
@@ -169,10 +169,10 @@ func TestRecommendationE2E_tenantIsolation(t *testing.T) {
 	tenantA := testfixtures.SeedTenant(t, pool, "RecA", testfixtures.FreshTenantCNPJ())
 	tenantB := testfixtures.SeedTenant(t, pool, "RecB", testfixtures.FreshTenantCNPJ())
 	userB := testfixtures.SeedUser(t, pool, tenantB)
-	assignRole(t, pool, userB, tenantB, "finance")
+	assignRole(t, pool, userB, tenantB, "viewer")
 	insA := seedInsight(t, pool, tenantA)
 
-	srv := mountRecommendationServer(t, pool, tenantB, userB, "finance")
+	srv := mountRecommendationServer(t, pool, tenantB, userB, "viewer")
 	defer srv.close()
 
 	resp, err := http.Get(srv.URL + fmt.Sprintf("/api/v1/recommendations/%s", insA))
@@ -185,8 +185,8 @@ func TestRecommendationE2E_getAndSnooze(t *testing.T) {
 	pool := requireSharedPool(t)
 	tenantID := testfixtures.SeedTenant(t, pool, "RecGet", testfixtures.FreshTenantCNPJ())
 	userID := testfixtures.SeedUser(t, pool, tenantID)
-	assignRole(t, pool, userID, tenantID, "finance")
-	srv := mountRecommendationServer(t, pool, tenantID, userID, "finance")
+	assignRole(t, pool, userID, tenantID, "viewer")
+	srv := mountRecommendationServer(t, pool, tenantID, userID, "viewer")
 	defer srv.close()
 
 	insID := seedInsight(t, pool, tenantID)

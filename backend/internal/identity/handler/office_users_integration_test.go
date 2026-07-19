@@ -27,7 +27,7 @@ func TestOfficeUsers_ListAndGet(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.cleanup()
 
-	financeID := seedUserWithRole(t, env, &testTenantA, "finance-user@test.com", "finance")
+	operationsID := seedUserWithRole(t, env, &testTenantA, "finance-user@test.com", "operations")
 	token := tenantAdminToken(t, env)
 
 	listResp := getWithAuth(t, env.srv.URL+"/api/v1/users?page=1&page_size=10", token, tenantHeaders())
@@ -39,32 +39,32 @@ func TestOfficeUsers_ListAndGet(t *testing.T) {
 	items := listResult["data"].([]any)
 	assert.GreaterOrEqual(t, len(items), 1)
 
-	getResp := getWithAuth(t, fmt.Sprintf("%s/api/v1/users/%s", env.srv.URL, financeID), token, tenantHeaders())
+	getResp := getWithAuth(t, fmt.Sprintf("%s/api/v1/users/%s", env.srv.URL, operationsID), token, tenantHeaders())
 	defer getResp.Body.Close()
 	require.Equal(t, http.StatusOK, getResp.StatusCode)
 
 	var getWrap map[string]any
 	decodeBody(t, getResp, &getWrap)
 	user := getWrap["data"].(map[string]any)
-	assert.Equal(t, financeID.String(), user["id"])
+	assert.Equal(t, operationsID.String(), user["id"])
 }
 
 func TestOfficeUsers_UpdateAndPatchStatus(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.cleanup()
 
-	financeID := seedUserWithRole(t, env, &testTenantA, "finance-upd@test.com", "finance")
+	operationsID := seedUserWithRole(t, env, &testTenantA, "finance-upd@test.com", "operations")
 	token := tenantAdminToken(t, env)
 
-	updateResp := putWithHeaders(t, fmt.Sprintf("%s/api/v1/users/%s", env.srv.URL, financeID), map[string]any{
-		"email":  "finance-updated@test.com",
+	updateResp := putWithHeaders(t, fmt.Sprintf("%s/api/v1/users/%s", env.srv.URL, operationsID), map[string]any{
+		"email":  "operations-updated@test.com",
 		"phone":  "11988887777",
 		"sector": "Ops",
 	}, token, tenantHeaders())
 	defer updateResp.Body.Close()
 	require.Equal(t, http.StatusOK, updateResp.StatusCode)
 
-	patchResp := patchWithAuth(t, fmt.Sprintf("%s/api/v1/users/%s/status", env.srv.URL, financeID),
+	patchResp := patchWithAuth(t, fmt.Sprintf("%s/api/v1/users/%s/status", env.srv.URL, operationsID),
 		map[string]any{"status": string(domain.UserStatusInactive)}, token, tenantHeaders())
 	defer patchResp.Body.Close()
 	require.Equal(t, http.StatusOK, patchResp.StatusCode)
@@ -161,11 +161,11 @@ func TestOfficeUsers_AssignDuplicateRole_Conflict(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.cleanup()
 
-	financeID := seedUserWithRole(t, env, &testTenantA, "dup-role@test.com", "finance")
+	operationsID := seedUserWithRole(t, env, &testTenantA, "dup-role@test.com", "operations")
 	token := tenantAdminToken(t, env)
 
-	resp := postWithHeaders(t, fmt.Sprintf("%s/api/v1/users/%s/roles", env.srv.URL, financeID),
-		map[string]any{"role_name": "finance"}, token, tenantHeaders())
+	resp := postWithHeaders(t, fmt.Sprintf("%s/api/v1/users/%s/roles", env.srv.URL, operationsID),
+		map[string]any{"role_name": "operations"}, token, tenantHeaders())
 	defer resp.Body.Close()
 	assert.Equal(t, http.StatusConflict, resp.StatusCode)
 }
@@ -190,10 +190,11 @@ func TestOfficeUsers_RemoveLastTenantAdmin_Forbidden(t *testing.T) {
 	isolatedTenant := uuid.New()
 	ctx := context.Background()
 	doc := strings.ReplaceAll(isolatedTenant.String(), "-", "")[:14]
+	slug := fmt.Sprintf("iso-%s", isolatedTenant.String()[:8])
 	_, err := env.pool.Exec(ctx, `
-		INSERT INTO tenants (id, name, legal_name, document, email, phone, status, timezone)
-		VALUES ($1, 'Isolated Tenant', 'Isolated LTDA', $2, $3, '+5511777777777', 'active', 'America/Sao_Paulo')
-	`, isolatedTenant, doc, "iso-"+isolatedTenant.String()[:8]+"@test.local")
+		INSERT INTO tenants (id, name, legal_name, document, email, phone, slug, destination_address, destination_lat, destination_lng, status, timezone, ibge_municipio_id)
+		VALUES ($1, 'Isolated Tenant', 'Isolated LTDA', $2, $3, '+5511777777777', $4, 'Av. Paulista, 1000, São Paulo, SP', -23.5505200, -46.6333080, 'active', 'America/Sao_Paulo', 3550308)
+	`, isolatedTenant, doc, "iso-"+isolatedTenant.String()[:8]+"@test.local", slug)
 	require.NoError(t, err)
 
 	adminID := seedUserWithRole(t, env, &isolatedTenant, "sole-admin-"+isolatedTenant.String()[:8]+"@test.com", "tenant_admin")
@@ -218,7 +219,7 @@ func TestOfficeUsers_RemoveUnknownRole_NotFound(t *testing.T) {
 	viewerID := seedUserWithRole(t, env, &testTenantA, "no-role@test.com", "viewer")
 	token := tenantAdminToken(t, env)
 
-	resp := deleteWithAuth(t, fmt.Sprintf("%s/api/v1/users/%s/roles/finance", env.srv.URL, viewerID), token, tenantHeaders())
+	resp := deleteWithAuth(t, fmt.Sprintf("%s/api/v1/users/%s/roles/operations", env.srv.URL, viewerID), token, tenantHeaders())
 	defer resp.Body.Close()
 	assert.Equal(t, http.StatusNotFound, resp.StatusCode)
 }
@@ -227,7 +228,7 @@ func TestOfficeUsers_UpdateDuplicateEmail_Conflict(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.cleanup()
 
-	seedUserWithRole(t, env, &testTenantA, "existing@test.com", "finance")
+	seedUserWithRole(t, env, &testTenantA, "existing@test.com", "operations")
 	targetID := seedUserWithRole(t, env, &testTenantA, "target@test.com", "viewer")
 	token := tenantAdminToken(t, env)
 
@@ -332,13 +333,13 @@ func TestOfficeUsers_GetCrossTenantUser_NotFound(t *testing.T) {
 
 	ctx := context.Background()
 	_, err := env.pool.Exec(ctx, `
-		INSERT INTO tenants (id, name, legal_name, document, email, phone, status, timezone)
-		VALUES ($1, 'Tenant B', 'Tenant B LTDA', '22333444000155', 'b@test.com', '+5511888888888', 'active', 'America/Sao_Paulo')
+		INSERT INTO tenants (id, name, legal_name, document, email, phone, slug, destination_address, destination_lat, destination_lng, status, timezone, ibge_municipio_id)
+		VALUES ($1, 'Tenant B', 'Tenant B LTDA', '22333444000155', 'b@test.com', '+5511888888888', 'tenant-b-office', 'Av. Paulista, 1000, São Paulo, SP', -23.5505200, -46.6333080, 'active', 'America/Sao_Paulo', 3550308)
 		ON CONFLICT (id) DO NOTHING
 	`, testTenantB)
 	require.NoError(t, err)
 
-	otherTenantUser := seedUserWithRole(t, env, &testTenantB, "other-tenant@test.com", "finance")
+	otherTenantUser := seedUserWithRole(t, env, &testTenantB, "other-tenant@test.com", "operations")
 	token := tenantAdminToken(t, env)
 
 	resp := getWithAuth(t, fmt.Sprintf("%s/api/v1/users/%s", env.srv.URL, otherTenantUser), token, tenantHeaders())

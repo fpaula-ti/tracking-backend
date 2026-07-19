@@ -51,7 +51,7 @@ func (s *httpRouteRepo) clone() *domain.Route {
 	return &cp
 }
 
-func (s *httpRouteRepo) ValidateRouteAssignments(context.Context, uuid.UUID, uuid.UUID, uuid.UUID) error {
+func (s *httpRouteRepo) ValidateRouteAssignments(context.Context, uuid.UUID, uuid.UUID, uuid.UUID, uuid.UUID) error {
 	return nil
 }
 func (s *httpRouteRepo) Create(_ context.Context, r *domain.Route) error {
@@ -112,7 +112,7 @@ func (s *httpRouteRepo) SetOperationalStatus(context.Context, uuid.UUID, uuid.UU
 func (s *httpRouteRepo) ListRoutesPendingInactive(context.Context, int) ([]domain.PendingRoute, error) {
 	return nil, nil
 }
-func (s *httpRouteRepo) NextInternalCodeSequence(context.Context, uuid.UUID) (int, error) {
+func (s *httpRouteRepo) NextInternalCodeSequence(context.Context, uuid.UUID, uuid.UUID) (int, error) {
 	return 1, nil
 }
 func (s *httpRouteRepo) SetApprovalStatus(_ context.Context, _, _ uuid.UUID, st domain.ApprovalStatus) error {
@@ -196,6 +196,18 @@ func (v httpVehicleReader) GetVehicleCapacityCategoryAndStatus(context.Context, 
 	cap, st, _ := v.GetVehicleCapacityAndStatus(context.Background(), uuid.Nil, uuid.Nil)
 	return cap, "bus", st, nil
 }
+func (httpVehicleReader) GetVehicleCarrierID(context.Context, uuid.UUID, uuid.UUID) (uuid.UUID, error) {
+	return uuid.MustParse("11111111-1111-1111-1111-111111111111"), nil
+}
+
+type httpCarrierReader struct{}
+
+func (httpCarrierReader) GetCarrierNameAndStatus(context.Context, uuid.UUID, uuid.UUID) (string, string, error) {
+	return "Carrier", "active", nil
+}
+func (httpCarrierReader) GetCarrierContractRoutesCount(context.Context, uuid.UUID, uuid.UUID) (int, error) {
+	return 10, nil
+}
 
 type httpClientReader struct{}
 
@@ -227,10 +239,12 @@ func (httpPickupReader) CountPickupPointsByRoute(context.Context, uuid.UUID, uui
 	return 0, nil
 }
 
+var httpTestCarrierID = uuid.MustParse("11111111-1111-1111-1111-111111111111")
+
 func sampleDraftRoute(tenantID uuid.UUID) *domain.Route {
 	now := time.Now().UTC()
 	return &domain.Route{
-		ID: uuid.New(), TenantID: tenantID, VehicleID: uuid.New(), DriverID: uuid.New(),
+		ID: uuid.New(), TenantID: tenantID, CarrierID: httpTestCarrierID, VehicleID: uuid.New(), DriverID: uuid.New(),
 		InternalCode: "R-1", Code: "C-1", Name: "Route", ArrivalDeadline: "08:00",
 		Status: domain.RouteStatusDraft, ApprovalStatus: domain.ApprovalAwaitingApproval,
 		OperationalStatus: domain.OperationalInactive, CreatedAt: now, UpdatedAt: now,
@@ -247,7 +261,7 @@ func sampleRoute(tenantID uuid.UUID) *domain.Route {
 	approvedAt := now.Add(-20 * time.Minute)
 	poly := "encoded"
 	return &domain.Route{
-		ID: uuid.New(), TenantID: tenantID, VehicleID: uuid.New(), DriverID: uuid.New(),
+		ID: uuid.New(), TenantID: tenantID, CarrierID: httpTestCarrierID, VehicleID: uuid.New(), DriverID: uuid.New(),
 		InternalCode: "R-1", Code: "C-1", Name: "Route", ArrivalDeadline: "08:00",
 		Status: domain.RouteStatusPublished, ApprovalStatus: domain.ApprovalApproved,
 		OperationalStatus: domain.OperationalActive, CreatedAt: now, UpdatedAt: now,
@@ -277,20 +291,21 @@ func mountHandlerWithVehicle(t *testing.T, repo *httpRouteRepo, store *httpGenSt
 		}}
 	}
 	detail := routeapp.NewRouteDetailBuilder(httpTenantCfg{}, vr, httpPassReader{}, &httpPickupReader{})
+	carrierR := httpCarrierReader{}
 	h := routehandler.New(
-		routeapp.NewCreateRouteUseCase(repo, vr, httpDriverReader{}, httpClientReader{}),
+		routeapp.NewCreateRouteUseCase(repo, carrierR, vr, httpDriverReader{}, httpClientReader{}),
 		routeapp.NewGetRouteUseCase(repo, detail),
 		routeapp.NewListRoutesUseCase(repo, httpPassReader{}),
-		routeapp.NewUpdateRouteUseCase(repo, vr, httpDriverReader{}, httpClientReader{}),
-		routeapp.NewPatchRouteUseCase(repo, vr, httpDriverReader{}, httpClientReader{}, httpPassReader{}, detail, nil),
+		routeapp.NewUpdateRouteUseCase(repo, carrierR, vr, httpDriverReader{}, httpClientReader{}),
+		routeapp.NewPatchRouteUseCase(repo, carrierR, vr, httpDriverReader{}, httpClientReader{}, httpPassReader{}, detail, nil),
 		routeapp.NewCalculateGeometryUseCase(repo, &httpPickupReader{}, httpClientReader{}, httpTenantCfg{}, nil, detail),
 		routeapp.NewApproveDurationOverrideUseCase(repo, httpClientReader{}, httpTenantCfg{}, detail),
 		routeapp.NewPublishRouteUseCase(repo, httpTenantCfg{}, vr, httpClientReader{}, httpPassReader{}, &httpPickupReader{}, detail, nil),
-		routeapp.NewGenerateRoutesUseCase(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil),
+		routeapp.NewGenerateRoutesUseCase(nil, nil, nil, nil, nil, carrierR, nil, nil, nil, nil, nil),
 		routeapp.NewAssignPassengersUseCase(repo, httpPassReader{}, httpVehicleReader{}, nil),
 		routeapp.NewListRouteGenerationExecutionsUseCase(store),
 		routeapp.NewGetRouteGenerationExecutionUseCase(store, repo),
-		routeapp.NewRegenerateRouteGenerationUseCase(routeapp.NewGenerateRoutesUseCase(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)),
+		routeapp.NewRegenerateRouteGenerationUseCase(routeapp.NewGenerateRoutesUseCase(nil, nil, nil, nil, nil, carrierR, nil, nil, nil, nil, nil)),
 		routeapp.NewApproveRouteProposalUseCase(repo, store),
 		routeapp.NewRejectRouteProposalUseCase(repo, store),
 		routeapp.NewBulkRouteProposalsUseCase(
@@ -360,7 +375,7 @@ func TestHTTP_ReplaceRoute_HappyPath(t *testing.T) {
 	srv, _ := mountHandler(t, repo, &httpGenStore{})
 	defer srv.Close()
 	body, _ := json.Marshal(map[string]any{
-		"name": "Updated", "code": "NEW",
+		"name": "Updated", "code": "NEW", "carrier_id": rt.CarrierID.String(),
 		"vehicle_id": rt.VehicleID.String(), "driver_id": rt.DriverID.String(), "arrival_deadline": "09:00",
 	})
 	req, _ := http.NewRequest(http.MethodPut, srv.URL+"/api/v1/routes/"+rt.ID.String(), bytes.NewReader(body))
@@ -477,7 +492,7 @@ func TestHTTP_Create_HappyPath(t *testing.T) {
 	srv, _ := mountHandler(t, repo, &httpGenStore{})
 	defer srv.Close()
 	body, _ := json.Marshal(map[string]any{
-		"name": "New Route", "code": "NR-1",
+		"name": "New Route", "code": "NR-1", "carrier_id": httpTestCarrierID.String(),
 		"vehicle_id": uuid.New().String(), "driver_id": uuid.New().String(), "arrival_deadline": "08:00",
 	})
 	req, _ := http.NewRequest(http.MethodPost, srv.URL+"/api/v1/routes", bytes.NewReader(body))
@@ -492,7 +507,7 @@ func TestHTTP_Create_VehicleUnavailable(t *testing.T) {
 	srv, _ := mountHandlerWithVehicle(t, &httpRouteRepo{}, &httpGenStore{}, httpVehicleReader{status: "maintenance"})
 	defer srv.Close()
 	body, _ := json.Marshal(map[string]any{
-		"name": "R", "code": "C",
+		"name": "R", "code": "C", "carrier_id": httpTestCarrierID.String(),
 		"vehicle_id": uuid.New().String(), "driver_id": uuid.New().String(), "arrival_deadline": "08:00",
 	})
 	req, _ := http.NewRequest(http.MethodPost, srv.URL+"/api/v1/routes", bytes.NewReader(body))
@@ -606,7 +621,7 @@ func TestHTTP_Create_DuplicateCode(t *testing.T) {
 	srv, _ := mountHandler(t, &httpRouteRepo{createErr: &domain.DuplicateRouteCodeError{}}, &httpGenStore{})
 	defer srv.Close()
 	body, _ := json.Marshal(map[string]any{
-		"name": "R", "code": "DUP",
+		"name": "R", "code": "DUP", "carrier_id": httpTestCarrierID.String(),
 		"vehicle_id": uuid.New().String(), "driver_id": uuid.New().String(), "arrival_deadline": "08:00",
 	})
 	req, _ := http.NewRequest(http.MethodPost, srv.URL+"/api/v1/routes", bytes.NewReader(body))
@@ -636,7 +651,8 @@ func TestHTTP_GenerateRoutes_InvalidVehicleID(t *testing.T) {
 	srv, _ := mountHandler(t, &httpRouteRepo{}, &httpGenStore{})
 	defer srv.Close()
 	body, _ := json.Marshal(map[string]any{
- "mode": "create", "passenger_ids": []string{uuid.New().String()}, "vehicle_id": "bad",
+		"mode": "create", "carrier_id": httpTestCarrierID.String(),
+		"passenger_ids": []string{uuid.New().String()}, "vehicle_id": "bad",
 	})
 	req, _ := http.NewRequest(http.MethodPost, srv.URL+"/api/v1/routes/generate", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")

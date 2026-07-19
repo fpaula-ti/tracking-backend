@@ -125,7 +125,7 @@ func sha256Hex(s string) string {
 
 func scopeForRole(role string) string {
 	switch role {
-	case "platform_admin", "platform_operations", "platform_finance", "platform_analyst":
+	case "platform_admin", "platform_operations", "platform_analyst":
 		return "platform"
 	default:
 		return "tenant"

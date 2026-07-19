@@ -18,7 +18,7 @@ type Recorder interface {
 	Record(ctx context.Context, ev Event)
 }
 
-// SyncRecorder supports synchronous inserts (e.g. consolidation worker).
+// SyncRecorder supports synchronous inserts (e.g. scheduled workers).
 type SyncRecorder interface {
 	Recorder
 	RecordSync(ctx context.Context, ev Event) (uuid.UUID, error)

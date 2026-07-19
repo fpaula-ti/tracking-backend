@@ -39,8 +39,8 @@ func TestReaders_passengerPickupAndOperabilityGate(t *testing.T) {
 	paxID := uuid.New()
 	_, err = pool.Exec(ctx,
 		`INSERT INTO passengers (id, tenant_id, user_id, route_id, pickup_point_id, name, residential_street, residential_city, residential_state, status)
-		 VALUES ($1,$2,$3,$4,$5,$6,'Reader Pax','Rua','City','SP','active')`,
-		paxID, tid, uPax, rid, ppID,
+		 VALUES ($1,$2,$3,$4,$5,$6,'Rua','City','SP','active')`,
+		paxID, tid, uPax, rid, ppID, "Reader Pax",
 	)
 	require.NoError(t, err)
 

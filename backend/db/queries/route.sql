@@ -4,15 +4,15 @@
 
 -- name: InsertRoute :one
 INSERT INTO routes (
-    id, tenant_id, client_id, vehicle_id, driver_id, name, code, arrival_deadline,
+    id, tenant_id, carrier_id, vehicle_id, driver_id, name, code, arrival_deadline, unit_cost,
     status, published_version
 ) VALUES (
-    $1, $2, $3, $4, $5, $6, $7, $8::time, $9, $10
+    $1, $2, $3, $4, $5, $6, $7, $8::time, $9, $10, $11
 )
 RETURNING created_at, updated_at;
 
 -- name: GetRouteByID :one
-SELECT id, tenant_id, client_id, vehicle_id, driver_id, name, code, arrival_deadline,
+SELECT id, tenant_id, carrier_id, vehicle_id, driver_id, name, code, arrival_deadline, unit_cost,
        encoded_polyline, estimated_distance_km, estimated_travel_duration_min, geometry_calculated_at,
        status, published_version, last_published_at, parameters_snapshot,
        duration_override_approved, duration_override_approved_by, duration_override_approved_at,
@@ -24,12 +24,13 @@ SELECT COUNT(*)::int FROM routes WHERE tenant_id = $1;
 
 -- name: UpdateRoute :one
 UPDATE routes SET
-    client_id = $3,
+    carrier_id = $3,
     vehicle_id = $4,
     driver_id = $5,
     name = $6,
     code = $7,
     arrival_deadline = $8::time,
+    unit_cost = $9,
     updated_at = now()
 WHERE tenant_id = $1 AND id = $2
 RETURNING updated_at;

@@ -15,16 +15,17 @@ import (
 
 // GenerateRoutesUseCase runs the automatic route motor and persists proposals or assignments.
 type GenerateRoutesUseCase struct {
-	repo     domain.RouteRepository
-	store    domain.RouteGenerationStore
-	engine   domain.RouteGenerationEngine
-	pass     domain.PassengerReader
+	repo       domain.RouteRepository
+	store      domain.RouteGenerationStore
+	engine     domain.RouteGenerationEngine
+	pass       domain.PassengerReader
 	tenantDest domain.TenantDestinationReader
-	vehicle  domain.VehicleReader
-	driver   domain.DriverReader
-	contract domain.ContractMotorReader
-	routes   domain.RouteMotorReader
-	binder   domain.ProposalPassengerBinder
+	carrier    domain.CarrierReader
+	vehicle    domain.VehicleReader
+	driver     domain.DriverReader
+	contract   domain.ContractMotorReader
+	routes     domain.RouteMotorReader
+	binder     domain.ProposalPassengerBinder
 }
 
 // NewGenerateRoutesUseCase constructs the use case.
@@ -34,6 +35,7 @@ func NewGenerateRoutesUseCase(
 	engine domain.RouteGenerationEngine,
 	pass domain.PassengerReader,
 	client domain.TenantDestinationReader,
+	carrier domain.CarrierReader,
 	vehicle domain.VehicleReader,
 	driver domain.DriverReader,
 	contract domain.ContractMotorReader,
@@ -42,7 +44,7 @@ func NewGenerateRoutesUseCase(
 ) *GenerateRoutesUseCase {
 	return &GenerateRoutesUseCase{
 		repo: repo, store: store, engine: engine, pass: pass, tenantDest: client,
-		vehicle: vehicle, driver: driver, contract: contract, routes: routes, binder: binder,
+		carrier: carrier, vehicle: vehicle, driver: driver, contract: contract, routes: routes, binder: binder,
 	}
 }
 
@@ -51,6 +53,7 @@ type GenerateRoutesInput struct {
 	TenantID     uuid.UUID
 	UserID       uuid.UUID
 	Mode         domain.GenerateMode
+	CarrierID    uuid.UUID
 	PassengerIDs []uuid.UUID
 	VehicleID    *uuid.UUID
 }
@@ -71,6 +74,9 @@ func (uc *GenerateRoutesUseCase) Execute(ctx context.Context, in GenerateRoutesI
 	if !in.Mode.Valid() {
 		return GenerateRoutesOutput{}, &domain.ValidationError{Field: "mode", Rule: "invalid", Message: "invalid mode"}
 	}
+	if in.CarrierID == uuid.Nil {
+		return GenerateRoutesOutput{}, &domain.ValidationError{Field: "carrier_id", Rule: "required", Message: "carrier_id is required"}
+	}
 	if len(in.PassengerIDs) == 0 {
 		return GenerateRoutesOutput{}, &domain.NoPassengersSelectedError{}
 	}
@@ -82,7 +88,7 @@ func (uc *GenerateRoutesUseCase) Execute(ctx context.Context, in GenerateRoutesI
 		return GenerateRoutesOutput{}, &domain.NoGeocodedPassengersError{}
 	}
 
-	routeCount, err := uc.routes.CountActiveRoutesByTenant(ctx, in.TenantID)
+	routeCount, err := uc.routes.CountActiveRoutesByCarrier(ctx, in.TenantID, in.CarrierID)
 	if err != nil {
 		return GenerateRoutesOutput{}, err
 	}
@@ -97,7 +103,8 @@ func (uc *GenerateRoutesUseCase) Execute(ctx context.Context, in GenerateRoutesI
 	if in.VehicleID != nil {
 		vid = *in.VehicleID
 	}
-	if err := validateRouteAssignments(ctx, in.TenantID, vid, did, uc.repo, uc.vehicle, uc.driver, uc.tenantDest); err != nil {
+	if err := validateRouteAssignments(ctx, in.TenantID, in.CarrierID, vid, did,
+		uc.repo, uc.carrier, uc.vehicle, uc.driver, uc.tenantDest); err != nil {
 		return GenerateRoutesOutput{}, err
 	}
 	lat, lng, st, err := uc.tenantDest.GetDestination(ctx, in.TenantID)
@@ -113,7 +120,7 @@ func (uc *GenerateRoutesUseCase) Execute(ctx context.Context, in GenerateRoutesI
 		return GenerateRoutesOutput{}, err
 	}
 
-	contractInfo, err := uc.contract.GetActiveContractForTenant(ctx, in.TenantID)
+	contractInfo, err := uc.contract.GetCarrierMotorInfo(ctx, in.TenantID, in.CarrierID)
 	if err != nil {
 		return GenerateRoutesOutput{}, err
 	}
@@ -123,7 +130,7 @@ func (uc *GenerateRoutesUseCase) Execute(ctx context.Context, in GenerateRoutesI
 
 	var existing []domain.MotorExistingRoute
 	if in.Mode == domain.GenerateModeRedistribute {
-		existing, err = uc.routes.ListRedistributeSlots(ctx, in.TenantID)
+		existing, err = uc.routes.ListRedistributeSlots(ctx, in.TenantID, in.CarrierID)
 		if err != nil {
 			return GenerateRoutesOutput{}, err
 		}
@@ -161,10 +168,11 @@ func (uc *GenerateRoutesUseCase) Execute(ctx context.Context, in GenerateRoutesI
 		return GenerateRoutesOutput{}, err
 	}
 
-	slug, _, err := uc.tenantDest.GetSlugAndStatus(ctx, in.TenantID)
+	carrierName, _, err := uc.carrier.GetCarrierNameAndStatus(ctx, in.TenantID, in.CarrierID)
 	if err != nil {
 		return GenerateRoutesOutput{}, err
 	}
+	carrierSlug := domain.CarrierSlug(carrierName)
 
 	for i, p := range proposals {
 		if p.ExistingRouteID != nil {
@@ -177,11 +185,11 @@ func (uc *GenerateRoutesUseCase) Execute(ctx context.Context, in GenerateRoutesI
 			continue
 		}
 
-		seq, err := uc.repo.NextInternalCodeSequence(ctx, in.TenantID)
+		seq, err := uc.repo.NextInternalCodeSequence(ctx, in.TenantID, in.CarrierID)
 		if err != nil {
 			return GenerateRoutesOutput{}, err
 		}
-		internalCode := fmt.Sprintf("R-%s-%04d", slug, seq)
+		internalCode := fmt.Sprintf("R-%s-%04d", carrierSlug, seq)
 		codeSuffix := strings.ReplaceAll(exec.ID.String(), "-", "")
 		if len(codeSuffix) > 32 {
 			codeSuffix = codeSuffix[:32]
@@ -193,6 +201,7 @@ func (uc *GenerateRoutesUseCase) Execute(ctx context.Context, in GenerateRoutesI
 		rt := &domain.Route{
 			ID:                uuid.New(),
 			TenantID:          in.TenantID,
+			CarrierID:         in.CarrierID,
 			VehicleID:         p.VehicleID,
 			DriverID:          p.DriverID,
 			InternalCode:      internalCode,

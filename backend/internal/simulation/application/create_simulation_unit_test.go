@@ -172,12 +172,6 @@ func TestPatchSimulationUseCase_invalidTransition(t *testing.T) {
 	assert.ErrorIs(t, err, domain.ErrInvalidTransition)
 }
 
-type fakeBaseline struct{}
-
-func (fakeBaseline) FleetKmPerLiter(context.Context, uuid.UUID) (float64, bool, error) {
-	return 3.5, true, nil
-}
-
 type fakeRouting struct{}
 
 func (fakeRouting) RouteGeometry(context.Context, []domain.LatLng) (string, float64, float64, error) {
@@ -201,11 +195,11 @@ func TestGenerateSimulationUseCase_savesResult(t *testing.T) {
 	passengers := &fakePassengers{items: []domain.PassengerInput{
 		{RouteID: routeID, Lat: -23.51, Lng: -46.61},
 	}}
-	uc := application.NewGenerateSimulationUseCase(repo, routes, passengers, fakeBaseline{}, fakeRouting{})
+	uc := application.NewGenerateSimulationUseCase(repo, routes, passengers, fakeRouting{})
 	require.NoError(t, uc.Run(context.Background(), tenantID, simID))
 	require.NotNil(t, repo.result)
 	assert.NotNil(t, repo.result.KmBefore)
-	assert.NotNil(t, repo.result.EstimatedLitersSaved)
+	assert.NotNil(t, repo.result.DeltaKm)
 	assert.NotEmpty(t, repo.result.Disclaimers)
 }
 

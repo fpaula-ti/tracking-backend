@@ -22,7 +22,6 @@ func NewGetVehicleUseCase(repo domain.Repository) *GetVehicleUseCase {
 type GetVehicleOutput struct {
 	Vehicle                 *domain.Vehicle
 	ActivePlannedRouteCount int
-	HasActiveFixedCosts     bool
 }
 
 // Execute returns the vehicle or VehicleNotFoundError.
@@ -35,9 +34,5 @@ func (uc *GetVehicleUseCase) Execute(ctx context.Context, tenantID, id uuid.UUID
 	if err != nil {
 		return GetVehicleOutput{}, err
 	}
-	hasFC, err := uc.repo.HasActiveFixedCosts(ctx, tenantID, id)
-	if err != nil {
-		return GetVehicleOutput{}, err
-	}
-	return GetVehicleOutput{Vehicle: v, ActivePlannedRouteCount: n, HasActiveFixedCosts: hasFC}, nil
+	return GetVehicleOutput{Vehicle: v, ActivePlannedRouteCount: n}, nil
 }

@@ -4,11 +4,10 @@
 -- name: CreateTenant :one
 INSERT INTO tenants (
     id, name, legal_name, document, email, phone, slug,
-    address_street, address_number, address_complement, address_neighborhood,
-    address_city, address_state, address_zip, lat, lng, notes,
+    destination_address, destination_lat, destination_lng, notes,
     status, timezone, ibge_municipio_id
 )
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 RETURNING created_at, updated_at;
 
 -- name: CreateTenantConfig :one
@@ -18,8 +17,7 @@ RETURNING *;
 
 -- name: GetTenantByID :one
 SELECT t.id, t.name, t.legal_name, t.document, t.email, t.phone, t.slug,
-       t.address_street, t.address_number, t.address_complement, t.address_neighborhood,
-       t.address_city, t.address_state, t.address_zip, t.lat, t.lng, t.notes,
+       t.destination_address, t.destination_lat::float8, t.destination_lng::float8, t.notes,
        t.status, t.timezone,
        t.ibge_municipio_id, m.nome, m.uf, t.created_at, t.updated_at
 FROM tenants t
@@ -28,8 +26,7 @@ WHERE t.id = $1;
 
 -- name: GetTenantByDocument :one
 SELECT t.id, t.name, t.legal_name, t.document, t.email, t.phone, t.slug,
-       t.address_street, t.address_number, t.address_complement, t.address_neighborhood,
-       t.address_city, t.address_state, t.address_zip, t.lat, t.lng, t.notes,
+       t.destination_address, t.destination_lat::float8, t.destination_lng::float8, t.notes,
        t.status, t.timezone,
        t.ibge_municipio_id, m.nome, m.uf, t.created_at, t.updated_at
 FROM tenants t
@@ -38,8 +35,7 @@ WHERE t.document = $1;
 
 -- name: ListTenants :many
 SELECT t.id, t.name, t.legal_name, t.document, t.email, t.phone, t.slug,
-       t.address_street, t.address_number, t.address_complement, t.address_neighborhood,
-       t.address_city, t.address_state, t.address_zip, t.lat, t.lng, t.notes,
+       t.destination_address, t.destination_lat::float8, t.destination_lng::float8, t.notes,
        t.status, t.timezone,
        t.ibge_municipio_id, m.nome, m.uf, t.created_at, t.updated_at
 FROM tenants t
@@ -58,19 +54,12 @@ SET name                 = $2,
     legal_name           = $3,
     email                = $4,
     phone                = $5,
-    slug                 = $6,
-    address_street       = $7,
-    address_number       = $8,
-    address_complement   = $9,
-    address_neighborhood = $10,
-    address_city         = $11,
-    address_state        = $12,
-    address_zip          = $13,
-    lat                  = $14,
-    lng                  = $15,
-    notes                = $16,
-    timezone             = $17,
-    ibge_municipio_id    = $18,
+    destination_address  = $6,
+    destination_lat      = $7,
+    destination_lng      = $8,
+    notes                = $9,
+    timezone             = $10,
+    ibge_municipio_id    = $11,
     updated_at           = now()
 WHERE id = $1
 RETURNING updated_at;
@@ -82,8 +71,7 @@ FROM ibge_municipios m
 WHERE t.id = $1
   AND m.codigo_ibge = t.ibge_municipio_id
 RETURNING t.id, t.name, t.legal_name, t.document, t.email, t.phone, t.slug,
-          t.address_street, t.address_number, t.address_complement, t.address_neighborhood,
-          t.address_city, t.address_state, t.address_zip, t.lat, t.lng, t.notes,
+          t.destination_address, t.destination_lat::float8, t.destination_lng::float8, t.notes,
           t.status, t.timezone,
           t.ibge_municipio_id, m.nome, m.uf, t.created_at, t.updated_at;
 

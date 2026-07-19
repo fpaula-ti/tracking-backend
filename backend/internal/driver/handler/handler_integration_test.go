@@ -101,10 +101,11 @@ func freshPlate() string {
 func seedTenant(t *testing.T, name, cnpj string) uuid.UUID {
 	t.Helper()
 	id := uuid.New()
+	slug := fmt.Sprintf("drv-%s", id.String()[:8])
 	_, err := sharedPool.Exec(context.Background(),
-		`INSERT INTO tenants (id, name, legal_name, document, email, status, timezone)
-		 VALUES ($1, $2, $2, $3, $4, 'active', 'America/Sao_Paulo')`,
-		id, name, cnpj, fmt.Sprintf("%s+%s@test.com", name, id),
+		`INSERT INTO tenants (id, name, legal_name, document, email, slug, destination_address, destination_lat, destination_lng, status, timezone, ibge_municipio_id)
+		 VALUES ($1, $2, $2, $3, $4, $5, 'Av. Paulista, 1000, São Paulo, SP', -23.5505200, -46.6333080, 'active', 'America/Sao_Paulo', 3550308)`,
+		id, name, cnpj, fmt.Sprintf("%s+%s@test.com", name, id), slug,
 	)
 	require.NoError(t, err)
 	return id
@@ -267,27 +268,9 @@ func (h *harness) createDriver(name string, extra ...map[string]any) (driverID u
 
 func seedVehicleRow(t *testing.T, tenantID uuid.UUID, plate string) uuid.UUID {
 	t.Helper()
-	id := uuid.New()
-	_, err := sharedPool.Exec(context.Background(),
-		`INSERT INTO vehicles (id, tenant_id, license_plate, passenger_capacity, status)
-		 VALUES ($1, $2, $3, 10, 'active')`,
-		id, tenantID, plate,
-	)
-	require.NoError(t, err)
-	return id
+	return testfixtures.SeedVehicle(t, sharedPool, tenantID, plate, 10, "active")
 }
 
-func seedPublishedRoute(t *testing.T, tenantID, vehicleID, driverID uuid.UUID) {
-	t.Helper()
-	routeID := uuid.New()
-	_, err := sharedPool.Exec(context.Background(),
-		`INSERT INTO routes (id, tenant_id, vehicle_id, driver_id, internal_code, code, name, arrival_deadline, status)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, 'Route 1', '08:00', 'published')`,
-		routeID, tenantID, vehicleID, driverID, fmt.Sprintf("R-%s-1", tenantID.String()[:8]),
-		fmt.Sprintf("ROUTE-%s", routeID.String()[:8]),
-	)
-	require.NoError(t, err)
-}
 
 // ─── Create / existing tests ─────────────────────────────────────────────────
 
@@ -545,7 +528,7 @@ func TestPatchDriverInactive_WithPlannedRoutesWarning(t *testing.T) {
 	h := newHarness(t, "tenant_admin")
 	did, _ := h.createDriver("Planned Routes")
 	vehicleID := seedVehicleRow(t, h.tenant, freshPlate())
-	seedPublishedRoute(t, h.tenant, vehicleID, did)
+	testfixtures.SeedPublishedRoute(t, sharedPool, h.tenant, vehicleID, did)
 
 	resp := doJSON(t, http.MethodPatch, h.URL("/api/v1/drivers/"+did.String()), map[string]any{"status": "inactive"})
 	defer resp.Body.Close()

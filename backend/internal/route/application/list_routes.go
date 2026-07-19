@@ -20,6 +20,7 @@ func NewListRoutesUseCase(repo domain.RouteRepository, passenger domain.Passenge
 
 type ListRoutesInput struct {
 	TenantID          uuid.UUID
+	CarrierID         *uuid.UUID
 	Status            *domain.RouteStatus
 	OperationalStatus *domain.OperationalStatus
 	ApprovalStatus    *domain.ApprovalStatus
@@ -39,6 +40,7 @@ type ListRoutesOutput struct {
 func (uc *ListRoutesUseCase) Execute(ctx context.Context, in ListRoutesInput) (ListRoutesOutput, error) {
 	filter := domain.RouteFilter{
 		TenantID:          in.TenantID,
+		CarrierID:         in.CarrierID,
 		Status:            in.Status,
 		OperationalStatus: in.OperationalStatus,
 		ApprovalStatus:    in.ApprovalStatus,

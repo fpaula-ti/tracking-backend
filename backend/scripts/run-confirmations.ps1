@@ -45,7 +45,7 @@ if ($c2 -ne 0) { $exit = $c2 }
 Remove-Item Env:DOCKER_HOST -ErrorAction SilentlyContinue
 Remove-Item Env:DOCKER_CONTEXT -ErrorAction SilentlyContinue
 
-$c3 = Run-Step "03-cost-financial-no-env" { go test -count=1 -tags=integration ./internal/cost/handler/... ./internal/financial/handler/... }
+$c3 = Run-Step "03-dashboard-unit" { go test -count=1 ./internal/dashboard/application/... ./internal/dashboard/domain/... }
 if ($c3 -ne 0) { $exit = $c3 }
 
 if ($windows) {

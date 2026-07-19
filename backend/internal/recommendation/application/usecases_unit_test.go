@@ -80,9 +80,9 @@ func (f fakeOccupancy) GetActiveRouteOccupancy(context.Context, uuid.UUID) ([]do
 	return f.occ, nil
 }
 
-type fakeFuelEfficiency struct{ metrics []domain.RouteFuelMetrics }
+type fakeRouteKm struct{ metrics []domain.RouteKmMetrics }
 
-func (f fakeFuelEfficiency) ListRouteKmPerLiter(context.Context, uuid.UUID, time.Time, time.Time) ([]domain.RouteFuelMetrics, error) {
+func (f fakeRouteKm) ListRouteKmMetrics(context.Context, uuid.UUID, time.Time, time.Time) ([]domain.RouteKmMetrics, error) {
 	return f.metrics, nil
 }
 

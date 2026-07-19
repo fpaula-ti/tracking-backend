@@ -6,12 +6,15 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
 
+	carrierapp "github.com/FlavioVilaca/tracking/internal/carrier/application"
+	carrierinfra "github.com/FlavioVilaca/tracking/internal/carrier/infrastructure"
 	dataimportapp "github.com/FlavioVilaca/tracking/internal/dataimport/application"
 	dataimporthandler "github.com/FlavioVilaca/tracking/internal/dataimport/handler"
 	dataimportinfra "github.com/FlavioVilaca/tracking/internal/dataimport/infrastructure"
@@ -94,10 +97,11 @@ func seedTenant(t *testing.T, pool *pgxpool.Pool) uuid.UUID {
 	t.Helper()
 	id := uuid.New()
 	doc := "99" + strings.ReplaceAll(id.String()[:12], "-", "")
+	slug := fmt.Sprintf("di-%s", id.String()[:8])
 	_, err := pool.Exec(context.Background(),
-		`INSERT INTO tenants (id, name, legal_name, document, email, status, timezone)
-		 VALUES ($1,'Tenant','Tenant',$2,$3,'active','America/Sao_Paulo')`,
-		id, doc, "tenant-"+id.String()+"@test.local")
+		`INSERT INTO tenants (id, name, legal_name, document, email, slug, destination_address, destination_lat, destination_lng, status, timezone, ibge_municipio_id)
+		 VALUES ($1,'Tenant','Tenant',$2,$3,$4,'Av. Paulista, 1000, São Paulo, SP',-23.5505200,-46.6333080,'active','America/Sao_Paulo',3550308)`,
+		id, doc, "tenant-"+id.String()+"@test.local", slug)
 	require.NoError(t, err)
 	_, err = pool.Exec(context.Background(), `INSERT INTO tenant_configs (tenant_id) VALUES ($1)`, id)
 	require.NoError(t, err)
@@ -130,9 +134,11 @@ func setupServer(t *testing.T) (string, uuid.UUID, uuid.UUID, *pgxpool.Pool, fun
 	passengerTxRepo := passengerinfra.NewPassengerTxRepository(pool)
 
 	routeRepo := routeinfra.NewRepository(pool)
+	routeCarrierReader := routeinfra.NewCarrierReader(pool)
 	routeVehicleReader := routeinfra.NewVehicleReader(pool)
 	routeDriverReader := routeinfra.NewDriverReader(pool)
 	routeClientReader := routeinfra.NewTenantDestinationReader(pool)
+	carrierRepo := carrierinfra.NewRepository(pool)
 
 	createVehicleUC := vehicleapp.NewCreateVehicleUseCase(vehicleRepo)
 	updateVehicleUC := vehicleapp.NewUpdateVehicleUseCase(vehicleRepo)
@@ -140,10 +146,11 @@ func setupServer(t *testing.T) (string, uuid.UUID, uuid.UUID, *pgxpool.Pool, fun
 	updateDriverUC := driverapp.NewUpdateDriverUseCase(driverRepo)
 	createPassengerUC := passengerapp.NewCreatePassengerUseCase(passengerRepo, passengerPickupRepo, passengerRouteReader, passengerVehicleReader, passengerTxRepo)
 	updatePassengerUC := passengerapp.NewUpdatePassengerUseCase(passengerRepo)
-	createRouteUC := routeapp.NewCreateRouteUseCase(routeRepo, routeVehicleReader, routeDriverReader, routeClientReader)
-	updateRouteUC := routeapp.NewUpdateRouteUseCase(routeRepo, routeVehicleReader, routeDriverReader, routeClientReader)
+	createRouteUC := routeapp.NewCreateRouteUseCase(routeRepo, routeCarrierReader, routeVehicleReader, routeDriverReader, routeClientReader)
+	updateRouteUC := routeapp.NewUpdateRouteUseCase(routeRepo, routeCarrierReader, routeVehicleReader, routeDriverReader, routeClientReader)
 
 	h := dataimporthandler.New(
+		dataimportapp.NewCarrierImportUseCase(lookup, carrierapp.NewCreateCarrierUseCase(carrierRepo), carrierapp.NewUpdateCarrierUseCase(carrierRepo)),
 		dataimportapp.NewVehicleImportUseCase(lookup, createVehicleUC, updateVehicleUC),
 		dataimportapp.NewDriverImportUseCase(lookup, createDriverUC, updateDriverUC),
 		dataimportapp.NewPassengerImportUseCase(lookup, passengerRepo, createPassengerUC, updatePassengerUC),
@@ -177,9 +184,11 @@ func setupServerWithRole(t *testing.T, role string) (string, uuid.UUID, uuid.UUI
 	passengerTxRepo := passengerinfra.NewPassengerTxRepository(pool)
 
 	routeRepo := routeinfra.NewRepository(pool)
+	routeCarrierReader := routeinfra.NewCarrierReader(pool)
 	routeVehicleReader := routeinfra.NewVehicleReader(pool)
 	routeDriverReader := routeinfra.NewDriverReader(pool)
 	routeClientReader := routeinfra.NewTenantDestinationReader(pool)
+	carrierRepo := carrierinfra.NewRepository(pool)
 
 	createVehicleUC := vehicleapp.NewCreateVehicleUseCase(vehicleRepo)
 	updateVehicleUC := vehicleapp.NewUpdateVehicleUseCase(vehicleRepo)
@@ -187,10 +196,11 @@ func setupServerWithRole(t *testing.T, role string) (string, uuid.UUID, uuid.UUI
 	updateDriverUC := driverapp.NewUpdateDriverUseCase(driverRepo)
 	createPassengerUC := passengerapp.NewCreatePassengerUseCase(passengerRepo, passengerPickupRepo, passengerRouteReader, passengerVehicleReader, passengerTxRepo)
 	updatePassengerUC := passengerapp.NewUpdatePassengerUseCase(passengerRepo)
-	createRouteUC := routeapp.NewCreateRouteUseCase(routeRepo, routeVehicleReader, routeDriverReader, routeClientReader)
-	updateRouteUC := routeapp.NewUpdateRouteUseCase(routeRepo, routeVehicleReader, routeDriverReader, routeClientReader)
+	createRouteUC := routeapp.NewCreateRouteUseCase(routeRepo, routeCarrierReader, routeVehicleReader, routeDriverReader, routeClientReader)
+	updateRouteUC := routeapp.NewUpdateRouteUseCase(routeRepo, routeCarrierReader, routeVehicleReader, routeDriverReader, routeClientReader)
 
 	h := dataimporthandler.New(
+		dataimportapp.NewCarrierImportUseCase(lookup, carrierapp.NewCreateCarrierUseCase(carrierRepo), carrierapp.NewUpdateCarrierUseCase(carrierRepo)),
 		dataimportapp.NewVehicleImportUseCase(lookup, createVehicleUC, updateVehicleUC),
 		dataimportapp.NewDriverImportUseCase(lookup, createDriverUC, updateDriverUC),
 		dataimportapp.NewPassengerImportUseCase(lookup, passengerRepo, createPassengerUC, updatePassengerUC),
@@ -208,12 +218,18 @@ func setupServerWithRole(t *testing.T, role string) (string, uuid.UUID, uuid.UUI
 	return ts.URL, tenantID, userID, pool, ts.Close
 }
 
-func seedVehicleWithPlate(t *testing.T, pool *pgxpool.Pool, tenantID uuid.UUID, plate string, cap int) uuid.UUID {
+func seedCarrierWithCNPJ(t *testing.T, pool *pgxpool.Pool, tenantID uuid.UUID, cnpj string) uuid.UUID {
+	t.Helper()
+	return testfixtures.SeedCarrier(t, pool, tenantID, "Import Carrier", cnpj)
+}
+
+func seedVehicleWithPlateForCarrier(t *testing.T, pool *pgxpool.Pool, tenantID, carrierID uuid.UUID, plate string, cap int) uuid.UUID {
 	t.Helper()
 	id := uuid.New()
 	_, err := pool.Exec(context.Background(),
-		`INSERT INTO vehicles (id, tenant_id, license_plate, passenger_capacity, status) VALUES ($1,$2,$3,$4,'active')`,
-		id, tenantID, plate, cap,
+		`INSERT INTO vehicles (id, tenant_id, carrier_id, license_plate, passenger_capacity, status)
+		 VALUES ($1,$2,$3,$4,$5,'active')`,
+		id, tenantID, carrierID, plate, cap,
 	)
 	require.NoError(t, err)
 	return id
@@ -222,9 +238,11 @@ func seedVehicleWithPlate(t *testing.T, pool *pgxpool.Pool, tenantID uuid.UUID, 
 func seedDriverWithDocument(t *testing.T, pool *pgxpool.Pool, tenantID, userID uuid.UUID, document string) uuid.UUID {
 	t.Helper()
 	id := uuid.New()
+	email := fmt.Sprintf("driver-%s@test.com", id)
+	phone := "5511999999999"
 	_, err := pool.Exec(context.Background(),
-		`INSERT INTO drivers (id, tenant_id, user_id, name, document, status) VALUES ($1,$2,$3,'Driver Import',$4,'active')`,
-		id, tenantID, userID, document,
+		`INSERT INTO drivers (id, tenant_id, user_id, name, document, email, phone, status) VALUES ($1,$2,$3,'Driver Import',$4,$5,$6,'active')`,
+		id, tenantID, userID, document, email, phone,
 	)
 	require.NoError(t, err)
 	return id
@@ -315,11 +333,14 @@ func TestImportPreview_TooManyRows_BadRequest(t *testing.T) {
 }
 
 func TestVehicleImportExecute_UpsertSmoke(t *testing.T) {
-	baseURL, _, _, _, cleanup := setupServer(t)
+	baseURL, tenantID, _, pool, cleanup := setupServer(t)
 	defer cleanup()
+	cnpj := testfixtures.FreshCarrierCNPJ()
+	seedCarrierWithCNPJ(t, pool, tenantID, cnpj)
 	body := map[string]any{
 		"rows": []map[string]any{
 			{
+				"carrier_document":     cnpj,
 				"license_plate":      "ABC-1234",
 				"description":        "Van A",
 				"passenger_capacity": 18,
@@ -341,10 +362,12 @@ func TestVehicleImportExecute_UpsertSmoke(t *testing.T) {
 }
 
 func TestVehicleImportPreview_Smoke(t *testing.T) {
-	baseURL, _, _, _, cleanup := setupServer(t)
+	baseURL, tenantID, _, pool, cleanup := setupServer(t)
 	defer cleanup()
+	cnpj := testfixtures.FreshCarrierCNPJ()
+	seedCarrierWithCNPJ(t, pool, tenantID, cnpj)
 	resp := postJSON(t, baseURL+"/api/v1/imports/vehicles/preview", map[string]any{
-		"rows": []map[string]any{{"license_plate": "XYZ-9876", "passenger_capacity": 20}},
+		"rows": []map[string]any{{"carrier_document": cnpj, "license_plate": "XYZ-9876", "passenger_capacity": 20}},
 	})
 	defer resp.Body.Close()
 	require.Equal(t, http.StatusOK, resp.StatusCode)
@@ -445,12 +468,11 @@ func TestPassengerImportExecute_CannotCommit_Conflict(t *testing.T) {
 	require.Equal(t, http.StatusConflict, resp.StatusCode)
 }
 
-func TestPassengerImport_InvalidClientID_BadRequest(t *testing.T) {
+func TestPassengerImport_EmptyRows_BadRequest(t *testing.T) {
 	baseURL, _, _, _, cleanup := setupServer(t)
 	defer cleanup()
 	resp := postJSON(t, baseURL+"/api/v1/imports/passengers/preview", map[string]any{
-
-		"rows":      []map[string]any{{"name": "X", "residential_street": "R", "residential_city": "C", "residential_state": "SP"}},
+		"rows": []map[string]any{},
 	})
 	defer resp.Body.Close()
 	require.Equal(t, http.StatusBadRequest, resp.StatusCode)
@@ -471,7 +493,9 @@ func TestVehicleImport_InvalidJSON_BadRequest(t *testing.T) {
 func TestRouteImportPreviewAndExecute_Smoke(t *testing.T) {
 	baseURL, tenantID, userID, pool, cleanup := setupServer(t)
 	defer cleanup()
-	seedVehicleWithPlate(t, pool, tenantID, "ABC-1234", 40)
+	cnpj := testfixtures.FreshCarrierCNPJ()
+	carrierID := seedCarrierWithCNPJ(t, pool, tenantID, cnpj)
+	seedVehicleWithPlateForCarrier(t, pool, tenantID, carrierID, "ABC-1234", 40)
 	seedDriverWithDocument(t, pool, tenantID, userID, "390.533.447-05")
 
 	body := map[string]any{
@@ -479,6 +503,7 @@ func TestRouteImportPreviewAndExecute_Smoke(t *testing.T) {
 		"rows": []map[string]any{{
 			"route_code":            "R-IMPORT-01",
 			"route_name":            "Rota Importada",
+			"carrier_document":      cnpj,
 			"vehicle_license_plate": "ABC-1234",
 			"driver_document":       "390.533.447-05",
 			"arrival_deadline":      "08:30",
@@ -592,19 +617,21 @@ func TestDriverImportPreview_DuplicateInFile_Blocks(t *testing.T) {
 func TestRouteImportPreview_CapacityExceeded_Blocks(t *testing.T) {
 	baseURL, tenantID, userID, pool, cleanup := setupServer(t)
 	defer cleanup()
-	seedVehicleWithPlate(t, pool, tenantID, "CAP-0001", 1)
+	cnpj := testfixtures.FreshCarrierCNPJ()
+	carrierID := seedCarrierWithCNPJ(t, pool, tenantID, cnpj)
+	seedVehicleWithPlateForCarrier(t, pool, tenantID, carrierID, "CAP-0001", 1)
 	seedDriverWithDocument(t, pool, tenantID, userID, "390.533.447-05")
 
 	body := map[string]any{
 
 		"rows": []map[string]any{
 			{
-				"route_code": "R-CAP", "route_name": "Rota Cap", "vehicle_license_plate": "CAP-0001",
+				"route_code": "R-CAP", "route_name": "Rota Cap", "carrier_document": cnpj, "vehicle_license_plate": "CAP-0001",
 				"driver_document": "390.533.447-05", "arrival_deadline": "08:00", "passenger_name": "P1",
 				"residential_street": "R1", "residential_city": "Manaus", "residential_state": "AM",
 			},
 			{
-				"route_code": "R-CAP", "route_name": "Rota Cap", "vehicle_license_plate": "CAP-0001",
+				"route_code": "R-CAP", "route_name": "Rota Cap", "carrier_document": cnpj, "vehicle_license_plate": "CAP-0001",
 				"driver_document": "390.533.447-05", "arrival_deadline": "08:00", "passenger_name": "P2",
 				"passenger_document": "111.444.777-35", "residential_street": "R2", "residential_city": "Manaus", "residential_state": "AM",
 			},
@@ -631,7 +658,9 @@ func TestGeocodePassengers_InvalidID_BadRequest(t *testing.T) {
 func TestRouteImportExecute_AssignsExistingBagPassenger(t *testing.T) {
 	baseURL, tenantID, userID, pool, cleanup := setupServer(t)
 	defer cleanup()
-	seedVehicleWithPlate(t, pool, tenantID, "RT-0001", 40)
+	cnpj := testfixtures.FreshCarrierCNPJ()
+	carrierID := seedCarrierWithCNPJ(t, pool, tenantID, cnpj)
+	seedVehicleWithPlateForCarrier(t, pool, tenantID, carrierID, "RT-0001", 40)
 	seedDriverWithDocument(t, pool, tenantID, userID, "390.533.447-05")
 
 	doc := "529.982.247-36"
@@ -649,7 +678,7 @@ func TestRouteImportExecute_AssignsExistingBagPassenger(t *testing.T) {
 	routeBody := map[string]any{
 
 		"rows": []map[string]any{{
-			"route_code": "R-BAG-01", "route_name": "Rota Bag", "vehicle_license_plate": "RT-0001",
+			"route_code": "R-BAG-01", "route_name": "Rota Bag", "carrier_document": cnpj, "vehicle_license_plate": "RT-0001",
 			"driver_document": "390.533.447-05", "arrival_deadline": "08:00", "passenger_name": "Bag Pax",
 			"passenger_document": doc, "residential_street": "Rua Bag", "residential_city": "Manaus", "residential_state": "AM",
 		}},
@@ -662,4 +691,33 @@ func TestRouteImportExecute_AssignsExistingBagPassenger(t *testing.T) {
 	data := wrap["data"].(map[string]any)
 	updated := data["updated_passenger_ids"].([]any)
 	require.NotEmpty(t, updated)
+}
+
+func TestCarrierImportPreviewAndExecute_Smoke(t *testing.T) {
+	baseURL, _, _, _, cleanup := setupServer(t)
+	defer cleanup()
+	cnpj := testfixtures.FreshCarrierCNPJ()
+	body := map[string]any{
+		"rows": []map[string]any{{
+			"name":                  "Transportadora Import",
+			"legal_name":            "Transportadora Import LTDA",
+			"document":              cnpj,
+			"contact_name":          "Contato",
+			"phone":                 "5511999999999",
+			"contracted_vehicles": 2,
+			"seats_per_vehicle":     44,
+			"contract_routes_count": 10,
+			"contract_closed_value": "150000",
+		}},
+	}
+	resp := postJSON(t, baseURL+"/api/v1/imports/carriers/preview", body)
+	defer resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	var preview map[string]any
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&preview))
+	require.Equal(t, true, preview["data"].(map[string]any)["can_commit"])
+
+	resp2 := postJSON(t, baseURL+"/api/v1/imports/carriers/execute", body)
+	defer resp2.Body.Close()
+	require.Equal(t, http.StatusCreated, resp2.StatusCode)
 }

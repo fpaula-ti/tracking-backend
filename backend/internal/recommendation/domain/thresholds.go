@@ -4,7 +4,8 @@ package domain
 type Thresholds struct {
 	LowOccupancyPct      float64
 	WindowDays           int
-	HighCostStdDevFactor float64
+	ExcessKmStdDevFactor  float64
+	ExcessPlannedRatio    float64
 	OverlapDistanceM     float64
 	MinOverlapPoints     int
 	TimeWindowMinutes    int
@@ -15,7 +16,8 @@ func DefaultThresholds() Thresholds {
 	return Thresholds{
 		LowOccupancyPct:      40,
 		WindowDays:           30,
-		HighCostStdDevFactor: 1.0,
+		ExcessKmStdDevFactor: 1.0,
+		ExcessPlannedRatio:   1.25,
 		OverlapDistanceM:     300,
 		MinOverlapPoints:     3,
 		TimeWindowMinutes:    30,
@@ -34,11 +36,11 @@ func SeverityFromOccupancy(pct float64, th Thresholds) Severity {
 	}
 }
 
-func SeverityFromKmPerLiterRatio(ratio float64) Severity {
+func SeverityFromExcessKmRatio(ratio float64) Severity {
 	switch {
-	case ratio <= 0.5:
+	case ratio >= 1.5:
 		return SeverityCritical
-	case ratio <= 0.67:
+	case ratio >= 1.25:
 		return SeverityWarning
 	default:
 		return SeverityInfo

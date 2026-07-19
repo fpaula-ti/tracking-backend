@@ -54,11 +54,10 @@ func mountSimulationServer(t *testing.T, pool *pgxpool.Pool, tenantID, userID uu
 	routeReader := siminfra.NewRouteReader(pool)
 	passengerReader := siminfra.NewPassengerReader(pool)
 	vehicleReader := siminfra.NewVehicleReader(pool)
-	baselineReader := siminfra.NewFuelBaselineReader(pool)
 	staleDetector := siminfra.NewStaleDataDetector(pool)
 	storage := siminfra.NewMemoryObjectStorage()
 	pdfRenderer := siminfra.NewProposalPDFRenderer()
-	generateUC := simapp.NewGenerateSimulationUseCase(repo, routeReader, passengerReader, baselineReader, nil)
+	generateUC := simapp.NewGenerateSimulationUseCase(repo, routeReader, passengerReader, nil)
 	runner := simapp.NewInProcessGenerationRunner(generateUC)
 	jobs := siminfra.NewJobPublisherAdapter(runner)
 	createUC := simapp.NewCreateSimulationUseCase(repo, routeReader, passengerReader, vehicleReader, jobs, nil)
@@ -187,9 +186,10 @@ func TestE2E_CreateSimulation_returns202(t *testing.T) {
 	require.Greater(t, snapCount, 0)
 }
 
-func TestE2E_CreateSimulation_crossClientRoute422(t *testing.T) {
+func TestE2E_CreateSimulation_foreignTenantRoute422(t *testing.T) {
 	pool := requireSharedPool(t)
-	tenantID, routeID := seedSimulationFixture(t, pool)
+	tenantID, _ := seedSimulationFixture(t, pool)
+	_, foreignRouteID := seedSimulationFixture(t, pool)
 	userID := testfixtures.SeedUser(t, pool, tenantID)
 	assignRole(t, pool, userID, tenantID, "route_manager")
 	srv := mountSimulationServer(t, pool, tenantID, userID, "route_manager")
@@ -202,7 +202,7 @@ func TestE2E_CreateSimulation_crossClientRoute422(t *testing.T) {
 
 				"name":            "bad scope",
 				"simulation_type": "merge",
-				"input_route_ids": []string{routeID.String()},
+				"input_route_ids": []string{foreignRouteID.String()},
 			},
 		},
 	}

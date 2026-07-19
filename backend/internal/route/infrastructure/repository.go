@@ -35,17 +35,21 @@ func isUniqueViolation(err error) bool {
 	return errors.As(err, &pgErr) && pgErr.Code == pgUniqueViolation
 }
 
-func (r *RepositoryPostgres) ValidateRouteAssignments(ctx context.Context, tenantID, vehicleID, driverID uuid.UUID) error {
+func (r *RepositoryPostgres) ValidateRouteAssignments(ctx context.Context, tenantID, carrierID, vehicleID, driverID uuid.UUID) error {
 	const q = `
 		SELECT
-			EXISTS(SELECT 1 FROM vehicles WHERE id = $2 AND tenant_id = $1),
-			EXISTS(SELECT 1 FROM drivers WHERE id = $3 AND tenant_id = $1)`
-	var vOK, dOK bool
-	if err := r.db.QueryRow(ctx, q, tenantID, vehicleID, driverID).Scan(&vOK, &dOK); err != nil {
+			EXISTS(SELECT 1 FROM carriers WHERE id = $2 AND tenant_id = $1),
+			EXISTS(SELECT 1 FROM vehicles WHERE id = $3 AND tenant_id = $1 AND carrier_id = $2),
+			EXISTS(SELECT 1 FROM drivers WHERE id = $4 AND tenant_id = $1)`
+	var cOK, vOK, dOK bool
+	if err := r.db.QueryRow(ctx, q, tenantID, carrierID, vehicleID, driverID).Scan(&cOK, &vOK, &dOK); err != nil {
 		return err
 	}
+	if !cOK {
+		return &domain.CrossTenantReferenceError{Field: "carrier_id"}
+	}
 	if !vOK {
-		return &domain.CrossTenantReferenceError{Field: "vehicle_id"}
+		return &domain.VehicleCarrierMismatchError{}
 	}
 	if !dOK {
 		return &domain.CrossTenantReferenceError{Field: "driver_id"}
@@ -72,14 +76,14 @@ func (r *RepositoryPostgres) Create(ctx context.Context, rt *domain.Route) error
 	}
 	const q = `
 		INSERT INTO routes (
-			id, tenant_id, vehicle_id, driver_id,
-			internal_code, code, name, arrival_deadline,
+			id, tenant_id, carrier_id, vehicle_id, driver_id,
+			internal_code, code, name, arrival_deadline, unit_cost,
 			status, operational_status, approval_status, published_version
-		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8::time,$9,$10,$11,$12)
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::time,$10,$11,$12,$13,$14)
 		RETURNING operational_status_changed_at, created_at, updated_at`
 	err := r.db.QueryRow(ctx, q,
-		rt.ID, rt.TenantID, rt.VehicleID, rt.DriverID,
-		rt.InternalCode, rt.Code, rt.Name, at,
+		rt.ID, rt.TenantID, rt.CarrierID, rt.VehicleID, rt.DriverID,
+		rt.InternalCode, rt.Code, rt.Name, at, rt.UnitCost,
 		st, op, ap, rt.PublishedVersion,
 	).Scan(&rt.OperationalStatusChangedAt, &rt.CreatedAt, &rt.UpdatedAt)
 	if err != nil {
@@ -102,7 +106,7 @@ func (r *RepositoryPostgres) Create(ctx context.Context, rt *domain.Route) error
 
 func (r *RepositoryPostgres) GetByID(ctx context.Context, tenantID, id uuid.UUID) (*domain.Route, error) {
 	const q = `
-		SELECT id, tenant_id, vehicle_id, driver_id, internal_code, code, name, arrival_deadline,
+		SELECT id, tenant_id, carrier_id, vehicle_id, driver_id, internal_code, code, name, arrival_deadline, unit_cost,
 		       encoded_polyline, estimated_distance_km, estimated_travel_duration_min, geometry_calculated_at,
 		       status, operational_status, approval_status, operational_status_changed_at,
 		       published_version, last_published_at, parameters_snapshot,
@@ -130,6 +134,11 @@ func (r *RepositoryPostgres) List(ctx context.Context, filter domain.RouteFilter
 	wheres := "tenant_id = $1"
 	argPos := 2
 
+	if filter.CarrierID != nil {
+		wheres += fmt.Sprintf(" AND carrier_id = $%d", argPos)
+		args = append(args, *filter.CarrierID)
+		argPos++
+	}
 	if filter.Status != nil {
 		wheres += fmt.Sprintf(" AND status = $%d", argPos)
 		args = append(args, string(*filter.Status))
@@ -165,7 +174,7 @@ func (r *RepositoryPostgres) List(ctx context.Context, filter domain.RouteFilter
 
 	// Listagem: não carregar encoded_polyline nem parameters_snapshot (podem ser MB por linha).
 	listQ := `
-		SELECT id, tenant_id, vehicle_id, driver_id, internal_code, code, name, arrival_deadline,
+		SELECT id, tenant_id, carrier_id, vehicle_id, driver_id, internal_code, code, name, arrival_deadline, unit_cost,
 		       estimated_distance_km, estimated_travel_duration_min, geometry_calculated_at,
 		       status, operational_status, approval_status, operational_status_changed_at,
 		       published_version, last_published_at,
@@ -204,16 +213,18 @@ func (r *RepositoryPostgres) Update(ctx context.Context, rt *domain.Route) error
 	}
 	const q = `
 		UPDATE routes SET
-			vehicle_id = $3,
-			driver_id = $4,
-			name = $5,
-			code = $6,
-			arrival_deadline = $7::time,
+			carrier_id = $3,
+			vehicle_id = $4,
+			driver_id = $5,
+			name = $6,
+			code = $7,
+			arrival_deadline = $8::time,
+			unit_cost = $9,
 			updated_at = now()
 		WHERE tenant_id = $1 AND id = $2
 		RETURNING updated_at`
 	err := r.db.QueryRow(ctx, q,
-		rt.TenantID, rt.ID, rt.VehicleID, rt.DriverID, rt.Name, rt.Code, at,
+		rt.TenantID, rt.ID, rt.CarrierID, rt.VehicleID, rt.DriverID, rt.Name, rt.Code, at, rt.UnitCost,
 	).Scan(&rt.UpdatedAt)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -460,17 +471,17 @@ func (r *RepositoryPostgres) GetLatestRouteVehicleDriverDeadline(ctx context.Con
 	return vid, did, fmt.Sprintf("%02d:%02d", ad.Hour(), ad.Minute()), nil
 }
 
-// NextInternalCodeSequence atomically allocates the next per-tenant sequence for internal_code.
-func (r *RepositoryPostgres) NextInternalCodeSequence(ctx context.Context, tenantID uuid.UUID) (int, error) {
+// NextInternalCodeSequence atomically allocates the next per-carrier sequence for internal_code.
+func (r *RepositoryPostgres) NextInternalCodeSequence(ctx context.Context, tenantID, carrierID uuid.UUID) (int, error) {
 	const q = `
-		INSERT INTO route_internal_code_counters (tenant_id, next_seq)
-		VALUES ($1, 1)
-		ON CONFLICT (tenant_id) DO UPDATE
+		INSERT INTO route_internal_code_counters (tenant_id, carrier_id, next_seq)
+		VALUES ($1, $2, 1)
+		ON CONFLICT (tenant_id, carrier_id) DO UPDATE
 			SET next_seq = route_internal_code_counters.next_seq + 1,
 			    updated_at = now()
 		RETURNING next_seq`
 	var seq int
-	if err := r.db.QueryRow(ctx, q, tenantID).Scan(&seq); err != nil {
+	if err := r.db.QueryRow(ctx, q, tenantID, carrierID).Scan(&seq); err != nil {
 		return 0, err
 	}
 	return seq, nil
@@ -484,14 +495,15 @@ func scanRouteListRow(row rowScanner) (*domain.Route, int, error) {
 	var rt domain.Route
 	var dist *float64
 	var dur *int
+	var unitCost *float64
 	var geomAt, lastPub, apprAt *time.Time
 	var apprBy *uuid.UUID
 	var status, opStatus, apprStatus string
 	var ad time.Time
 	var total int
 	if err := row.Scan(
-		&rt.ID, &rt.TenantID, &rt.VehicleID, &rt.DriverID,
-		&rt.InternalCode, &rt.Code, &rt.Name, &ad,
+		&rt.ID, &rt.TenantID, &rt.CarrierID, &rt.VehicleID, &rt.DriverID,
+		&rt.InternalCode, &rt.Code, &rt.Name, &ad, &unitCost,
 		&dist, &dur, &geomAt,
 		&status, &opStatus, &apprStatus, &rt.OperationalStatusChangedAt,
 		&rt.PublishedVersion, &lastPub,
@@ -506,6 +518,7 @@ func scanRouteListRow(row rowScanner) (*domain.Route, int, error) {
 	}
 	rt.EstimatedDistanceKm = dist
 	rt.EstimatedTravelDurationMin = dur
+	rt.UnitCost = unitCost
 	rt.GeometryCalculatedAt = geomAt
 	rt.Status = domain.RouteStatus(status)
 	rt.OperationalStatus = domain.OperationalStatus(opStatus)
@@ -525,14 +538,15 @@ func scanRouteRow(row rowScanner) (*domain.Route, error) {
 	var poly *string
 	var dist *float64
 	var dur *int
+	var unitCost *float64
 	var geomAt, lastPub, apprAt *time.Time
 	var snap []byte
 	var apprBy *uuid.UUID
 	var status, opStatus, apprStatus string
 	var ad time.Time
 	if err := row.Scan(
-		&rt.ID, &rt.TenantID, &rt.VehicleID, &rt.DriverID,
-		&rt.InternalCode, &rt.Code, &rt.Name, &ad,
+		&rt.ID, &rt.TenantID, &rt.CarrierID, &rt.VehicleID, &rt.DriverID,
+		&rt.InternalCode, &rt.Code, &rt.Name, &ad, &unitCost,
 		&poly, &dist, &dur, &geomAt,
 		&status, &opStatus, &apprStatus, &rt.OperationalStatusChangedAt,
 		&rt.PublishedVersion, &lastPub, &snap,
@@ -547,6 +561,7 @@ func scanRouteRow(row rowScanner) (*domain.Route, error) {
 	rt.EncodedPolyline = poly
 	rt.EstimatedDistanceKm = dist
 	rt.EstimatedTravelDurationMin = dur
+	rt.UnitCost = unitCost
 	rt.GeometryCalculatedAt = geomAt
 	rt.Status = domain.RouteStatus(status)
 	rt.OperationalStatus = domain.OperationalStatus(opStatus)

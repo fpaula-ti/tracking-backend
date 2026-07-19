@@ -10,7 +10,7 @@ import (
 // JWT Claims
 // ─────────────────────────────────────────────
 
-// JWTClaims is the normalized claim set extracted from any JWT (Cognito or backend).
+// JWTClaims is the normalized claim set extracted from backend-issued JWTs.
 // TenantID is nil for platform-scoped tokens (scope == "platform").
 type JWTClaims struct {
 	UserID   uuid.UUID
@@ -43,7 +43,6 @@ type User struct {
 	Email       *string
 	Phone       *string
 	Sector      *string // setor na empresa (colaboradores de escritório; texto livre)
-	CognitoSub  *string
 	Status      UserStatus
 	LastLoginAt *time.Time
 	CreatedAt   time.Time
@@ -105,9 +104,8 @@ func (dc *DriverCredentials) IsPermanentlyLocked() bool {
 }
 
 // ─────────────────────────────────────────────
-// Office user credentials (tenant_admin, route_manager, finance, operations,
-// viewer, platform_*). Authenticate via email + password issued by the
-// backend when AWS Cognito is not configured for the deployment.
+// Office user credentials (tenant_admin, route_manager, operations,
+// viewer, platform_*). Authenticate via email + password against the backend.
 // ─────────────────────────────────────────────
 
 const (

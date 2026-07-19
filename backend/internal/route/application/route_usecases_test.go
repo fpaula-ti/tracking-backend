@@ -25,7 +25,7 @@ func (s *stubRouteRepo) cloneRoute() *domain.Route {
 	return &cp
 }
 
-func (s *stubRouteRepo) ValidateRouteAssignments(context.Context, uuid.UUID, uuid.UUID, uuid.UUID) error {
+func (s *stubRouteRepo) ValidateRouteAssignments(context.Context, uuid.UUID, uuid.UUID, uuid.UUID, uuid.UUID) error {
 	return nil
 }
 func (s *stubRouteRepo) Create(context.Context, *domain.Route) error { return nil }
@@ -75,7 +75,7 @@ func (s *stubRouteRepo) SetOperationalStatus(_ context.Context, _, _ uuid.UUID, 
 func (s *stubRouteRepo) ListRoutesPendingInactive(context.Context, int) ([]domain.PendingRoute, error) {
 	return nil, nil
 }
-func (s *stubRouteRepo) NextInternalCodeSequence(context.Context, uuid.UUID) (int, error) {
+func (s *stubRouteRepo) NextInternalCodeSequence(context.Context, uuid.UUID, uuid.UUID) (int, error) {
 	return 1, nil
 }
 func (s *stubRouteRepo) SetApprovalStatus(_ context.Context, _, _ uuid.UUID, st domain.ApprovalStatus) error {
@@ -136,6 +136,9 @@ func (stubVehicleReader) GetVehicleCapacityAndStatus(context.Context, uuid.UUID,
 }
 func (stubVehicleReader) GetVehicleCapacityCategoryAndStatus(context.Context, uuid.UUID, uuid.UUID) (int, string, string, error) {
 	return 40, "bus", "active", nil
+}
+func (stubVehicleReader) GetVehicleCarrierID(context.Context, uuid.UUID, uuid.UUID) (uuid.UUID, error) {
+	return uuid.MustParse("11111111-1111-1111-1111-111111111111"), nil
 }
 
 type stubPassengerReader struct{}
@@ -268,7 +271,7 @@ func TestAssignPassengers_NoSelection(t *testing.T) {
 }
 
 func TestGenerateRoutes_InvalidMode(t *testing.T) {
-	uc := application.NewGenerateRoutesUseCase(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	uc := application.NewGenerateRoutesUseCase(nil, nil, nil, nil, nil, stubCarrierReader{}, nil, nil, nil, nil, nil)
 	_, err := uc.Execute(context.Background(), application.GenerateRoutesInput{
 		TenantID: uuid.New(), UserID: uuid.New(),
 		Mode: "invalid", PassengerIDs: []uuid.UUID{uuid.New()},
@@ -278,9 +281,9 @@ func TestGenerateRoutes_InvalidMode(t *testing.T) {
 }
 
 func TestGenerateRoutes_NoPassengersSelected(t *testing.T) {
-	uc := application.NewGenerateRoutesUseCase(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	uc := application.NewGenerateRoutesUseCase(nil, nil, nil, nil, nil, stubCarrierReader{}, nil, nil, nil, nil, nil)
 	_, err := uc.Execute(context.Background(), application.GenerateRoutesInput{
-		TenantID: uuid.New(), UserID: uuid.New(),
+		TenantID: uuid.New(), UserID: uuid.New(), CarrierID: stubTestCarrierID,
 		Mode: domain.GenerateModeCreate,
 	})
 	var nps *domain.NoPassengersSelectedError

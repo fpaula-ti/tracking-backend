@@ -65,13 +65,11 @@ func TestMain(m *testing.M) {
 	_, err = pool.Exec(ctx, `
 		INSERT INTO tenants (
 			id, name, legal_name, document, email, phone, slug,
-			address_street, address_number, address_city, address_state, address_zip,
-			lat, lng, status, timezone, ibge_municipio_id
+			destination_address, destination_lat, destination_lng, status, timezone, ibge_municipio_id
 		) VALUES (
 			'00000000-0000-0000-0000-000000000001', 'Test Tenant', 'Test Tenant LTDA',
 			'11222333000181', 'tenant@test.com', '+5511999999999', 'test-tenant-a',
-			'Rua Test', '100', 'São Paulo', 'SP', '01310100',
-			-23.5505200, -46.6333080, 'active', 'America/Sao_Paulo', 3550308
+			'Av. Paulista, 1000, São Paulo, SP', -23.5505200, -46.6333080, 'active', 'America/Sao_Paulo', 3550308
 		)
 		ON CONFLICT (id) DO NOTHING
 	`)
@@ -162,7 +160,7 @@ func setupTestEnv(t *testing.T) *testEnv {
 	permCache := infrastructure.NewInMemoryPermissionCache(pool)
 	require.NoError(t, permCache.Load(ctx))
 
-	jwtMW := middleware.DualIssuerJWT(jwtAdapter, nil)
+	jwtMW := middleware.JWT(jwtAdapter)
 
 	r := chi.NewRouter()
 
@@ -907,15 +905,15 @@ func TestCreateUser_PlatformAdminCanCreateTenantAdmin(t *testing.T) {
 	assert.Equal(t, "active", body["status"])
 }
 
-func TestCreateUser_TenantAdminCanCreateFinance(t *testing.T) {
+func TestCreateUser_TenantAdminCanCreateOperations(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.cleanup()
 
-	uid := seedUserWithRole(t, env, &testTenantA, "tadmin-finance@test.com", "tenant_admin")
+	uid := seedUserWithRole(t, env, &testTenantA, "tadmin-ops@test.com", "tenant_admin")
 	tok := mintOfficeAccessToken(t, env, uid, &testTenantA, "tenant_admin")
 
 	resp := post(t, env.srv.URL+"/api/v1/users", map[string]any{
-		"name": "Financeiro", "email": "finance-user@test.com", "role_name": "finance",
+		"name": "Operador", "email": "ops-user@test.com", "role_name": "operations",
 	}, tok)
 	defer resp.Body.Close()
 	require.Equal(t, http.StatusCreated, resp.StatusCode)
@@ -929,12 +927,10 @@ func TestCreateUser_TenantAdminCannotCreateInOtherTenant(t *testing.T) {
 	_, err := env.pool.Exec(ctx, `
 		INSERT INTO tenants (
 			id, name, legal_name, document, email, phone, slug,
-			address_street, address_number, address_city, address_state, address_zip,
-			lat, lng, status, timezone, ibge_municipio_id
+			destination_address, destination_lat, destination_lng, status, timezone, ibge_municipio_id
 		) VALUES (
 			$1, 'Tenant B', 'B LTDA', '11222333000182', 'btenant@test.com', '+5511888888888', 'tenant-b',
-			'Rua B', '200', 'São Paulo', 'SP', '01310100',
-			-23.5505200, -46.6333080, 'active', 'America/Sao_Paulo', 3550308
+			'Av. Paulista, 1000, São Paulo, SP', -23.5505200, -46.6333080, 'active', 'America/Sao_Paulo', 3550308
 		)
 	`, testTenantB)
 	require.NoError(t, err)
@@ -1051,8 +1047,8 @@ func TestOfficeChangePassword_WrongOldPassword(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.cleanup()
 
-	uid := seedOfficeUser(t, env, "off-wrong@test.com", "CorrectPass1", "finance", false)
-	tok := mintOfficeAccessToken(t, env, uid, &testTenantA, "finance")
+	uid := seedOfficeUser(t, env, "off-wrong@test.com", "CorrectPass1", "operations", false)
+	tok := mintOfficeAccessToken(t, env, uid, &testTenantA, "operations")
 
 	resp := post(t, env.srv.URL+"/auth/office/change-password", map[string]string{
 		"old_password": "wrong",
@@ -1066,8 +1062,8 @@ func TestOfficeChangePassword_WeakNewPassword(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.cleanup()
 
-	uid := seedOfficeUser(t, env, "weak-new@test.com", "CorrectPass1", "finance", false)
-	tok := mintOfficeAccessToken(t, env, uid, &testTenantA, "finance")
+	uid := seedOfficeUser(t, env, "weak-new@test.com", "CorrectPass1", "operations", false)
+	tok := mintOfficeAccessToken(t, env, uid, &testTenantA, "operations")
 
 	resp := post(t, env.srv.URL+"/auth/office/change-password", map[string]string{
 		"old_password": "CorrectPass1",

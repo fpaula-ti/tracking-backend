@@ -69,6 +69,27 @@ func TestRefreshToken_HappyPath_RotatesSession(t *testing.T) {
 	assert.NotNil(t, refreshRepo.created)
 }
 
+func TestRefreshToken_PlatformAdminScope(t *testing.T) {
+	raw := "refresh-platform"
+	rt := &domain.RefreshToken{
+		ID:        uuid.New(),
+		UserID:    uuid.New(),
+		TokenHash: hashToken(raw),
+		Role:      "platform_admin",
+		ExpiresAt: time.Now().Add(time.Hour),
+	}
+	refreshRepo := &refreshRepoWithToken{token: rt}
+	userRepo := &fakeUserRepoWithGet{getByID: &domain.User{ID: rt.UserID, Status: domain.UserStatusActive}}
+	issuer := &fakeIssuer{access: "plat-acc", refresh: "plat-ref", hash: "h4"}
+
+	uc := application.NewRefreshTokenUseCase(refreshRepo, userRepo, &fakePermRepo{}, issuer, noopTx{})
+	out, err := uc.Execute(context.Background(), application.RefreshTokenInput{RawToken: raw})
+	require.NoError(t, err)
+	assert.Equal(t, "plat-acc", out.AccessToken)
+	require.NotNil(t, issuer.last)
+	assert.Equal(t, "platform", issuer.last.Scope)
+}
+
 func TestLogout_WithToken_RevokesSession(t *testing.T) {
 	raw := "logout-token"
 	rtID := uuid.New()

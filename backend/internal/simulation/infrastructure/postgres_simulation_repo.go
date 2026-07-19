@@ -170,31 +170,27 @@ func (r *SimulationRepositoryPostgres) SaveResult(ctx context.Context, result *d
 		INSERT INTO route_simulation_results (
 			id, tenant_id, simulation_id,
 			km_before, km_after,
-			estimated_liters_before, estimated_liters_after,
-			estimated_liters_saved, confidence_interval_pct,
+			delta_km, confidence_floor_km, confidence_ceiling_km,
 			proposed_routes, map_comparative_data, disclaimers
 		) VALUES (
 			$1, $2, $3,
 			$4, $5,
-			$6, $7,
-			$8, $9,
-			$10::jsonb, $11::jsonb, $12::jsonb
+			$6, $7, $8,
+			$9::jsonb, $10::jsonb, $11::jsonb
 		)
 		ON CONFLICT (simulation_id) DO UPDATE SET
 			km_before = EXCLUDED.km_before,
 			km_after = EXCLUDED.km_after,
-			estimated_liters_before = EXCLUDED.estimated_liters_before,
-			estimated_liters_after = EXCLUDED.estimated_liters_after,
-			estimated_liters_saved = EXCLUDED.estimated_liters_saved,
-			confidence_interval_pct = EXCLUDED.confidence_interval_pct,
+			delta_km = EXCLUDED.delta_km,
+			confidence_floor_km = EXCLUDED.confidence_floor_km,
+			confidence_ceiling_km = EXCLUDED.confidence_ceiling_km,
 			proposed_routes = EXCLUDED.proposed_routes,
 			map_comparative_data = EXCLUDED.map_comparative_data,
 			disclaimers = EXCLUDED.disclaimers
 		RETURNING created_at
 	`, result.ID, result.TenantID, result.SimulationID,
 		result.KmBefore, result.KmAfter,
-		result.EstimatedLitersBefore, result.EstimatedLitersAfter,
-		result.EstimatedLitersSaved, result.ConfidenceIntervalPct,
+		result.DeltaKm, result.ConfidenceFloorKm, result.ConfidenceCeilingKm,
 		proposed, mapData, disclaimers)
 	return row.Scan(&result.CreatedAt)
 }
@@ -208,8 +204,7 @@ func (r *SimulationRepositoryPostgres) GetResult(ctx context.Context, tenantID, 
 		SELECT
 			id, tenant_id, simulation_id,
 			km_before, km_after,
-			estimated_liters_before, estimated_liters_after,
-			estimated_liters_saved, confidence_interval_pct,
+			delta_km, confidence_floor_km, confidence_ceiling_km,
 			proposed_routes, map_comparative_data, disclaimers,
 			proposal_pdf_internal_s3_key, proposal_pdf_factory_s3_key,
 			created_at
@@ -394,8 +389,7 @@ func scanSimulationResult(row pgxRowScanner) (*domain.SimulationResult, error) {
 	if err := row.Scan(
 		&res.ID, &res.TenantID, &res.SimulationID,
 		&res.KmBefore, &res.KmAfter,
-		&res.EstimatedLitersBefore, &res.EstimatedLitersAfter,
-		&res.EstimatedLitersSaved, &res.ConfidenceIntervalPct,
+		&res.DeltaKm, &res.ConfidenceFloorKm, &res.ConfidenceCeilingKm,
 		&proposed, &mapData, &disclaimers,
 		&internalKey, &factoryKey,
 		&res.CreatedAt,

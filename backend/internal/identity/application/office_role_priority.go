@@ -7,13 +7,11 @@ import "github.com/FlavioVilaca/tracking/internal/identity/domain"
 var officeRolePrecedence = map[string]int{
 	"platform_admin":      0,
 	"platform_operations": 1,
-	"platform_finance":    2,
-	"platform_analyst":    3,
+	"platform_analyst":    2,
 	"tenant_admin":        10,
 	"route_manager":       11,
-	"finance":             12,
-	"operations":          13,
-	"viewer":              14,
+	"operations":          12,
+	"viewer":              13,
 }
 
 func officeRoleRank(name string) int {

@@ -12,6 +12,7 @@ import (
 // UpdateRouteUseCase replaces route fields (PUT).
 type UpdateRouteUseCase struct {
 	repo    domain.RouteRepository
+	carrier domain.CarrierReader
 	vehicle domain.VehicleReader
 	driver  domain.DriverReader
 	client  domain.TenantDestinationReader
@@ -19,11 +20,12 @@ type UpdateRouteUseCase struct {
 
 func NewUpdateRouteUseCase(
 	repo domain.RouteRepository,
+	carrier domain.CarrierReader,
 	vehicle domain.VehicleReader,
 	driver domain.DriverReader,
 	client domain.TenantDestinationReader,
 ) *UpdateRouteUseCase {
-	return &UpdateRouteUseCase{repo: repo, vehicle: vehicle, driver: driver, client: client}
+	return &UpdateRouteUseCase{repo: repo, carrier: carrier, vehicle: vehicle, driver: driver, client: client}
 }
 
 type UpdateRouteInput struct {
@@ -31,9 +33,11 @@ type UpdateRouteInput struct {
 	ID              uuid.UUID
 	Name            string
 	Code            string
+	CarrierID       uuid.UUID
 	VehicleID       uuid.UUID
 	DriverID        uuid.UUID
 	ArrivalDeadline string
+	UnitCost        *float64
 }
 
 func (uc *UpdateRouteUseCase) Execute(ctx context.Context, in UpdateRouteInput) (*domain.Route, error) {
@@ -52,15 +56,23 @@ func (uc *UpdateRouteUseCase) Execute(ctx context.Context, in UpdateRouteInput) 
 	if code == "" {
 		return nil, &domain.RouteCodeRequiredError{}
 	}
-	if err := validateRouteAssignments(ctx, in.TenantID, in.VehicleID, in.DriverID,
-		uc.repo, uc.vehicle, uc.driver, uc.client); err != nil {
+	if in.CarrierID == uuid.Nil {
+		return nil, &domain.ValidationError{Field: "carrier_id", Rule: "required", Message: "carrier_id is required"}
+	}
+	if in.UnitCost != nil && *in.UnitCost < 0 {
+		return nil, &domain.ValidationError{Field: "unit_cost", Rule: "min", Message: "unit_cost must be >= 0"}
+	}
+	if err := validateRouteAssignments(ctx, in.TenantID, in.CarrierID, in.VehicleID, in.DriverID,
+		uc.repo, uc.carrier, uc.vehicle, uc.driver, uc.client); err != nil {
 		return nil, err
 	}
 	cur.Name = name
 	cur.Code = code
+	cur.CarrierID = in.CarrierID
 	cur.VehicleID = in.VehicleID
 	cur.DriverID = in.DriverID
 	cur.ArrivalDeadline = strings.TrimSpace(in.ArrivalDeadline)
+	cur.UnitCost = in.UnitCost
 	if err := uc.repo.Update(ctx, cur); err != nil {
 		return nil, err
 	}

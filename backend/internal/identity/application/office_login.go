@@ -34,7 +34,7 @@ type OfficeLoginOutput struct {
 }
 
 // OfficeLoginUseCase authenticates an office user (tenant or platform scope)
-// and issues backend-minted tokens. Coexists with Cognito via dual-issuer
+// and issues backend-minted tokens (RN-02.6).
 // JWT middleware (RN-02.6).
 type OfficeLoginUseCase struct {
 	credRepo     domain.OfficeUserCredentialsRepository

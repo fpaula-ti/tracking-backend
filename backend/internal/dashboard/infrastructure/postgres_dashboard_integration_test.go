@@ -8,11 +8,50 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 
 	dashdomain "github.com/FlavioVilaca/tracking/internal/dashboard/domain"
 	"github.com/FlavioVilaca/tracking/internal/routeexecution/testfixtures"
 )
+
+func seedExecutionMetrics(
+	t *testing.T,
+	pool *pgxpool.Pool,
+	tenantID, driverID, vehicleID, routeID uuid.UUID,
+	started time.Time,
+	usefulKm float64,
+	quality string,
+) {
+	t.Helper()
+	ctx := context.Background()
+	journeyID := uuid.New()
+	execID := uuid.New()
+	opDate := started.Format("2006-01-02")
+	_, err := pool.Exec(ctx, `
+		INSERT INTO driver_journeys (id, tenant_id, driver_id, operational_date, status, started_at, ended_at)
+		VALUES ($1,$2,$3,$4,'closed',$5,$6)
+		ON CONFLICT ON CONSTRAINT uq_driver_journeys_tenant_driver_date DO NOTHING
+	`, journeyID, tenantID, driverID, opDate, started, started.Add(time.Hour))
+	require.NoError(t, err)
+	err = pool.QueryRow(ctx, `
+		SELECT id FROM driver_journeys
+		WHERE tenant_id = $1 AND driver_id = $2 AND operational_date = $3
+	`, tenantID, driverID, opDate).Scan(&journeyID)
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `
+		INSERT INTO route_executions (
+			id, tenant_id, journey_id, route_id, operational_date, direction,
+			effective_vehicle_id, effective_driver_id, status, started_at, ended_at
+		) VALUES ($1,$2,$3,$4,$5,'outbound',$6,$7,'completed',$8,$9)
+	`, execID, tenantID, journeyID, routeID, started.Format("2006-01-02"), vehicleID, driverID, started, started.Add(time.Hour))
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `
+		INSERT INTO route_execution_gps_metrics (route_execution_id, tenant_id, useful_km, quality, algorithm_version)
+		VALUES ($1,$2,$3,$4,'1.0')
+	`, execID, tenantID, usefulKm, quality)
+	require.NoError(t, err)
+}
 
 func TestPostgresDashboardRepository_GetExecutiveSummary(t *testing.T) {
 	pool := requireSharedPool(t)
@@ -20,38 +59,19 @@ func TestPostgresDashboardRepository_GetExecutiveSummary(t *testing.T) {
 	repo := NewPostgresDashboardRepository(pool)
 
 	tenantID := testfixtures.SeedTenant(t, pool, "DashInfra", testfixtures.FreshTenantCNPJ())
-	userID := testfixtures.SeedUser(t, pool, tenantID)
 	vehicleID := testfixtures.SeedVehicle(t, pool, tenantID, testfixtures.FreshPlate("D"), 40, "active")
-	driverID := testfixtures.SeedDriver(t, pool, tenantID, userID, "active")
+	driverID := testfixtures.SeedDriver(t, pool, tenantID, testfixtures.SeedUser(t, pool, tenantID), "active")
 	routeID := testfixtures.SeedPublishedRoute(t, pool, tenantID, vehicleID, driverID)
 
-	snapID := uuid.New()
-	ps := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
-	pe := time.Date(2026, 3, 31, 0, 0, 0, 0, time.UTC)
-	_, err := pool.Exec(ctx, `
-		INSERT INTO consolidation_snapshots (
-			id, tenant_id, period_start, period_end, engine_version, inputs_hash, status, created_by, completed_at
-		) VALUES ($1,$2,$3::date,$4::date,'1.0','abc','completed',$5, now())
-	`, snapID, tenantID, ps, pe, userID)
-	require.NoError(t, err)
+	ps := time.Date(2026, 3, 15, 8, 0, 0, 0, time.UTC)
+	seedExecutionMetrics(t, pool, tenantID, driverID, vehicleID, routeID, ps, 100, "good")
 
-	_, err = pool.Exec(ctx, `
-		INSERT INTO consolidation_route_results (
-			id, tenant_id, snapshot_id, route_id, useful_km, useful_km_estimated,
-			fuel_cost_allocated, maintenance_cost_allocated, driver_cost_allocated, fixed_cost_allocated,
-			total_cost, occupancy_pct, low_reliability_flag, metrics_extra
-		) VALUES ($1,$2,$3,$4,100,false, 10,10,10,10, 40, 80.00, false, '{}'::jsonb)
-	`, uuid.New(), tenantID, snapID, routeID)
+	summary, err := repo.GetExecutiveSummary(ctx, tenantID, time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 3, 31, 0, 0, 0, 0, time.UTC), false)
 	require.NoError(t, err)
-
-	summary, err := repo.GetExecutiveSummary(ctx, tenantID, ps, pe, false)
-	require.NoError(t, err)
-	require.InDelta(t, 40.0, summary.TotalCost, 0.01)
-	require.InDelta(t, 0.4, summary.AvgCostPerKm, 0.01)
-	require.NotNil(t, summary.FleetAvgOccupancyPct)
-	require.InDelta(t, 80.0, *summary.FleetAvgOccupancyPct, 0.01)
-	require.NotNil(t, summary.ConsolidationSnapshotID)
-	require.Equal(t, snapID, *summary.ConsolidationSnapshotID)
+	require.Equal(t, 0.0, summary.TotalCost)
+	require.InDelta(t, 100.0, summary.TotalKm, 0.01)
+	require.InDelta(t, 100.0, summary.AvgKmPerRoute, 0.01)
+	require.Nil(t, summary.ConsolidationSnapshotID)
 	require.Equal(t, dashdomain.CurrencyBRL, summary.Currency)
 }
 
@@ -80,34 +100,18 @@ func TestPostgresDashboardRepository_GetTopRoutesByCost(t *testing.T) {
 	repo := NewPostgresDashboardRepository(pool)
 
 	tenantID := testfixtures.SeedTenant(t, pool, "DashTop", testfixtures.FreshTenantCNPJ())
-	userID := testfixtures.SeedUser(t, pool, tenantID)
 	vehicleID := testfixtures.SeedVehicle(t, pool, tenantID, testfixtures.FreshPlate("T"), 40, "active")
-	driverID := testfixtures.SeedDriver(t, pool, tenantID, userID, "active")
+	driverID := testfixtures.SeedDriver(t, pool, tenantID, testfixtures.SeedUser(t, pool, tenantID), "active")
 	routeID := testfixtures.SeedPublishedRoute(t, pool, tenantID, vehicleID, driverID)
 
-	snapID := uuid.New()
-	ps := time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)
-	pe := time.Date(2026, 4, 30, 0, 0, 0, 0, time.UTC)
-	_, err := pool.Exec(ctx, `
-		INSERT INTO consolidation_snapshots (
-			id, tenant_id, period_start, period_end, engine_version, inputs_hash, status, created_by, completed_at
-		) VALUES ($1,$2,$3::date,$4::date,'1.0','abc','completed',$5, now())
-	`, snapID, tenantID, ps, pe, userID)
-	require.NoError(t, err)
-	_, err = pool.Exec(ctx, `
-		INSERT INTO consolidation_route_results (
-			id, tenant_id, snapshot_id, route_id, useful_km, useful_km_estimated,
-			fuel_cost_allocated, maintenance_cost_allocated, driver_cost_allocated, fixed_cost_allocated,
-			total_cost, low_reliability_flag, metrics_extra
-		) VALUES ($1,$2,$3,$4,50,false, 5,5,5,5, 100, false, '{}'::jsonb)
-	`, uuid.New(), tenantID, snapID, routeID)
-	require.NoError(t, err)
+	started := time.Date(2026, 4, 15, 8, 0, 0, 0, time.UTC)
+	seedExecutionMetrics(t, pool, tenantID, driverID, vehicleID, routeID, started, 100, "good")
 
-	routes, err := repo.GetTopRoutesByCost(ctx, tenantID, ps, pe, 5, false)
+	routes, err := repo.GetTopRoutesByCost(ctx, tenantID, time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 4, 30, 0, 0, 0, 0, time.UTC), 5, false)
 	require.NoError(t, err)
 	require.Len(t, routes, 1)
 	require.Equal(t, 1, routes[0].Rank)
-	require.InDelta(t, 100.0, routes[0].TotalCost, 0.01)
+	require.InDelta(t, 100.0, routes[0].TotalKm, 0.01)
 }
 
 func TestPostgresDashboardRepository_GetPotentialSavingsSources(t *testing.T) {
@@ -124,13 +128,13 @@ func TestPostgresDashboardRepository_GetPotentialSavingsSources(t *testing.T) {
 	_, err := pool.Exec(ctx, `
 		INSERT INTO route_simulations (
 			id, tenant_id, name, simulation_type, input_route_ids, status, algorithm_version, created_by, created_at
-		) VALUES ($1,$2,$3,'Merge test','merge',$4::uuid[],'proposed','1.0.0',$5, '2026-05-10'::timestamptz)
+		) VALUES ($1,$2,'Merge test','merge',$3::uuid[],'proposed','1.0.0',$4, '2026-05-10'::timestamptz)
 	`, simID, tenantID, []uuid.UUID{uuid.New()}, userID)
 	require.NoError(t, err)
 	_, err = pool.Exec(ctx, `
 		INSERT INTO route_simulation_results (
-			id, tenant_id, simulation_id, km_before, km_after, estimated_liters_saved, proposed_routes, disclaimers
-		) VALUES ($1,$2,$3, 120, 80, 5, '[]'::jsonb, '["estimativa"]'::jsonb)
+			id, tenant_id, simulation_id, km_before, km_after, delta_km, proposed_routes, disclaimers
+		) VALUES ($1,$2,$3, 120, 80, 40, '[]'::jsonb, '["estimativa"]'::jsonb)
 	`, uuid.New(), tenantID, simID)
 	require.NoError(t, err)
 
@@ -138,8 +142,6 @@ func TestPostgresDashboardRepository_GetPotentialSavingsSources(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, page.Items, 1)
 	require.Contains(t, page.Items[0].AssumptionsRef, "simulation:")
-	require.NotNil(t, page.Items[0].EstimatedLitersSaved)
-	require.InDelta(t, 5.0, *page.Items[0].EstimatedLitersSaved, 0.01)
 	require.NotNil(t, page.Items[0].DeltaKm)
 	require.InDelta(t, 40.0, *page.Items[0].DeltaKm, 0.01)
 }
@@ -150,43 +152,22 @@ func TestPostgresDashboardRepository_GetExecutiveSummary_lowReliabilityFilter(t 
 	repo := NewPostgresDashboardRepository(pool)
 
 	tenantID := testfixtures.SeedTenant(t, pool, "DashLR", testfixtures.FreshTenantCNPJ())
-	userID := testfixtures.SeedUser(t, pool, tenantID)
 	vehicleID := testfixtures.SeedVehicle(t, pool, tenantID, testfixtures.FreshPlate("L"), 40, "active")
-	driverID := testfixtures.SeedDriver(t, pool, tenantID, userID, "active")
+	driverID := testfixtures.SeedDriver(t, pool, tenantID, testfixtures.SeedUser(t, pool, tenantID), "active")
 	routeReliable := testfixtures.SeedPublishedRoute(t, pool, tenantID, vehicleID, driverID)
 	routeLow := testfixtures.SeedPublishedRoute(t, pool, tenantID, vehicleID, driverID)
 
-	snapID := uuid.New()
-	ps := time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)
-	pe := time.Date(2026, 7, 31, 0, 0, 0, 0, time.UTC)
-	_, err := pool.Exec(ctx, `
-		INSERT INTO consolidation_snapshots (
-			id, tenant_id, period_start, period_end, engine_version, inputs_hash, status, created_by, completed_at
-		) VALUES ($1,$2,$3::date,$4::date,'1.0','abc','completed',$5, now())
-	`, snapID, tenantID, ps, pe, userID)
-	require.NoError(t, err)
+	ps := time.Date(2026, 7, 15, 8, 0, 0, 0, time.UTC)
+	seedExecutionMetrics(t, pool, tenantID, driverID, vehicleID, routeReliable, ps, 40, "good")
+	seedExecutionMetrics(t, pool, tenantID, driverID, vehicleID, routeLow, ps.Add(time.Minute), 100, "sparse")
 
-	insertResult := func(routeID uuid.UUID, totalCost float64, lowRel bool) {
-		t.Helper()
-		_, err := pool.Exec(ctx, `
-			INSERT INTO consolidation_route_results (
-				id, tenant_id, snapshot_id, route_id, useful_km, useful_km_estimated,
-				fuel_cost_allocated, maintenance_cost_allocated, driver_cost_allocated, fixed_cost_allocated,
-				total_cost, occupancy_pct, low_reliability_flag, metrics_extra
-			) VALUES ($1,$2,$3,$4,100,false, 10,10,10,10, $5, 50, $6, '{}'::jsonb)
-		`, uuid.New(), tenantID, snapID, routeID, totalCost, lowRel)
-		require.NoError(t, err)
-	}
-	insertResult(routeReliable, 40, false)
-	insertResult(routeLow, 100, true)
-
-	excluded, err := repo.GetExecutiveSummary(ctx, tenantID, ps, pe, false)
+	excluded, err := repo.GetExecutiveSummary(ctx, tenantID, time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 7, 31, 0, 0, 0, 0, time.UTC), false)
 	require.NoError(t, err)
-	require.InDelta(t, 40.0, excluded.TotalCost, 0.01)
+	require.InDelta(t, 40.0, excluded.TotalKm, 0.01)
 
-	included, err := repo.GetExecutiveSummary(ctx, tenantID, ps, pe, true)
+	included, err := repo.GetExecutiveSummary(ctx, tenantID, time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 7, 31, 0, 0, 0, 0, time.UTC), true)
 	require.NoError(t, err)
-	require.InDelta(t, 140.0, included.TotalCost, 0.01)
+	require.InDelta(t, 140.0, included.TotalKm, 0.01)
 }
 
 func TestPostgresDashboardRepository_GetExecutiveSummary_zeroUsefulKm(t *testing.T) {
@@ -195,33 +176,16 @@ func TestPostgresDashboardRepository_GetExecutiveSummary_zeroUsefulKm(t *testing
 	repo := NewPostgresDashboardRepository(pool)
 
 	tenantID := testfixtures.SeedTenant(t, pool, "DashZeroKm", testfixtures.FreshTenantCNPJ())
-	userID := testfixtures.SeedUser(t, pool, tenantID)
 	vehicleID := testfixtures.SeedVehicle(t, pool, tenantID, testfixtures.FreshPlate("Z"), 40, "active")
-	driverID := testfixtures.SeedDriver(t, pool, tenantID, userID, "active")
+	driverID := testfixtures.SeedDriver(t, pool, tenantID, testfixtures.SeedUser(t, pool, tenantID), "active")
 	routeID := testfixtures.SeedPublishedRoute(t, pool, tenantID, vehicleID, driverID)
 
-	snapID := uuid.New()
-	ps := time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC)
-	pe := time.Date(2026, 8, 31, 0, 0, 0, 0, time.UTC)
-	_, err := pool.Exec(ctx, `
-		INSERT INTO consolidation_snapshots (
-			id, tenant_id, period_start, period_end, engine_version, inputs_hash, status, created_by, completed_at
-		) VALUES ($1,$2,$3::date,$4::date,'1.0','abc','completed',$5, now())
-	`, snapID, tenantID, ps, pe, userID)
-	require.NoError(t, err)
-	_, err = pool.Exec(ctx, `
-		INSERT INTO consolidation_route_results (
-			id, tenant_id, snapshot_id, route_id, useful_km, useful_km_estimated,
-			fuel_cost_allocated, maintenance_cost_allocated, driver_cost_allocated, fixed_cost_allocated,
-			total_cost, low_reliability_flag, metrics_extra
-		) VALUES ($1,$2,$3,$4,0,false, 5,5,5,5, 25, false, '{}'::jsonb)
-	`, uuid.New(), tenantID, snapID, routeID)
-	require.NoError(t, err)
+	seedExecutionMetrics(t, pool, tenantID, driverID, vehicleID, routeID, time.Date(2026, 8, 15, 8, 0, 0, 0, time.UTC), 0, "good")
 
-	summary, err := repo.GetExecutiveSummary(ctx, tenantID, ps, pe, false)
+	summary, err := repo.GetExecutiveSummary(ctx, tenantID, time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 8, 31, 0, 0, 0, 0, time.UTC), false)
 	require.NoError(t, err)
-	require.InDelta(t, 25.0, summary.TotalCost, 0.01)
-	require.Equal(t, 0.0, summary.AvgCostPerKm)
+	require.Equal(t, 0.0, summary.TotalKm)
+	require.Equal(t, 0.0, summary.AvgKmPerRoute)
 }
 
 func TestPostgresDashboardRepository_GetExecutiveSummary_emptyPeriod(t *testing.T) {
@@ -234,7 +198,7 @@ func TestPostgresDashboardRepository_GetExecutiveSummary_emptyPeriod(t *testing.
 	pe := time.Date(2020, 1, 31, 0, 0, 0, 0, time.UTC)
 	summary, err := repo.GetExecutiveSummary(ctx, tenantID, ps, pe, false)
 	require.NoError(t, err)
-	require.Equal(t, 0.0, summary.TotalCost)
+	require.Equal(t, 0.0, summary.TotalKm)
 	require.Nil(t, summary.ConsolidationSnapshotID)
 }
 
@@ -244,38 +208,20 @@ func TestPostgresDashboardRepository_GetTopRoutesByCost_multipleRoutes(t *testin
 	repo := NewPostgresDashboardRepository(pool)
 
 	tenantID := testfixtures.SeedTenant(t, pool, "DashMulti", testfixtures.FreshTenantCNPJ())
-	userID := testfixtures.SeedUser(t, pool, tenantID)
 	vehicleID := testfixtures.SeedVehicle(t, pool, tenantID, testfixtures.FreshPlate("M"), 40, "active")
-	driverID := testfixtures.SeedDriver(t, pool, tenantID, userID, "active")
+	driverID := testfixtures.SeedDriver(t, pool, tenantID, testfixtures.SeedUser(t, pool, tenantID), "active")
 	routeCheap := testfixtures.SeedPublishedRoute(t, pool, tenantID, vehicleID, driverID)
 	routeExpensive := testfixtures.SeedPublishedRoute(t, pool, tenantID, vehicleID, driverID)
 
-	snapID := uuid.New()
-	ps := time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)
-	pe := time.Date(2026, 9, 30, 0, 0, 0, 0, time.UTC)
-	_, err := pool.Exec(ctx, `
-		INSERT INTO consolidation_snapshots (
-			id, tenant_id, period_start, period_end, engine_version, inputs_hash, status, created_by, completed_at
-		) VALUES ($1,$2,$3::date,$4::date,'1.0','abc','completed',$5, now())
-	`, snapID, tenantID, ps, pe, userID)
-	require.NoError(t, err)
+	started := time.Date(2026, 9, 15, 8, 0, 0, 0, time.UTC)
+	seedExecutionMetrics(t, pool, tenantID, driverID, vehicleID, routeCheap, started, 50, "good")
+	seedExecutionMetrics(t, pool, tenantID, driverID, vehicleID, routeExpensive, started.Add(2*time.Hour), 200, "good")
 
-	for routeID, cost := range map[uuid.UUID]float64{routeCheap: 50, routeExpensive: 200} {
-		_, err = pool.Exec(ctx, `
-			INSERT INTO consolidation_route_results (
-				id, tenant_id, snapshot_id, route_id, useful_km, useful_km_estimated,
-				fuel_cost_allocated, maintenance_cost_allocated, driver_cost_allocated, fixed_cost_allocated,
-				total_cost, low_reliability_flag, metrics_extra
-			) VALUES ($1,$2,$3,$4,10,false, 1,1,1,1, $5, false, '{}'::jsonb)
-		`, uuid.New(), tenantID, snapID, routeID, cost)
-		require.NoError(t, err)
-	}
-
-	routes, err := repo.GetTopRoutesByCost(ctx, tenantID, ps, pe, 5, false)
+	routes, err := repo.GetTopRoutesByCost(ctx, tenantID, time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 9, 30, 0, 0, 0, 0, time.UTC), 5, false)
 	require.NoError(t, err)
 	require.Len(t, routes, 2)
 	require.Equal(t, 1, routes[0].Rank)
-	require.InDelta(t, 200.0, routes[0].TotalCost, 0.01)
+	require.InDelta(t, 200.0, routes[0].TotalKm, 0.01)
 	require.Equal(t, 2, routes[1].Rank)
 }
 
@@ -326,13 +272,13 @@ func TestPostgresDashboardRepository_GetPotentialSavingsSources_emptyAndPaginate
 		_, err := pool.Exec(ctx, `
 			INSERT INTO route_simulations (
 				id, tenant_id, name, simulation_type, input_route_ids, status, algorithm_version, created_by, created_at
-			) VALUES ($1,$2,$3,$4,'merge',$5::uuid[],'proposed','1.0.0',$6, $7::timestamptz)
+			) VALUES ($1,$2,$3,'merge',$4::uuid[],'proposed','1.0.0',$5,$6::timestamptz)
 		`, simID, tenantID, name, []uuid.UUID{uuid.New()}, userID,
 			time.Date(2026, 10, day, 12, 0, 0, 0, time.UTC).Format(time.RFC3339))
 		require.NoError(t, err)
 		_, err = pool.Exec(ctx, `
 			INSERT INTO route_simulation_results (
-				id, tenant_id, simulation_id, estimated_liters_saved, proposed_routes, disclaimers
+				id, tenant_id, simulation_id, delta_km, proposed_routes, disclaimers
 			) VALUES ($1,$2,$3, 10, '[]'::jsonb, '[]'::jsonb)
 		`, uuid.New(), tenantID, simID)
 		require.NoError(t, err)

@@ -12,10 +12,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -95,10 +93,11 @@ func freshPlate() string {
 func seedTenant(t *testing.T, name, cnpj string) uuid.UUID {
 	t.Helper()
 	id := uuid.New()
+	slug := fmt.Sprintf("veh-%s", id.String()[:8])
 	_, err := sharedPool.Exec(context.Background(),
-		`INSERT INTO tenants (id, name, legal_name, document, email, status, timezone)
-		 VALUES ($1, $2, $2, $3, $4, 'active', 'America/Sao_Paulo')`,
-		id, name, cnpj, fmt.Sprintf("%s+%s@test.com", name, id),
+		`INSERT INTO tenants (id, name, legal_name, document, email, slug, destination_address, destination_lat, destination_lng, status, timezone, ibge_municipio_id)
+		 VALUES ($1, $2, $2, $3, $4, $5, 'Av. Paulista, 1000, São Paulo, SP', -23.5505200, -46.6333080, 'active', 'America/Sao_Paulo', 3550308)`,
+		id, name, cnpj, fmt.Sprintf("%s+%s@test.com", name, id), slug,
 	)
 	require.NoError(t, err)
 	return id
@@ -139,7 +138,8 @@ func newHarness(t *testing.T, role string) *harness {
 func newHarnessForTenant(t *testing.T, tenantID, userID uuid.UUID, role string) *harness {
 	t.Helper()
 	repo := vehicleinfra.NewRepository(sharedPool)
-	h := vehiclehandler.New(repo, sharedPermCache)
+	timelineReader := vehicleinfra.NewTimelineReader(sharedPool)
+	h := vehiclehandler.NewWithTimeline(repo, timelineReader, sharedPermCache)
 
 	r := chi.NewRouter()
 	r.Use(makeAuthMiddleware(tenantID, userID, role))
@@ -220,9 +220,25 @@ func decodeErrorCode(t *testing.T, resp *http.Response) string {
 	return code
 }
 
+func (h *harness) newVehicleBody(plate string, capacity int) map[string]any {
+	return map[string]any{
+		"carrier_id":         seedCarrier(h.t, h.tenant).String(),
+		"license_plate":      plate,
+		"passenger_capacity": capacity,
+	}
+}
+
+func seedCarrier(t *testing.T, tenantID uuid.UUID) uuid.UUID {
+	t.Helper()
+	return testfixtures.SeedCarrier(t, sharedPool, tenantID, "Vehicle Test Carrier", testfixtures.FreshCarrierCNPJ())
+}
+
 func (h *harness) createVehicle(plate string, capacity int) string {
 	h.t.Helper()
-	body := map[string]any{"license_plate": plate, "passenger_capacity": capacity}
+	carrierID := seedCarrier(h.t, h.tenant)
+	body := map[string]any{
+		"carrier_id": carrierID.String(), "license_plate": plate, "passenger_capacity": capacity,
+	}
 	resp := doJSON(h.t, http.MethodPost, h.URL("/api/v1/vehicles"), body)
 	defer resp.Body.Close()
 	require.Equalf(h.t, http.StatusCreated, resp.StatusCode, "create vehicle %s", plate)
@@ -231,11 +247,12 @@ func (h *harness) createVehicle(plate string, capacity int) string {
 
 func seedVehicleRow(t *testing.T, tenantID uuid.UUID, licensePlate string) uuid.UUID {
 	t.Helper()
+	carrierID := testfixtures.SeedCarrier(t, sharedPool, tenantID, "Seed Row Carrier", testfixtures.FreshCarrierCNPJ())
 	id := uuid.New()
 	_, err := sharedPool.Exec(context.Background(),
-		`INSERT INTO vehicles (id, tenant_id, license_plate, passenger_capacity, status)
-		 VALUES ($1, $2, $3, 10, 'active')`,
-		id, tenantID, licensePlate,
+		`INSERT INTO vehicles (id, tenant_id, carrier_id, license_plate, passenger_capacity, status)
+		 VALUES ($1, $2, $3, $4, 10, 'active')`,
+		id, tenantID, carrierID, licensePlate,
 	)
 	require.NoError(t, err)
 	return id
@@ -243,25 +260,20 @@ func seedVehicleRow(t *testing.T, tenantID uuid.UUID, licensePlate string) uuid.
 
 // ─── Create / RBAC ───────────────────────────────────────────────────────────
 
-func TestCreateVehicle_HappyPath_BootstrapHistory(t *testing.T) {
+func TestCreateVehicle_HappyPath(t *testing.T) {
 	h := newHarness(t, "tenant_admin")
 	plate := freshPlate()
+	carrierID := seedCarrier(t, h.tenant)
 
 	resp := doJSON(t, http.MethodPost, h.URL("/api/v1/vehicles"), map[string]any{
-		"license_plate": plate, "passenger_capacity": 42,
+		"carrier_id": carrierID.String(), "license_plate": plate, "passenger_capacity": 42,
 	})
 	defer resp.Body.Close()
 	require.Equal(t, http.StatusCreated, resp.StatusCode)
 
 	created := decodeData(t, resp)
-	vid := uuid.MustParse(created["id"].(string))
-
-	var n int64
-	err := sharedPool.QueryRow(context.Background(),
-		`SELECT COUNT(*) FROM vehicle_status_changes WHERE vehicle_id = $1 AND from_status IS NULL AND to_status = 'active'`,
-		vid).Scan(&n)
-	require.NoError(t, err)
-	assert.EqualValues(t, 1, n)
+	assert.Equal(t, carrierID.String(), created["carrier_id"])
+	assert.Equal(t, "active", created["status"])
 }
 
 func TestCreateVehicle_WithOptionalFields(t *testing.T) {
@@ -269,6 +281,7 @@ func TestCreateVehicle_WithOptionalFields(t *testing.T) {
 	plate := freshPlate()
 
 	resp := doJSON(t, http.MethodPost, h.URL("/api/v1/vehicles"), map[string]any{
+		"carrier_id": seedCarrier(t, h.tenant).String(),
 		"license_plate": plate, "passenger_capacity": 42,
 		"brand": "Volvo", "model": "B270R", "manufacture_year": 2019,
 		"vehicle_category": "onibus", "notes": "new asset",
@@ -283,7 +296,7 @@ func TestCreateVehicle_WithOptionalFields(t *testing.T) {
 func TestCreateVehicle_DuplicatePlateSameTenant(t *testing.T) {
 	h := newHarness(t, "tenant_admin")
 	plate := freshPlate()
-	body := map[string]any{"license_plate": plate, "passenger_capacity": 10}
+	body := h.newVehicleBody(plate, 10)
 
 	r1 := doJSON(t, http.MethodPost, h.URL("/api/v1/vehicles"), body)
 	r1.Body.Close()
@@ -304,40 +317,35 @@ func TestCreateVehicle_DuplicatePlateOtherTenantAllowed(t *testing.T) {
 	b := newHarnessForTenant(t, tenantB, userB, "tenant_admin")
 
 	plate := freshPlate()
-	body := map[string]any{"license_plate": plate, "passenger_capacity": 20}
+	bodyA := a.newVehicleBody(plate, 20)
+	bodyB := b.newVehicleBody(plate, 20)
 
-	resp1 := doJSON(t, http.MethodPost, a.URL("/api/v1/vehicles"), body)
+	resp1 := doJSON(t, http.MethodPost, a.URL("/api/v1/vehicles"), bodyA)
 	resp1.Body.Close()
 	require.Equal(t, http.StatusCreated, resp1.StatusCode)
 
-	resp2 := doJSON(t, http.MethodPost, b.URL("/api/v1/vehicles"), body)
+	resp2 := doJSON(t, http.MethodPost, b.URL("/api/v1/vehicles"), bodyB)
 	defer resp2.Body.Close()
 	require.Equal(t, http.StatusCreated, resp2.StatusCode)
 }
 
 func TestCreateVehicle_RouteManagerForbidden(t *testing.T) {
 	h := newHarness(t, "route_manager")
-	resp := doJSON(t, http.MethodPost, h.URL("/api/v1/vehicles"), map[string]any{
-		"license_plate": freshPlate(), "passenger_capacity": 10,
-	})
+	resp := doJSON(t, http.MethodPost, h.URL("/api/v1/vehicles"), h.newVehicleBody(freshPlate(), 10))
 	defer resp.Body.Close()
 	require.Equal(t, http.StatusForbidden, resp.StatusCode)
 }
 
-func TestCreateVehicle_FinanceForbidden(t *testing.T) {
-	h := newHarness(t, "finance")
-	resp := doJSON(t, http.MethodPost, h.URL("/api/v1/vehicles"), map[string]any{
-		"license_plate": freshPlate(), "passenger_capacity": 10,
-	})
+func TestCreateVehicle_OperationsAllowed(t *testing.T) {
+	h := newHarness(t, "operations")
+	resp := doJSON(t, http.MethodPost, h.URL("/api/v1/vehicles"), h.newVehicleBody(freshPlate(), 10))
 	defer resp.Body.Close()
-	require.Equal(t, http.StatusForbidden, resp.StatusCode)
+	require.Equal(t, http.StatusCreated, resp.StatusCode)
 }
 
 func TestCreateVehicle_ViewerRBAC_Forbidden(t *testing.T) {
 	h := newHarness(t, "viewer")
-	resp := doJSON(t, http.MethodPost, h.URL("/api/v1/vehicles"), map[string]any{
-		"license_plate": freshPlate(), "passenger_capacity": 10,
-	})
+	resp := doJSON(t, http.MethodPost, h.URL("/api/v1/vehicles"), h.newVehicleBody(freshPlate(), 10))
 	defer resp.Body.Close()
 	require.Equal(t, http.StatusForbidden, resp.StatusCode)
 	assert.Equal(t, "FORBIDDEN", decodeErrorCode(t, resp))
@@ -345,9 +353,7 @@ func TestCreateVehicle_ViewerRBAC_Forbidden(t *testing.T) {
 
 func TestCreateVehicle_RouteManagerRBAC_Forbidden(t *testing.T) {
 	h := newHarness(t, "route_manager")
-	resp := doJSON(t, http.MethodPost, h.URL("/api/v1/vehicles"), map[string]any{
-		"license_plate": freshPlate(), "passenger_capacity": 10,
-	})
+	resp := doJSON(t, http.MethodPost, h.URL("/api/v1/vehicles"), h.newVehicleBody(freshPlate(), 10))
 	defer resp.Body.Close()
 	require.Equal(t, http.StatusForbidden, resp.StatusCode)
 	assert.Equal(t, "FORBIDDEN", decodeErrorCode(t, resp))
@@ -356,7 +362,7 @@ func TestCreateVehicle_RouteManagerRBAC_Forbidden(t *testing.T) {
 func TestInvalidPlate(t *testing.T) {
 	h := newHarness(t, "tenant_admin")
 	resp := doJSON(t, http.MethodPost, h.URL("/api/v1/vehicles"), map[string]any{
-		"license_plate": "INVALID", "passenger_capacity": 10,
+		"carrier_id": seedCarrier(t, h.tenant).String(), "license_plate": "INVALID", "passenger_capacity": 10,
 	})
 	defer resp.Body.Close()
 	require.Equal(t, http.StatusBadRequest, resp.StatusCode)
@@ -440,6 +446,7 @@ func TestListVehicles_SearchByInternalCode(t *testing.T) {
 	code := "VAN-" + freshPlate()[3:]
 	plate := freshPlate()
 	resp := doJSON(t, http.MethodPost, h.URL("/api/v1/vehicles"), map[string]any{
+		"carrier_id": seedCarrier(t, h.tenant).String(),
 		"license_plate": plate, "passenger_capacity": 12, "internal_code": code,
 	})
 	require.Equal(t, http.StatusCreated, resp.StatusCode)
@@ -464,7 +471,7 @@ func TestGetVehicle_HappyPath(t *testing.T) {
 	data := decodeData(t, resp)
 	assert.Equal(t, id, data["id"])
 	assert.Equal(t, float64(20), data["passenger_capacity"])
-	assert.Equal(t, false, data["has_active_fixed_costs"])
+	assert.NotEmpty(t, data["carrier_id"])
 }
 
 func TestGetVehicle_NotFound_404(t *testing.T) {
@@ -486,6 +493,7 @@ func TestUpdateVehicle_HappyPath(t *testing.T) {
 	id := h.createVehicle(freshPlate(), 10)
 
 	resp := doJSON(t, http.MethodPut, h.URL("/api/v1/vehicles/"+id), map[string]any{
+		"carrier_id":         seedCarrier(t, h.tenant).String(),
 		"license_plate":      freshPlate(),
 		"passenger_capacity": 25,
 		"internal_code":      "BUS-01",
@@ -510,7 +518,7 @@ func TestUpdateVehicle_InvalidPlate_400(t *testing.T) {
 	id := h.createVehicle(freshPlate(), 10)
 
 	resp := doJSON(t, http.MethodPut, h.URL("/api/v1/vehicles/"+id), map[string]any{
-		"license_plate": "!!!", "passenger_capacity": 10,
+		"carrier_id": seedCarrier(t, h.tenant).String(), "license_plate": "!!!", "passenger_capacity": 10,
 	})
 	defer resp.Body.Close()
 	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
@@ -524,7 +532,7 @@ func TestUpdateVehicle_DuplicatePlate_409(t *testing.T) {
 	id2 := h.createVehicle(plate2, 10)
 
 	resp := doJSON(t, http.MethodPut, h.URL("/api/v1/vehicles/"+id2), map[string]any{
-		"license_plate": plate1, "passenger_capacity": 10,
+		"carrier_id": seedCarrier(t, h.tenant).String(), "license_plate": plate1, "passenger_capacity": 10,
 	})
 	defer resp.Body.Close()
 	require.Equal(t, http.StatusConflict, resp.StatusCode)
@@ -532,55 +540,88 @@ func TestUpdateVehicle_DuplicatePlate_409(t *testing.T) {
 	_ = id1
 }
 
+
+// ─── Create validation / carrier ─────────────────────────────────────────────
+
+func TestUpdateVehicle_MissingCarrier_400(t *testing.T) {
+	h := newHarness(t, "tenant_admin")
+	id := h.createVehicle(freshPlate(), 10)
+	resp := doJSON(t, http.MethodPut, h.URL("/api/v1/vehicles/"+id), map[string]any{
+		"license_plate": freshPlate(), "passenger_capacity": 10,
+	})
+	defer resp.Body.Close()
+	require.Equal(t, http.StatusBadRequest, resp.StatusCode)
+}
+
+func TestCreateVehicle_InactiveCarrierWarning(t *testing.T) {
+	h := newHarness(t, "tenant_admin")
+	carrierID := seedCarrier(t, h.tenant)
+	_, err := sharedPool.Exec(context.Background(), `UPDATE carriers SET status = 'inactive' WHERE id = $1`, carrierID)
+	require.NoError(t, err)
+
+	resp := doJSON(t, http.MethodPost, h.URL("/api/v1/vehicles"), map[string]any{
+		"carrier_id": carrierID.String(), "license_plate": freshPlate(), "passenger_capacity": 10,
+	})
+	defer resp.Body.Close()
+	require.Equal(t, http.StatusCreated, resp.StatusCode)
+	data := decodeData(t, resp)
+	warnings, ok := data["warnings"].([]any)
+	require.True(t, ok)
+	assert.Contains(t, warnings, "carrier_inactive")
+}
+
+func TestCreateVehicle_MissingCarrier_400(t *testing.T) {
+	h := newHarness(t, "tenant_admin")
+	resp := doJSON(t, http.MethodPost, h.URL("/api/v1/vehicles"), map[string]any{
+		"license_plate": freshPlate(), "passenger_capacity": 10,
+	})
+	defer resp.Body.Close()
+	require.Equal(t, http.StatusBadRequest, resp.StatusCode)
+}
+
+func TestCreateVehicle_UnknownCarrier_404(t *testing.T) {
+	h := newHarness(t, "tenant_admin")
+	resp := doJSON(t, http.MethodPost, h.URL("/api/v1/vehicles"), map[string]any{
+		"carrier_id": uuid.New().String(), "license_plate": freshPlate(), "passenger_capacity": 10,
+	})
+	defer resp.Body.Close()
+	require.Equal(t, http.StatusNotFound, resp.StatusCode)
+}
+
 // ─── Status patch ────────────────────────────────────────────────────────────
 
-func TestPatchVehicleStatus_Maintenance(t *testing.T) {
+func TestPatchVehicleStatus_Inactive(t *testing.T) {
 	h := newHarness(t, "tenant_admin")
 	id := h.createVehicle(freshPlate(), 15)
 
 	pr := doJSON(t, http.MethodPatch, h.URL("/api/v1/vehicles/"+id+"/status"),
-		map[string]any{"status": "maintenance", "reason": "revisão", "notes": "oficina central"})
+		map[string]any{"status": "inactive"})
 	defer pr.Body.Close()
 	require.Equal(t, http.StatusOK, pr.StatusCode)
 
-	vid := uuid.MustParse(id)
-	var n int64
-	err := sharedPool.QueryRow(context.Background(),
-		`SELECT COUNT(*) FROM vehicle_status_changes WHERE vehicle_id = $1`, vid).Scan(&n)
-	require.NoError(t, err)
-	assert.EqualValues(t, 2, n)
+	data := decodeData(t, pr)
+	vehicle := data["vehicle"].(map[string]any)
+	assert.Equal(t, "inactive", vehicle["status"])
 }
 
 func TestPatchVehicleStatus_NoOpSameStatus(t *testing.T) {
 	h := newHarness(t, "tenant_admin")
 	id := h.createVehicle(freshPlate(), 8)
-	vid := uuid.MustParse(id)
 
 	pr := doJSON(t, http.MethodPatch, h.URL("/api/v1/vehicles/"+id+"/status"),
 		map[string]any{"status": "active"})
 	defer pr.Body.Close()
 	require.Equal(t, http.StatusOK, pr.StatusCode)
-
-	var n int64
-	err := sharedPool.QueryRow(context.Background(),
-		`SELECT COUNT(*) FROM vehicle_status_changes WHERE vehicle_id = $1`, vid).Scan(&n)
-	require.NoError(t, err)
-	assert.EqualValues(t, 1, n)
 }
 
-func TestInvalidStatusTransition(t *testing.T) {
+func TestPatchVehicleStatus_InvalidStatus_400(t *testing.T) {
 	h := newHarness(t, "tenant_admin")
 	id := h.createVehicle(freshPlate(), 5)
 
-	p1 := doJSON(t, http.MethodPatch, h.URL("/api/v1/vehicles/"+id+"/status"),
-		map[string]any{"status": "inactive"})
-	p1.Body.Close()
-	require.Equal(t, http.StatusOK, p1.StatusCode)
-
-	p2 := doJSON(t, http.MethodPatch, h.URL("/api/v1/vehicles/"+id+"/status"),
+	resp := doJSON(t, http.MethodPatch, h.URL("/api/v1/vehicles/"+id+"/status"),
 		map[string]any{"status": "maintenance"})
-	defer p2.Body.Close()
-	require.Equal(t, http.StatusUnprocessableEntity, p2.StatusCode)
+	defer resp.Body.Close()
+	require.Equal(t, http.StatusBadRequest, resp.StatusCode)
 }
 
 func TestPatchVehicleStatus_InactiveAndReactivate(t *testing.T) {
@@ -588,28 +629,26 @@ func TestPatchVehicleStatus_InactiveAndReactivate(t *testing.T) {
 	id := h.createVehicle(freshPlate(), 10)
 
 	inactive := doJSON(t, http.MethodPatch, h.URL("/api/v1/vehicles/"+id+"/status"),
-		map[string]any{"status": "inactive", "reason": "venda"})
+		map[string]any{"status": "inactive"})
 	inactive.Body.Close()
 	require.Equal(t, http.StatusOK, inactive.StatusCode)
 
 	active := doJSON(t, http.MethodPatch, h.URL("/api/v1/vehicles/"+id+"/status"),
-		map[string]any{"status": "active", "reason": "retorno frota"})
+		map[string]any{"status": "active"})
 	active.Body.Close()
 	require.Equal(t, http.StatusOK, active.StatusCode)
 
-	hist := doJSON(t, http.MethodGet, h.URL("/api/v1/vehicles/"+id+"/status-history?page=1&per_page=20"), nil)
-	defer hist.Body.Close()
-	require.Equal(t, http.StatusOK, hist.StatusCode)
-	items, pag := decodePaginatedBody(t, hist)
-	require.GreaterOrEqual(t, pag["total"], float64(3))
-	require.NotEmpty(t, items)
+	get := doJSON(t, http.MethodGet, h.URL("/api/v1/vehicles/"+id), nil)
+	defer get.Body.Close()
+	require.Equal(t, http.StatusOK, get.StatusCode)
+	assert.Equal(t, "active", decodeData(t, get)["status"])
 }
 
 func TestPatchVehicleStatus_OperationsRole(t *testing.T) {
 	h := newHarness(t, "operations")
 	vid := seedVehicleRow(t, h.tenant, freshPlate())
 	resp := doJSON(t, http.MethodPatch, h.URL("/api/v1/vehicles/"+vid.String()+"/status"),
-		map[string]any{"status": "maintenance", "reason": "pneu"})
+		map[string]any{"status": "inactive"})
 	defer resp.Body.Close()
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 }
@@ -618,7 +657,7 @@ func TestPatchVehicleStatus_ViewerForbidden(t *testing.T) {
 	h := newHarness(t, "viewer")
 	vid := seedVehicleRow(t, h.tenant, freshPlate())
 	resp := doJSON(t, http.MethodPatch, h.URL("/api/v1/vehicles/"+vid.String()+"/status"),
-		map[string]any{"status": "maintenance"})
+		map[string]any{"status": "inactive"})
 	defer resp.Body.Close()
 	require.Equal(t, http.StatusForbidden, resp.StatusCode)
 }
@@ -639,346 +678,9 @@ func TestPatchVehicleStatus_RouteManagerForbidden(t *testing.T) {
 	h := newHarness(t, "route_manager")
 	vid := seedVehicleRow(t, h.tenant, freshPlate())
 	resp := doJSON(t, http.MethodPatch, h.URL("/api/v1/vehicles/"+vid.String()+"/status"),
-		map[string]any{"status": "maintenance", "reason": "teste"})
+		map[string]any{"status": "inactive"})
 	defer resp.Body.Close()
 	require.Equal(t, http.StatusForbidden, resp.StatusCode)
-}
-
-// ─── Fixed costs ─────────────────────────────────────────────────────────────
-
-func TestFixedCostLifecycle(t *testing.T) {
-	h := newHarness(t, "tenant_admin")
-	id := h.createVehicle(freshPlate(), 12)
-
-	fcBody := map[string]any{
-		"category":       "insurance",
-		"amount":         "1500.00",
-		"periodicity":    "yearly",
-		"effective_from": time.Now().UTC().Format("2006-01-02"),
-	}
-	fr := doJSON(t, http.MethodPost, h.URL("/api/v1/vehicles/"+id+"/fixed-costs"), fcBody)
-	defer fr.Body.Close()
-	require.Equal(t, http.StatusCreated, fr.StatusCode)
-	fc := decodeData(t, fr)
-	cid := fc["id"].(string)
-	assert.Equal(t, h.user.String(), fc["created_by"].(string))
-
-	gv := doJSON(t, http.MethodGet, h.URL("/api/v1/vehicles/"+id), nil)
-	defer gv.Body.Close()
-	require.Equal(t, http.StatusOK, gv.StatusCode)
-	assert.Equal(t, true, decodeData(t, gv)["has_active_fixed_costs"])
-
-	del := doJSON(t, http.MethodDelete, h.URL("/api/v1/vehicles/"+id+"/fixed-costs/"+cid), nil)
-	defer del.Body.Close()
-	require.Equal(t, http.StatusOK, del.StatusCode)
-
-	del2 := doJSON(t, http.MethodDelete, h.URL("/api/v1/vehicles/"+id+"/fixed-costs/"+cid), nil)
-	defer del2.Body.Close()
-	require.Equal(t, http.StatusConflict, del2.StatusCode)
-}
-
-func TestListFixedCosts_HappyPath(t *testing.T) {
-	h := newHarness(t, "tenant_admin")
-	id := h.createVehicle(freshPlate(), 12)
-
-	create := doJSON(t, http.MethodPost, h.URL("/api/v1/vehicles/"+id+"/fixed-costs"), map[string]any{
-		"category": "insurance", "amount": "100.00", "periodicity": "monthly",
-		"effective_from": time.Now().UTC().Format("2006-01-02"),
-	})
-	create.Body.Close()
-	require.Equal(t, http.StatusCreated, create.StatusCode)
-
-	resp := doJSON(t, http.MethodGet, h.URL("/api/v1/vehicles/"+id+"/fixed-costs"), nil)
-	defer resp.Body.Close()
-	require.Equal(t, http.StatusOK, resp.StatusCode)
-	arr := decodeDataList(t, resp)
-	assert.Len(t, arr, 1)
-}
-
-func TestGetFixedCost_HappyPath(t *testing.T) {
-	h := newHarness(t, "tenant_admin")
-	id := h.createVehicle(freshPlate(), 12)
-
-	cr := doJSON(t, http.MethodPost, h.URL("/api/v1/vehicles/"+id+"/fixed-costs"), map[string]any{
-		"category": "ipva", "amount": "500.00", "periodicity": "yearly",
-		"effective_from": time.Now().UTC().Format("2006-01-02"),
-	})
-	require.Equal(t, http.StatusCreated, cr.StatusCode)
-	cid := decodeData(t, cr)["id"].(string)
-	cr.Body.Close()
-
-	resp := doJSON(t, http.MethodGet, h.URL("/api/v1/vehicles/"+id+"/fixed-costs/"+cid), nil)
-	defer resp.Body.Close()
-	require.Equal(t, http.StatusOK, resp.StatusCode)
-	data := decodeData(t, resp)
-	assert.Equal(t, cid, data["id"])
-	assert.Equal(t, "ipva", data["category"])
-}
-
-func TestUpdateFixedCost_HappyPath(t *testing.T) {
-	h := newHarness(t, "tenant_admin")
-	id := h.createVehicle(freshPlate(), 12)
-
-	cr := doJSON(t, http.MethodPost, h.URL("/api/v1/vehicles/"+id+"/fixed-costs"), map[string]any{
-		"category": "insurance", "amount": "100.00", "periodicity": "monthly",
-		"effective_from": time.Now().UTC().Format("2006-01-02"),
-	})
-	cid := decodeData(t, cr)["id"].(string)
-	cr.Body.Close()
-
-	resp := doJSON(t, http.MethodPut, h.URL("/api/v1/vehicles/"+id+"/fixed-costs/"+cid), map[string]any{
-		"category": "insurance", "amount": "150.00", "periodicity": "monthly",
-		"effective_from": time.Now().UTC().Format("2006-01-02"),
-		"description":    "updated",
-	})
-	defer resp.Body.Close()
-	require.Equal(t, http.StatusOK, resp.StatusCode)
-	assert.Equal(t, "150.00", decodeData(t, resp)["amount"])
-}
-
-func TestGetFixedCost_NotFound_404(t *testing.T) {
-	h := newHarness(t, "tenant_admin")
-	id := h.createVehicle(freshPlate(), 10)
-	resp := doJSON(t, http.MethodGet, h.URL("/api/v1/vehicles/"+id+"/fixed-costs/"+uuid.New().String()), nil)
-	defer resp.Body.Close()
-	assert.Equal(t, http.StatusNotFound, resp.StatusCode)
-}
-
-func TestGetFixedCost_WrongVehicleID_404(t *testing.T) {
-	h := newHarness(t, "tenant_admin")
-	id1 := h.createVehicle(freshPlate(), 10)
-	id2 := h.createVehicle(freshPlate(), 10)
-
-	cr := doJSON(t, http.MethodPost, h.URL("/api/v1/vehicles/"+id1+"/fixed-costs"), map[string]any{
-		"category": "insurance", "amount": "100.00", "periodicity": "monthly",
-		"effective_from": time.Now().UTC().Format("2006-01-02"),
-	})
-	require.Equal(t, http.StatusCreated, cr.StatusCode)
-	cid := decodeData(t, cr)["id"].(string)
-	cr.Body.Close()
-
-	resp := doJSON(t, http.MethodGet, h.URL("/api/v1/vehicles/"+id2+"/fixed-costs/"+cid), nil)
-	defer resp.Body.Close()
-	assert.Equal(t, http.StatusNotFound, resp.StatusCode)
-}
-
-func TestCreateFixedCost_ValidationErrors_400(t *testing.T) {
-	h := newHarness(t, "tenant_admin")
-	id := h.createVehicle(freshPlate(), 10)
-	base := h.URL("/api/v1/vehicles/" + id + "/fixed-costs")
-
-	missing := doJSON(t, http.MethodPost, base, map[string]any{
-		"category": "insurance", "amount": "100.00", "periodicity": "monthly",
-	})
-	missing.Body.Close()
-	require.Equal(t, http.StatusBadRequest, missing.StatusCode)
-
-	badDate := doJSON(t, http.MethodPost, base, map[string]any{
-		"category": "insurance", "amount": "100.00", "periodicity": "monthly",
-		"effective_from": "not-a-date",
-	})
-	badDate.Body.Close()
-	require.Equal(t, http.StatusBadRequest, badDate.StatusCode)
-
-	req, err := http.NewRequest(http.MethodPost, base, bytes.NewReader([]byte("{")))
-	require.NoError(t, err)
-	req.Header.Set("Content-Type", "application/json")
-	invalidJSON, err := http.DefaultClient.Do(req)
-	require.NoError(t, err)
-	invalidJSON.Body.Close()
-	require.Equal(t, http.StatusBadRequest, invalidJSON.StatusCode)
-}
-
-func TestCreateFixedCost_VehicleNotFound_404(t *testing.T) {
-	h := newHarness(t, "tenant_admin")
-	resp := doJSON(t, http.MethodPost, h.URL("/api/v1/vehicles/"+uuid.New().String()+"/fixed-costs"), map[string]any{
-		"category": "insurance", "amount": "100.00", "periodicity": "monthly",
-		"effective_from": time.Now().UTC().Format("2006-01-02"),
-	})
-	defer resp.Body.Close()
-	assert.Equal(t, http.StatusNotFound, resp.StatusCode)
-}
-
-func TestUpdateFixedCost_InvalidEffectiveFrom_400(t *testing.T) {
-	h := newHarness(t, "tenant_admin")
-	id := h.createVehicle(freshPlate(), 12)
-
-	cr := doJSON(t, http.MethodPost, h.URL("/api/v1/vehicles/"+id+"/fixed-costs"), map[string]any{
-		"category": "insurance", "amount": "100.00", "periodicity": "monthly",
-		"effective_from": time.Now().UTC().Format("2006-01-02"),
-	})
-	cid := decodeData(t, cr)["id"].(string)
-	cr.Body.Close()
-
-	resp := doJSON(t, http.MethodPut, h.URL("/api/v1/vehicles/"+id+"/fixed-costs/"+cid), map[string]any{
-		"category": "insurance", "amount": "150.00", "periodicity": "monthly",
-		"effective_from": "bad-date",
-	})
-	resp.Body.Close()
-	require.Equal(t, http.StatusBadRequest, resp.StatusCode)
-}
-
-func TestUpdateFixedCost_InvalidCategory_400(t *testing.T) {
-	h := newHarness(t, "tenant_admin")
-	id := h.createVehicle(freshPlate(), 12)
-
-	cr := doJSON(t, http.MethodPost, h.URL("/api/v1/vehicles/"+id+"/fixed-costs"), map[string]any{
-		"category": "insurance", "amount": "100.00", "periodicity": "monthly",
-		"effective_from": time.Now().UTC().Format("2006-01-02"),
-	})
-	cid := decodeData(t, cr)["id"].(string)
-	cr.Body.Close()
-
-	resp := doJSON(t, http.MethodPut, h.URL("/api/v1/vehicles/"+id+"/fixed-costs/"+cid), map[string]any{
-		"category": "nope", "amount": "150.00", "periodicity": "monthly",
-		"effective_from": time.Now().UTC().Format("2006-01-02"),
-	})
-	defer resp.Body.Close()
-	require.Equal(t, http.StatusBadRequest, resp.StatusCode)
-}
-
-func TestUpdateFixedCost_TerminatedImmutable_422(t *testing.T) {
-	h := newHarness(t, "tenant_admin")
-	id := h.createVehicle(freshPlate(), 12)
-
-	cr := doJSON(t, http.MethodPost, h.URL("/api/v1/vehicles/"+id+"/fixed-costs"), map[string]any{
-		"category": "insurance", "amount": "100.00", "periodicity": "monthly",
-		"effective_from": time.Now().UTC().Format("2006-01-02"),
-	})
-	cid := decodeData(t, cr)["id"].(string)
-	cr.Body.Close()
-
-	del := doJSON(t, http.MethodDelete, h.URL("/api/v1/vehicles/"+id+"/fixed-costs/"+cid), nil)
-	del.Body.Close()
-	require.Equal(t, http.StatusOK, del.StatusCode)
-
-	resp := doJSON(t, http.MethodPut, h.URL("/api/v1/vehicles/"+id+"/fixed-costs/"+cid), map[string]any{
-		"category": "insurance", "amount": "150.00", "periodicity": "monthly",
-		"effective_from": time.Now().UTC().Format("2006-01-02"),
-	})
-	defer resp.Body.Close()
-	require.Equal(t, http.StatusUnprocessableEntity, resp.StatusCode)
-	assert.Equal(t, "FIXED_COST_IMMUTABLE", decodeErrorCode(t, resp))
-}
-
-func TestUpdateFixedCost_WrongVehicleID_404(t *testing.T) {
-	h := newHarness(t, "tenant_admin")
-	id1 := h.createVehicle(freshPlate(), 12)
-	id2 := h.createVehicle(freshPlate(), 12)
-
-	cr := doJSON(t, http.MethodPost, h.URL("/api/v1/vehicles/"+id1+"/fixed-costs"), map[string]any{
-		"category": "insurance", "amount": "100.00", "periodicity": "monthly",
-		"effective_from": time.Now().UTC().Format("2006-01-02"),
-	})
-	cid := decodeData(t, cr)["id"].(string)
-	cr.Body.Close()
-
-	resp := doJSON(t, http.MethodPut, h.URL("/api/v1/vehicles/"+id2+"/fixed-costs/"+cid), map[string]any{
-		"category": "insurance", "amount": "150.00", "periodicity": "monthly",
-		"effective_from": time.Now().UTC().Format("2006-01-02"),
-	})
-	resp.Body.Close()
-	require.Equal(t, http.StatusNotFound, resp.StatusCode)
-}
-
-func TestListFixedCosts_ActiveOnlyFilter(t *testing.T) {
-	h := newHarness(t, "tenant_admin")
-	id := h.createVehicle(freshPlate(), 12)
-
-	create := func(cat string) string {
-		cr := doJSON(t, http.MethodPost, h.URL("/api/v1/vehicles/"+id+"/fixed-costs"), map[string]any{
-			"category": cat, "amount": "100.00", "periodicity": "monthly",
-			"effective_from": time.Now().UTC().Format("2006-01-02"),
-		})
-		require.Equal(t, http.StatusCreated, cr.StatusCode)
-		cid := decodeData(t, cr)["id"].(string)
-		cr.Body.Close()
-		return cid
-	}
-
-	activeID := create("insurance")
-	terminatedID := create("ipva")
-	del := doJSON(t, http.MethodDelete, h.URL("/api/v1/vehicles/"+id+"/fixed-costs/"+terminatedID), nil)
-	del.Body.Close()
-	require.Equal(t, http.StatusOK, del.StatusCode)
-
-	all := doJSON(t, http.MethodGet, h.URL("/api/v1/vehicles/"+id+"/fixed-costs"), nil)
-	defer all.Body.Close()
-	require.Equal(t, http.StatusOK, all.StatusCode)
-	assert.Len(t, decodeDataList(t, all), 2)
-
-	active := doJSON(t, http.MethodGet, h.URL("/api/v1/vehicles/"+id+"/fixed-costs?active_only=true"), nil)
-	defer active.Body.Close()
-	require.Equal(t, http.StatusOK, active.StatusCode)
-	arr := decodeDataList(t, active)
-	require.Len(t, arr, 1)
-	assert.Equal(t, activeID, arr[0].(map[string]any)["id"])
-}
-
-func TestTerminateFixedCost_NotFound_404(t *testing.T) {
-	h := newHarness(t, "tenant_admin")
-	id := h.createVehicle(freshPlate(), 12)
-	resp := doJSON(t, http.MethodDelete, h.URL("/api/v1/vehicles/"+id+"/fixed-costs/"+uuid.New().String()), nil)
-	defer resp.Body.Close()
-	assert.Equal(t, http.StatusNotFound, resp.StatusCode)
-}
-
-func TestListFixedCosts_RouteManagerForbidden(t *testing.T) {
-	h := newHarness(t, "route_manager")
-	vid := seedVehicleRow(t, h.tenant, freshPlate())
-	resp := doJSON(t, http.MethodGet, h.URL("/api/v1/vehicles/"+vid.String()+"/fixed-costs"), nil)
-	defer resp.Body.Close()
-	require.Equal(t, http.StatusForbidden, resp.StatusCode)
-}
-
-// ─── Status history / DB trigger ─────────────────────────────────────────────
-
-func TestListStatusHistory_DateRangeFilters(t *testing.T) {
-	h := newHarness(t, "tenant_admin")
-	id := h.createVehicle(freshPlate(), 10)
-
-	badFrom := doJSON(t, http.MethodGet, h.URL("/api/v1/vehicles/"+id+"/status-history?from=not-a-date"), nil)
-	badFrom.Body.Close()
-	require.Equal(t, http.StatusBadRequest, badFrom.StatusCode)
-
-	badTo := doJSON(t, http.MethodGet, h.URL("/api/v1/vehicles/"+id+"/status-history?to=2026/01/01"), nil)
-	badTo.Body.Close()
-	require.Equal(t, http.StatusBadRequest, badTo.StatusCode)
-
-	future := time.Now().UTC().AddDate(50, 0, 0).Format("2006-01-02")
-	respEmpty := doJSON(t, http.MethodGet, h.URL("/api/v1/vehicles/"+id+"/status-history?from="+future+"&page=1&per_page=20"), nil)
-	defer respEmpty.Body.Close()
-	require.Equal(t, http.StatusOK, respEmpty.StatusCode)
-	var emptyPage map[string]any
-	require.NoError(t, json.NewDecoder(respEmpty.Body).Decode(&emptyPage))
-	pagE := emptyPage["pagination"].(map[string]any)
-	require.Equal(t, float64(0), pagE["total"])
-
-	past := "2000-01-01"
-	respAll := doJSON(t, http.MethodGet, h.URL("/api/v1/vehicles/"+id+"/status-history?from="+past+"&to=2099-12-31&page=1&per_page=20"), nil)
-	defer respAll.Body.Close()
-	require.Equal(t, http.StatusOK, respAll.StatusCode)
-	var allPage map[string]any
-	require.NoError(t, json.NewDecoder(respAll.Body).Decode(&allPage))
-	pagA := allPage["pagination"].(map[string]any)
-	require.GreaterOrEqual(t, pagA["total"], float64(1))
-}
-
-func TestVehicleStatusChanges_AppendOnlyTriggerRejectsUpdate(t *testing.T) {
-	h := newHarness(t, "tenant_admin")
-	id := h.createVehicle(freshPlate(), 11)
-	vid := uuid.MustParse(id)
-
-	var hid uuid.UUID
-	err := sharedPool.QueryRow(context.Background(),
-		`SELECT id FROM vehicle_status_changes WHERE vehicle_id = $1 LIMIT 1`, vid).Scan(&hid)
-	require.NoError(t, err)
-
-	_, err = sharedPool.Exec(context.Background(),
-		`UPDATE vehicle_status_changes SET reason = $1 WHERE id = $2`, "should-fail", hid)
-	require.Error(t, err)
-	require.True(t, strings.Contains(err.Error(), "append-only") || strings.Contains(err.Error(), "RN-05.12"),
-		"expected append-only violation, got: %v", err)
 }
 
 // ─── Repository edge cases (infrastructure coverage) ───────────────────────────
@@ -1005,43 +707,66 @@ func TestRepository_ListClampsPaginationDefaults(t *testing.T) {
 	assert.GreaterOrEqual(t, totalHigh, 1)
 }
 
-func TestRepository_UpdateFixedCost_TerminatedReturnsImmutable(t *testing.T) {
+func TestRepository_GetCarrierInTenant(t *testing.T) {
 	h := newHarness(t, "tenant_admin")
-	id := h.createVehicle(freshPlate(), 12)
-	vid := uuid.MustParse(id)
+	carrierID := seedCarrier(t, h.tenant)
 	repo := vehicleinfra.NewRepository(sharedPool)
 
-	cr := doJSON(t, http.MethodPost, h.URL("/api/v1/vehicles/"+id+"/fixed-costs"), map[string]any{
-		"category": "insurance", "amount": "100.00", "periodicity": "monthly",
-		"effective_from": time.Now().UTC().Format("2006-01-02"),
-	})
-	cid := uuid.MustParse(decodeData(t, cr)["id"].(string))
-	cr.Body.Close()
-
-	del := doJSON(t, http.MethodDelete, h.URL("/api/v1/vehicles/"+id+"/fixed-costs/"+cid.String()), nil)
-	del.Body.Close()
-	require.Equal(t, http.StatusOK, del.StatusCode)
-
-	fc, err := repo.GetFixedCostByID(context.Background(), h.tenant, cid)
+	status, err := repo.GetCarrierInTenant(context.Background(), h.tenant, carrierID)
 	require.NoError(t, err)
-	require.NotNil(t, fc.EffectiveUntil)
+	assert.Equal(t, "active", status)
 
-	err = repo.UpdateFixedCost(context.Background(), &vehicledomain.VehicleFixedCost{
-		ID: cid, TenantID: h.tenant, VehicleID: vid,
-		Category: vehicledomain.FixedCostInsurance, Amount: "200.00",
-		Periodicity: vehicledomain.FixedCostMonthly, EffectiveFrom: time.Now().UTC(),
-	})
+	_, err = repo.GetCarrierInTenant(context.Background(), h.tenant, uuid.New())
 	require.Error(t, err)
-	var imm *vehicledomain.FixedCostImmutableError
-	assert.ErrorAs(t, err, &imm)
+	var cnf *vehicledomain.CarrierNotFoundError
+	assert.ErrorAs(t, err, &cnf)
 }
 
-func TestRepository_TerminateFixedCost_NotFound(t *testing.T) {
+func TestGetVehicleTimeline_NotFoundVehicle(t *testing.T) {
 	h := newHarness(t, "tenant_admin")
+	resp := doJSON(t, http.MethodGet, h.URL("/api/v1/vehicles/"+uuid.New().String()+"/timeline?page=1&per_page=10"), nil)
+	defer resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+}
+
+func TestGetVehicleTimeline_InvalidFrom_400(t *testing.T) {
+	h := newHarness(t, "tenant_admin")
+	id := h.createVehicle(freshPlate(), 10)
+	resp := doJSON(t, http.MethodGet, h.URL("/api/v1/vehicles/"+id+"/timeline?from=bad-date"), nil)
+	defer resp.Body.Close()
+	require.Equal(t, http.StatusBadRequest, resp.StatusCode)
+}
+
+func TestGetVehicleTimeline_HappyPath(t *testing.T) {
+	h := newHarness(t, "tenant_admin")
+	id := h.createVehicle(freshPlate(), 10)
+	resp := doJSON(t, http.MethodGet, h.URL("/api/v1/vehicles/"+id+"/timeline?page=1&per_page=10&from=2000-01-01&to=2099-01-01"), nil)
+	defer resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	var body map[string]any
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&body))
+	assert.Contains(t, body, "summary")
+	assert.Contains(t, body, "pagination")
+}
+
+func TestCreateVehicle_InvalidJSON_400(t *testing.T) {
+	h := newHarness(t, "tenant_admin")
+	req, err := http.NewRequest(http.MethodPost, h.URL("/api/v1/vehicles"), bytes.NewReader([]byte("{")))
+	require.NoError(t, err)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	resp.Body.Close()
+	require.Equal(t, http.StatusBadRequest, resp.StatusCode)
+}
+
+func TestRepository_UpdateStatus(t *testing.T) {
+	h := newHarness(t, "tenant_admin")
+	id := uuid.MustParse(h.createVehicle(freshPlate(), 10))
 	repo := vehicleinfra.NewRepository(sharedPool)
 
-	err := repo.TerminateFixedCost(context.Background(), h.tenant, uuid.New(), time.Now().UTC())
-	require.Error(t, err)
-	var nfe *vehicledomain.FixedCostNotFoundError
-	assert.ErrorAs(t, err, &nfe)
+	require.NoError(t, repo.UpdateStatus(context.Background(), h.tenant, id, vehicledomain.VehicleStatusInactive))
+	v, err := repo.GetByID(context.Background(), h.tenant, id)
+	require.NoError(t, err)
+	assert.Equal(t, vehicledomain.VehicleStatusInactive, v.Status)
 }

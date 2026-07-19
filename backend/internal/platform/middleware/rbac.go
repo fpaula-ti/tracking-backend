@@ -22,7 +22,7 @@ type PermissionCache interface {
 
 // RequirePermission returns a middleware that checks whether the authenticated
 // user's role has the specified atomic permission (RN-02.8).
-// Must be applied after DualIssuerJWT so the role is present in the context.
+// Must be applied after JWT middleware so the role is present in the context.
 func RequirePermission(perm string, cache PermissionCache) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

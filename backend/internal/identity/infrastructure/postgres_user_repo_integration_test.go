@@ -4,6 +4,7 @@ package infrastructure_test
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -24,10 +25,11 @@ func setupUserRepoPool(t *testing.T) (*pgxpool.Pool, uuid.UUID, func()) {
 
 	tenantID := uuid.New()
 	doc := strings.ReplaceAll(tenantID.String(), "-", "")[:14]
+	slug := fmt.Sprintf("office-%s", tenantID.String()[:8])
 	_, err := pool.Exec(ctx, `
-		INSERT INTO tenants (id, name, legal_name, document, email, phone, status, timezone)
-		VALUES ($1, 'Office Tenant', 'Office Tenant LTDA', $2, $3, '11999990001', 'active', 'America/Sao_Paulo')`,
-		tenantID, doc, "office-"+tenantID.String()[:8]+"@test.local",
+		INSERT INTO tenants (id, name, legal_name, document, email, phone, slug, destination_address, destination_lat, destination_lng, status, timezone, ibge_municipio_id)
+		VALUES ($1, 'Office Tenant', 'Office Tenant LTDA', $2, $3, '11999990001', $4, 'Av. Paulista, 1000, São Paulo, SP', -23.5505200, -46.6333080, 'active', 'America/Sao_Paulo', 3550308)`,
+		tenantID, doc, "office-"+tenantID.String()[:8]+"@test.local", slug,
 	)
 	require.NoError(t, err)
 
@@ -57,7 +59,7 @@ func TestUserRepository_ListOfficeUsersWithRoles(t *testing.T) {
 
 	repo := identityinfra.NewUserRepository(pool)
 	ctx := context.Background()
-	seedOfficeUser(t, pool, tenantID, "finance@test.com", "finance")
+	seedOfficeUser(t, pool, tenantID, "finance@test.com", "operations")
 
 	items, total, err := repo.ListOfficeUsersWithRoles(ctx, tenantID, nil, nil, 20, 0)
 	require.NoError(t, err)
@@ -104,15 +106,15 @@ func TestUserRepository_OfficeRoleCatalogAndMutations(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, has)
 
-	roleID, _, err := repo.GetRoleByName(ctx, "finance")
+	roleID, _, err := repo.GetRoleByName(ctx, "operations")
 	require.NoError(t, err)
 	require.NoError(t, repo.AssignRole(ctx, userID, roleID, &tenantID))
 
 	names, err := repo.ListOfficeRoleNamesForUser(ctx, tenantID, userID)
 	require.NoError(t, err)
-	assert.Contains(t, names, "finance")
+	assert.Contains(t, names, "operations")
 
-	require.NoError(t, repo.RemoveUserRoleByRoleName(ctx, tenantID, userID, "finance"))
+	require.NoError(t, repo.RemoveUserRoleByRoleName(ctx, tenantID, userID, "operations"))
 
 	require.NoError(t, repo.UpdateStatus(ctx, userID, identitydomain.UserStatusInactive))
 }
@@ -174,7 +176,7 @@ func TestUserRepository_GetByEmailAndDuplicateCount(t *testing.T) {
 	repo := identityinfra.NewUserRepository(pool)
 	ctx := context.Background()
 	email := "unique@test.com"
-	seedOfficeUser(t, pool, tenantID, email, "finance")
+	seedOfficeUser(t, pool, tenantID, email, "operations")
 
 	u, err := repo.GetByEmail(ctx, email)
 	require.NoError(t, err)
@@ -209,7 +211,7 @@ func TestOfficeUserCredentialsRepository_CreateAndGetByEmail(t *testing.T) {
 	defer cleanup()
 
 	ctx := context.Background()
-	userID := seedOfficeUser(t, pool, tenantID, "cred@test.com", "finance")
+	userID := seedOfficeUser(t, pool, tenantID, "cred@test.com", "operations")
 	repo := identityinfra.NewOfficeUserCredentialsRepository(pool)
 
 	hash, err := bcrypt.GenerateFromPassword([]byte("SecretPass1"), bcrypt.DefaultCost)
@@ -226,25 +228,6 @@ func TestOfficeUserCredentialsRepository_CreateAndGetByEmail(t *testing.T) {
 	cred, err := repo.GetByEmail(ctx, "cred@test.com")
 	require.NoError(t, err)
 	assert.Equal(t, userID, cred.UserID)
-}
-
-func TestUserRepository_GetByCognitoSub(t *testing.T) {
-	pool, tenantID, cleanup := setupUserRepoPool(t)
-	defer cleanup()
-
-	ctx := context.Background()
-	repo := identityinfra.NewUserRepository(pool)
-	sub := "cognito-sub-123"
-	userID := uuid.New()
-	_, err := pool.Exec(ctx, `
-		INSERT INTO users (id, tenant_id, name, email, status, cognito_sub)
-		VALUES ($1, $2, 'Cognito User', 'cognito@test.com', 'active', $3)
-	`, userID, tenantID, sub)
-	require.NoError(t, err)
-
-	u, err := repo.GetByCognitoSub(ctx, sub)
-	require.NoError(t, err)
-	assert.Equal(t, userID, u.ID)
 }
 
 func TestDriverCredentialsRepository_PersonalCodeTaken(t *testing.T) {
@@ -274,27 +257,28 @@ func TestDriverCredentialsRepository_PersonalCodeTaken(t *testing.T) {
 	assert.False(t, free)
 }
 
-func TestUserRepository_CreateDuplicateCognitoSub_ReturnsConflict(t *testing.T) {
+func TestUserRepository_CreateDuplicateID_ReturnsConflict(t *testing.T) {
 	pool, tenantID, cleanup := setupUserRepoPool(t)
 	defer cleanup()
 
 	ctx := context.Background()
 	repo := identityinfra.NewUserRepository(pool)
-	sub := "duplicate-cognito-sub"
+	id := uuid.New()
 	email1 := "user1@test.com"
 	email2 := "user2@test.com"
 
 	require.NoError(t, repo.Create(ctx, &identitydomain.User{
-		ID: uuid.New(), TenantID: &tenantID, Name: "First", Email: &email1,
-		CognitoSub: &sub, Status: identitydomain.UserStatusActive,
+		ID: id, TenantID: &tenantID, Name: "First", Email: &email1,
+		Status: identitydomain.UserStatusActive,
 	}))
 
 	err := repo.Create(ctx, &identitydomain.User{
-		ID: uuid.New(), TenantID: &tenantID, Name: "Second", Email: &email2,
-		CognitoSub: &sub, Status: identitydomain.UserStatusActive,
+		ID: id, TenantID: &tenantID, Name: "Second", Email: &email2,
+		Status: identitydomain.UserStatusActive,
 	})
 	var conflict *identitydomain.ConflictUserError
 	require.ErrorAs(t, err, &conflict)
+	assert.Equal(t, "email", conflict.Field)
 }
 
 func TestDriverCredentialsRepository_UpdatePersonalCode(t *testing.T) {

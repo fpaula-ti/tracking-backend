@@ -143,7 +143,7 @@ func TestPostgresLiveReader_ListExecutionBoardRows_boardingCounts(t *testing.T) 
 	} {
 		_, err = pool.Exec(ctx,
 			`INSERT INTO passengers (id, tenant_id, user_id, route_id, pickup_point_id, name, residential_street, residential_city, residential_state, status)
-			 VALUES ($1,$2,$3,$4,$5,$6,$7,'Rua','City','SP','active')`,
+			 VALUES ($1,$2,$3,$4,$5,$6,'Rua','City','SP','active')`,
 			row.id, tid, row.userID, rid, ppID, row.name,
 		)
 		require.NoError(t, err)
@@ -187,4 +187,52 @@ func TestPostgresLiveReader_ListExecutionBoardRows_boardingCounts(t *testing.T) 
 	require.Equal(t, int64(1), rows[0].BoardedCount)
 	require.Equal(t, int64(1), rows[0].AbsentCount)
 	require.Equal(t, int64(2), rows[0].PassengersAtStop)
+}
+
+func TestPostgresLiveReader_ListExecutionRows_polylineAndTimestamps(t *testing.T) {
+	t.Parallel()
+	pool := requireSharedPool(t)
+	ctx := context.Background()
+	tid := testfixtures.SeedTenant(t, pool, "MonPoly", testfixtures.FreshTenantCNPJ())
+	drvUser := testfixtures.SeedUser(t, pool, tid)
+	vid := testfixtures.SeedVehicle(t, pool, tid, testfixtures.FreshPlate("POL"), 20, "active")
+	did := testfixtures.SeedDriver(t, pool, tid, drvUser, "active")
+	rid := testfixtures.SeedPublishedRoute(t, pool, tid, vid, did)
+
+	polyline := "encoded_polyline_fixture"
+	_, err := pool.Exec(ctx, `UPDATE routes SET encoded_polyline = $1 WHERE id = $2 AND tenant_id = $3`, polyline, rid, tid)
+	require.NoError(t, err)
+
+	opDay := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
+	repo := rexecinfra.NewPostgres(pool)
+	journey := rexecd.DriverJourney{
+		ID: uuid.New(), TenantID: tid, DriverID: did, OperationalDate: opDay,
+		Status: rexecd.JourneyActive, StartedAt: time.Now().UTC(),
+	}
+	require.NoError(t, repo.InsertJourney(ctx, &journey))
+
+	started := time.Date(2026, 10, 1, 8, 0, 0, 0, time.UTC)
+	ended := started.Add(45 * time.Minute)
+	pub := 1
+	ex := rexecd.RouteExecution{
+		ID: uuid.New(), TenantID: tid, JourneyID: journey.ID, RouteID: rid,
+		OperationalDate: opDay, Direction: rexecd.DirectionOutbound,
+		EffectiveVehicleID: vid, EffectiveDriverID: did, Status: rexecd.ExecCompleted,
+		StartedAt: &started, EndedAt: &ended, RoutePublishedVersion: &pub,
+	}
+	require.NoError(t, repo.InsertExecution(ctx, &ex))
+
+	reader := NewPostgresLiveReader(pool)
+	rows, err := reader.ListExecutionRows(ctx, tid, opDay, nil)
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	require.Equal(t, ex.ID, rows[0].RouteExecutionID)
+	require.NotNil(t, rows[0].EncodedPolyline)
+	require.Equal(t, polyline, *rows[0].EncodedPolyline)
+	require.NotNil(t, rows[0].StartedAt)
+	require.NotNil(t, rows[0].EndedAt)
+	require.Equal(t, started.UTC(), rows[0].StartedAt.UTC())
+	require.Equal(t, ended.UTC(), rows[0].EndedAt.UTC())
+	require.NotEmpty(t, rows[0].VehicleLabel)
+	require.GreaterOrEqual(t, rows[0].PassengersOnRoute, int64(0))
 }

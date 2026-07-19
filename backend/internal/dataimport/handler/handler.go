@@ -16,6 +16,7 @@ import (
 )
 
 type Handler struct {
+	carrierUC   *application.CarrierImportUseCase
 	vehicleUC   *application.VehicleImportUseCase
 	driverUC    *application.DriverImportUseCase
 	passengerUC *application.PassengerImportUseCase
@@ -25,6 +26,7 @@ type Handler struct {
 }
 
 func New(
+	carrierUC *application.CarrierImportUseCase,
 	vehicleUC *application.VehicleImportUseCase,
 	driverUC *application.DriverImportUseCase,
 	passengerUC *application.PassengerImportUseCase,
@@ -33,6 +35,7 @@ func New(
 	auditRec auditdomain.Recorder,
 ) *Handler {
 	return &Handler{
+		carrierUC:   carrierUC,
 		vehicleUC:   vehicleUC,
 		driverUC:    driverUC,
 		passengerUC: passengerUC,
@@ -44,6 +47,8 @@ func New(
 
 func (h *Handler) Routes() http.Handler {
 	r := chi.NewRouter()
+	r.Post("/carriers/preview", h.previewCarriers)
+	r.Post("/carriers/execute", h.executeCarriers)
 	r.Post("/vehicles/preview", h.previewVehicles)
 	r.Post("/vehicles/execute", h.executeVehicles)
 	r.Post("/drivers/preview", h.previewDrivers)
@@ -58,11 +63,88 @@ func (h *Handler) Routes() http.Handler {
 
 type vehicleImportBody struct {
 	Rows []struct {
+		CarrierDocument   *string `json:"carrier_document"`
 		LicensePlate      string  `json:"license_plate"`
 		Description       *string `json:"description"`
 		PassengerCapacity *int    `json:"passenger_capacity"`
 	} `json:"rows"`
 }
+
+type carrierImportBody struct {
+	Rows []struct {
+		Name                string  `json:"name"`
+		LegalName           string  `json:"legal_name"`
+		Document            string  `json:"document"`
+		ContactName         string  `json:"contact_name"`
+		Phone               string  `json:"phone"`
+		Email               *string `json:"email"`
+		ContractedVehicles  *int    `json:"contracted_vehicles"`
+		SeatsPerVehicle     *int    `json:"seats_per_vehicle"`
+		ContractRoutesCount *int    `json:"contract_routes_count"`
+		ContractClosedValue string  `json:"contract_closed_value"`
+		Currency            *string `json:"currency"`
+		Notes               *string `json:"notes"`
+	} `json:"rows"`
+}
+
+func (h *Handler) previewCarriers(w http.ResponseWriter, r *http.Request) {
+	tenantID := middleware.TenantIDFromContext(r.Context())
+	var body carrierImportBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		apierror.BadRequest(w, "invalid JSON body", nil)
+		return
+	}
+	rows := make([]application.CarrierImportRow, 0, len(body.Rows))
+	for _, row := range body.Rows {
+		rows = append(rows, application.CarrierImportRow{
+			Name: row.Name, LegalName: row.LegalName, Document: row.Document,
+			ContactName: row.ContactName, Phone: row.Phone, Email: row.Email,
+			ContractedVehicles: row.ContractedVehicles, SeatsPerVehicle: row.SeatsPerVehicle,
+			ContractRoutesCount: row.ContractRoutesCount, ContractClosedValue: row.ContractClosedValue,
+			Currency: row.Currency, Notes: row.Notes,
+		})
+	}
+	out, err := h.carrierUC.Preview(r.Context(), application.CarrierImportInput{TenantID: tenantID, Rows: rows})
+	if err != nil {
+		h.handleErr(w, err)
+		return
+	}
+	apierror.JSONData(w, http.StatusOK, out)
+}
+
+func (h *Handler) executeCarriers(w http.ResponseWriter, r *http.Request) {
+	tenantID := middleware.TenantIDFromContext(r.Context())
+	var body carrierImportBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		apierror.BadRequest(w, "invalid JSON body", nil)
+		return
+	}
+	rows := make([]application.CarrierImportRow, 0, len(body.Rows))
+	for _, row := range body.Rows {
+		rows = append(rows, application.CarrierImportRow{
+			Name: row.Name, LegalName: row.LegalName, Document: row.Document,
+			ContactName: row.ContactName, Phone: row.Phone, Email: row.Email,
+			ContractedVehicles: row.ContractedVehicles, SeatsPerVehicle: row.SeatsPerVehicle,
+			ContractRoutesCount: row.ContractRoutesCount, ContractClosedValue: row.ContractClosedValue,
+			Currency: row.Currency, Notes: row.Notes,
+		})
+	}
+	out, err := h.carrierUC.Execute(r.Context(), application.CarrierImportInput{TenantID: tenantID, Rows: rows})
+	if err != nil {
+		h.handleErr(w, err)
+		return
+	}
+	application.RecordImportAudit(r.Context(), h.auditRec, tenantID, nil, map[string]any{
+		"entity":  "carriers",
+		"created": len(out.CreatedCarrierIDs),
+		"updated": len(out.UpdatedCarrierIDs),
+	})
+	apierror.JSONData(w, http.StatusCreated, map[string]any{
+		"created_carrier_ids": uuidStrings(out.CreatedCarrierIDs),
+		"updated_carrier_ids": uuidStrings(out.UpdatedCarrierIDs),
+	})
+}
+
 
 func (h *Handler) previewVehicles(w http.ResponseWriter, r *http.Request) {
 	tenantID := middleware.TenantIDFromContext(r.Context())
@@ -74,6 +156,7 @@ func (h *Handler) previewVehicles(w http.ResponseWriter, r *http.Request) {
 	rows := make([]application.VehicleImportRow, 0, len(body.Rows))
 	for _, row := range body.Rows {
 		rows = append(rows, application.VehicleImportRow{
+			CarrierDocument:   row.CarrierDocument,
 			LicensePlate:      row.LicensePlate,
 			Description:       row.Description,
 			PassengerCapacity: row.PassengerCapacity,
@@ -98,6 +181,7 @@ func (h *Handler) executeVehicles(w http.ResponseWriter, r *http.Request) {
 	rows := make([]application.VehicleImportRow, 0, len(body.Rows))
 	for _, row := range body.Rows {
 		rows = append(rows, application.VehicleImportRow{
+			CarrierDocument:   row.CarrierDocument,
 			LicensePlate:      row.LicensePlate,
 			Description:       row.Description,
 			PassengerCapacity: row.PassengerCapacity,
@@ -242,6 +326,7 @@ type routeImportBody struct {
 	Rows     []struct {
 		RouteCode               string  `json:"route_code"`
 		RouteName               string  `json:"route_name"`
+		CarrierDocument         *string `json:"carrier_document"`
 		VehicleLicensePlate     *string `json:"vehicle_license_plate"`
 		DriverDocument          *string `json:"driver_document"`
 		ArrivalDeadline         *string `json:"arrival_deadline"`
@@ -372,6 +457,7 @@ func decodeRouteImportBody(w http.ResponseWriter, r *http.Request, tenantID uuid
 		rows = append(rows, application.RouteImportRow{
 			RouteCode:               row.RouteCode,
 			RouteName:               row.RouteName,
+			CarrierDocument:         row.CarrierDocument,
 			VehicleLicensePlate:     row.VehicleLicensePlate,
 			DriverDocument:          row.DriverDocument,
 			ArrivalDeadline:         row.ArrivalDeadline,

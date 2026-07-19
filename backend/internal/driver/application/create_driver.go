@@ -30,7 +30,7 @@ type CreateDriverOutput struct {
 	PersonalCode string
 }
 
-// CreateDriverUseCase orchestrates user + credentials + driver (RN-06.5, dados-gestao-motoristas.md).
+// CreateDriverUseCase orchestrates user + credentials + driver (RN-06.2, dados-gestao-motoristas.md).
 type CreateDriverUseCase struct {
 	drivers domain.DriverRepository
 	users   identitydomain.UserRepository

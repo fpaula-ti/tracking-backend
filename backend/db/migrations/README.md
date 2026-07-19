@@ -1,6 +1,6 @@
 # Migrações SQL (golang-migrate) — fork
 
-Schema day-one do produto **rotas + combustível (litros)**. Uma única migration inicial; sem histórico.
+Schema day-one do produto **rotas + telemetria**. Uma única migration inicial; sem histórico.
 
 ## Ficheiros
 
@@ -33,9 +33,9 @@ Não há caminho de upgrade a partir do monorepo `tracking-passenger`. Use volum
 
 ## Escopo do schema
 
-- `operational_cost_events.event_type` = só `fuel_supply` (`amount` nullable)
+- Telemetria GPS (`vehicle_telemetry_points`, `route_execution_gps_metrics`)
 - Destino da fábrica em `tenants` (sem tabela `clients`)
 - Motorista mínimo (sem CNH/endereço); ocorrências com categorias de rota
-- Sem consolidação, contratos de receita, custos fixos/mensais
+- Sem consolidação, custos operacionais, contratos de receita ou ledger de combustível
 
-Papéis `finance` / `platform_finance` existem no catálogo RBAC (legado de nomes nos testes), mas **sem** permissões monetárias.
+Papéis de escritório: `tenant_admin`, `route_manager`, `operations`, `viewer`; plataforma: `platform_admin`, `platform_operations`, `platform_analyst`.

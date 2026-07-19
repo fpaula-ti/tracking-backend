@@ -25,12 +25,6 @@ type VehicleHandler struct {
 	listVehiclesUC       *application.ListVehiclesUseCase
 	updateVehicleUC      *application.UpdateVehicleUseCase
 	patchVehicleStatusUC *application.PatchVehicleStatusUseCase
-	listStatusHistoryUC  *application.ListVehicleStatusHistoryUseCase
-	createFixedCostUC    *application.CreateFixedCostUseCase
-	listFixedCostsUC     *application.ListFixedCostsUseCase
-	getFixedCostUC       *application.GetFixedCostUseCase
-	updateFixedCostUC    *application.UpdateFixedCostUseCase
-	terminateFixedCostUC *application.TerminateFixedCostUseCase
 	timelineUC           *application.GetVehicleTimelineUseCase
 	permCache            middleware.PermissionCache
 }
@@ -58,12 +52,6 @@ func NewWithTimeline(
 		listVehiclesUC:       application.NewListVehiclesUseCase(repo),
 		updateVehicleUC:      application.NewUpdateVehicleUseCase(repo),
 		patchVehicleStatusUC: application.NewPatchVehicleStatusUseCase(repo),
-		listStatusHistoryUC:  application.NewListVehicleStatusHistoryUseCase(repo),
-		createFixedCostUC:    application.NewCreateFixedCostUseCase(repo),
-		listFixedCostsUC:     application.NewListFixedCostsUseCase(repo),
-		getFixedCostUC:       application.NewGetFixedCostUseCase(repo),
-		updateFixedCostUC:    application.NewUpdateFixedCostUseCase(repo),
-		terminateFixedCostUC: application.NewTerminateFixedCostUseCase(repo),
 		timelineUC:           timelineUC,
 		permCache:            permCache,
 	}
@@ -71,17 +59,20 @@ func NewWithTimeline(
 
 func (h *VehicleHandler) create(w http.ResponseWriter, r *http.Request) {
 	tenantID := middleware.TenantIDFromContext(r.Context())
-	userID := middleware.UserIDFromContext(r.Context())
 
 	var req createVehicleRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		apierror.BadRequest(w, "invalid JSON body", nil)
 		return
 	}
+	carrierID, ok := parseOptionalUUID(w, req.CarrierID, "carrier_id")
+	if !ok {
+		return
+	}
 
 	out, err := h.createVehicleUC.Execute(r.Context(), application.CreateVehicleInput{
 		TenantID:          tenantID,
-		UserID:            userID,
+		CarrierID:         carrierID,
 		LicensePlate:      req.LicensePlate,
 		InternalCode:      req.InternalCode,
 		Brand:             req.Brand,
@@ -96,7 +87,11 @@ func (h *VehicleHandler) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	apierror.JSONData(w, http.StatusCreated, toVehicleDetailResponse(out.Vehicle, 0, false))
+	resp := toVehicleDetailResponse(out.Vehicle, 0)
+	if len(out.Warnings) > 0 {
+		resp["warnings"] = out.Warnings
+	}
+	apierror.JSONData(w, http.StatusCreated, resp)
 }
 
 func (h *VehicleHandler) list(w http.ResponseWriter, r *http.Request) {
@@ -145,7 +140,7 @@ func (h *VehicleHandler) get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	apierror.JSONData(w, http.StatusOK, toVehicleDetailResponse(out.Vehicle, out.ActivePlannedRouteCount, out.HasActiveFixedCosts))
+	apierror.JSONData(w, http.StatusOK, toVehicleDetailResponse(out.Vehicle, out.ActivePlannedRouteCount))
 }
 
 func (h *VehicleHandler) update(w http.ResponseWriter, r *http.Request) {
@@ -160,10 +155,15 @@ func (h *VehicleHandler) update(w http.ResponseWriter, r *http.Request) {
 		apierror.BadRequest(w, "invalid JSON body", nil)
 		return
 	}
+	carrierID, ok := parseOptionalUUID(w, req.CarrierID, "carrier_id")
+	if !ok {
+		return
+	}
 
 	out, err := h.updateVehicleUC.Execute(r.Context(), application.UpdateVehicleInput{
 		TenantID:          tenantID,
 		ID:                id,
+		CarrierID:         carrierID,
 		LicensePlate:      req.LicensePlate,
 		InternalCode:      req.InternalCode,
 		Brand:             req.Brand,
@@ -178,7 +178,7 @@ func (h *VehicleHandler) update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	resp := toVehicleDetailResponse(out.Vehicle, 0, false)
+	resp := toVehicleDetailResponse(out.Vehicle, 0)
 	if len(out.Warnings) > 0 {
 		resp["warnings"] = out.Warnings
 	}
@@ -187,7 +187,6 @@ func (h *VehicleHandler) update(w http.ResponseWriter, r *http.Request) {
 
 func (h *VehicleHandler) patchStatus(w http.ResponseWriter, r *http.Request) {
 	tenantID := middleware.TenantIDFromContext(r.Context())
-	userID := middleware.UserIDFromContext(r.Context())
 	id, ok := parseUUID(w, chi.URLParam(r, "id"))
 	if !ok {
 		return
@@ -202,10 +201,7 @@ func (h *VehicleHandler) patchStatus(w http.ResponseWriter, r *http.Request) {
 	out, err := h.patchVehicleStatusUC.Execute(r.Context(), application.PatchVehicleStatusInput{
 		TenantID:  tenantID,
 		VehicleID: id,
-		UserID:    userID,
 		Status:    domain.VehicleStatus(req.Status),
-		Reason:    req.Reason,
-		Notes:     req.Notes,
 	})
 	if err != nil {
 		h.handleError(w, err)
@@ -213,59 +209,11 @@ func (h *VehicleHandler) patchStatus(w http.ResponseWriter, r *http.Request) {
 	}
 
 	resp := map[string]any{
-		"vehicle":                    toVehicleDetailResponse(out.Vehicle, out.ActivePlannedRouteCount, false),
+		"vehicle":                    toVehicleDetailResponse(out.Vehicle, out.ActivePlannedRouteCount),
 		"warnings":                   out.Warnings,
 		"active_planned_route_count": out.ActivePlannedRouteCount,
 	}
 	apierror.JSONData(w, http.StatusOK, resp)
-}
-
-func (h *VehicleHandler) listStatusHistory(w http.ResponseWriter, r *http.Request) {
-	tenantID := middleware.TenantIDFromContext(r.Context())
-	id, ok := parseUUID(w, chi.URLParam(r, "id"))
-	if !ok {
-		return
-	}
-	p := pagination.ParseParams(r)
-
-	var fromPtr, toPtr *time.Time
-	if fs := strings.TrimSpace(r.URL.Query().Get("from")); fs != "" {
-		t, err := time.Parse("2006-01-02", fs)
-		if err != nil {
-			apierror.BadRequest(w, "from must be YYYY-MM-DD", nil)
-			return
-		}
-		fromPtr = &t
-	}
-	if ts := strings.TrimSpace(r.URL.Query().Get("to")); ts != "" {
-		t, err := time.Parse("2006-01-02", ts)
-		if err != nil {
-			apierror.BadRequest(w, "to must be YYYY-MM-DD", nil)
-			return
-		}
-		// inclusive end of day UTC
-		end := t.UTC().Add(24*time.Hour - time.Nanosecond)
-		toPtr = &end
-	}
-
-	out, err := h.listStatusHistoryUC.Execute(r.Context(), application.ListVehicleStatusHistoryInput{
-		TenantID:  tenantID,
-		VehicleID: id,
-		From:      fromPtr,
-		To:        toPtr,
-		Page:      p.Page,
-		Limit:     p.PerPage,
-	})
-	if err != nil {
-		h.handleError(w, err)
-		return
-	}
-
-	items := make([]statusHistoryEntryResponse, 0, len(out.Entries))
-	for i := range out.Entries {
-		items = append(items, toStatusHistoryEntry(&out.Entries[i]))
-	}
-	apierror.JSON(w, http.StatusOK, pagination.NewResult(items, out.Total, p))
 }
 
 func (h *VehicleHandler) getTimeline(w http.ResponseWriter, r *http.Request) {
@@ -363,170 +311,27 @@ func parseRFC3339OrDate(raw string) (time.Time, error) {
 	return time.Time{}, errors.New("invalid date")
 }
 
-func (h *VehicleHandler) listFixedCosts(w http.ResponseWriter, r *http.Request) {
-	tenantID := middleware.TenantIDFromContext(r.Context())
-	id, ok := parseUUID(w, chi.URLParam(r, "id"))
-	if !ok {
-		return
-	}
-	activeOnly := r.URL.Query().Get("active_only") == "true"
-
-	list, err := h.listFixedCostsUC.Execute(r.Context(), tenantID, id, activeOnly)
-	if err != nil {
-		h.handleError(w, err)
-		return
-	}
-	out := make([]fixedCostResponse, 0, len(list))
-	for i := range list {
-		out = append(out, toFixedCostResponse(&list[i]))
-	}
-	apierror.JSONData(w, http.StatusOK, out)
-}
-
-func (h *VehicleHandler) createFixedCost(w http.ResponseWriter, r *http.Request) {
-	tenantID := middleware.TenantIDFromContext(r.Context())
-	userID := middleware.UserIDFromContext(r.Context())
-	vid, ok := parseUUID(w, chi.URLParam(r, "id"))
-	if !ok {
-		return
-	}
-
-	var req createFixedCostRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		apierror.BadRequest(w, "invalid JSON body", nil)
-		return
-	}
-	if strings.TrimSpace(req.EffectiveFrom) == "" {
-		apierror.BadRequest(w, "effective_from is required", nil)
-		return
-	}
-	eff, err := time.Parse("2006-01-02", strings.TrimSpace(req.EffectiveFrom))
-	if err != nil {
-		apierror.BadRequest(w, "effective_from must be YYYY-MM-DD", nil)
-		return
-	}
-
-	fc, err := h.createFixedCostUC.Execute(r.Context(), application.CreateFixedCostInput{
-		TenantID:      tenantID,
-		VehicleID:     vid,
-		UserID:        userID,
-		Category:      domain.FixedCostCategory(req.Category),
-		Description:   req.Description,
-		Amount:        req.Amount,
-		Periodicity:   domain.FixedCostPeriodicity(req.Periodicity),
-		EffectiveFrom: eff,
-	})
-	if err != nil {
-		h.handleError(w, err)
-		return
-	}
-	apierror.JSONData(w, http.StatusCreated, toFixedCostResponse(fc))
-}
-
-func (h *VehicleHandler) getFixedCost(w http.ResponseWriter, r *http.Request) {
-	tenantID := middleware.TenantIDFromContext(r.Context())
-	vid, ok := parseUUID(w, chi.URLParam(r, "id"))
-	if !ok {
-		return
-	}
-	cid, ok := parseUUID(w, chi.URLParam(r, "cid"))
-	if !ok {
-		return
-	}
-
-	fc, err := h.getFixedCostUC.Execute(r.Context(), tenantID, cid)
-	if err != nil {
-		h.handleError(w, err)
-		return
-	}
-	if fc.VehicleID != vid {
-		apierror.NotFound(w, "fixed cost not found")
-		return
-	}
-	apierror.JSONData(w, http.StatusOK, toFixedCostResponse(fc))
-}
-
-func (h *VehicleHandler) updateFixedCost(w http.ResponseWriter, r *http.Request) {
-	tenantID := middleware.TenantIDFromContext(r.Context())
-	vid, ok := parseUUID(w, chi.URLParam(r, "id"))
-	if !ok {
-		return
-	}
-	cid, ok := parseUUID(w, chi.URLParam(r, "cid"))
-	if !ok {
-		return
-	}
-
-	prev, err := h.getFixedCostUC.Execute(r.Context(), tenantID, cid)
-	if err != nil {
-		h.handleError(w, err)
-		return
-	}
-	if prev.VehicleID != vid {
-		apierror.NotFound(w, "fixed cost not found")
-		return
-	}
-
-	var req updateFixedCostRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		apierror.BadRequest(w, "invalid JSON body", nil)
-		return
-	}
-	eff, err := time.Parse("2006-01-02", strings.TrimSpace(req.EffectiveFrom))
-	if err != nil {
-		apierror.BadRequest(w, "effective_from must be YYYY-MM-DD", nil)
-		return
-	}
-
-	fc, err := h.updateFixedCostUC.Execute(r.Context(), application.UpdateFixedCostInput{
-		TenantID:      tenantID,
-		ID:            cid,
-		Category:      domain.FixedCostCategory(req.Category),
-		Description:   req.Description,
-		Amount:        req.Amount,
-		Periodicity:   domain.FixedCostPeriodicity(req.Periodicity),
-		EffectiveFrom: eff,
-	})
-	if err != nil {
-		h.handleError(w, err)
-		return
-	}
-	apierror.JSONData(w, http.StatusOK, toFixedCostResponse(fc))
-}
-
-func (h *VehicleHandler) terminateFixedCost(w http.ResponseWriter, r *http.Request) {
-	tenantID := middleware.TenantIDFromContext(r.Context())
-	vid, ok := parseUUID(w, chi.URLParam(r, "id"))
-	if !ok {
-		return
-	}
-	cid, ok := parseUUID(w, chi.URLParam(r, "cid"))
-	if !ok {
-		return
-	}
-
-	prev, err := h.getFixedCostUC.Execute(r.Context(), tenantID, cid)
-	if err != nil {
-		h.handleError(w, err)
-		return
-	}
-	if prev.VehicleID != vid {
-		apierror.NotFound(w, "fixed cost not found")
-		return
-	}
-
-	fc, err := h.terminateFixedCostUC.Execute(r.Context(), tenantID, cid, time.Now().UTC())
-	if err != nil {
-		h.handleError(w, err)
-		return
-	}
-	apierror.JSONData(w, http.StatusOK, toFixedCostResponse(fc))
-}
-
 func parseUUID(w http.ResponseWriter, s string) (uuid.UUID, bool) {
 	id, err := uuid.Parse(s)
 	if err != nil {
 		apierror.BadRequest(w, "invalid UUID in path", nil)
+		return uuid.UUID{}, false
+	}
+	return id, true
+}
+
+func parseOptionalUUID(w http.ResponseWriter, raw, field string) (uuid.UUID, bool) {
+	if strings.TrimSpace(raw) == "" {
+		apierror.BadRequest(w, field+" is required", []apierror.FieldError{
+			{Field: field, Rule: "required", Message: field + " is required"},
+		})
+		return uuid.UUID{}, false
+	}
+	id, err := uuid.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		apierror.BadRequest(w, "invalid "+field, []apierror.FieldError{
+			{Field: field, Rule: "invalid", Message: "invalid UUID"},
+		})
 		return uuid.UUID{}, false
 	}
 	return id, true
@@ -538,29 +343,14 @@ func (h *VehicleHandler) handleError(w http.ResponseWriter, err error) {
 		apierror.NotFound(w, nfe.Error())
 		return
 	}
-	var fnf *domain.FixedCostNotFoundError
-	if errors.As(err, &fnf) {
-		apierror.NotFound(w, fnf.Error())
+	var cnf *domain.CarrierNotFoundError
+	if errors.As(err, &cnf) {
+		apierror.NotFound(w, cnf.Error())
 		return
 	}
 	var dup *domain.DuplicateLicensePlateError
 	if errors.As(err, &dup) {
 		apierror.ConflictWithCode(w, "DUPLICATE_LICENSE_PLATE", dup.Error())
-		return
-	}
-	var ist *domain.InvalidStatusTransitionError
-	if errors.As(err, &ist) {
-		apierror.UnprocessableEntityWithCode(w, "INVALID_STATUS_TRANSITION", ist.Error(), nil)
-		return
-	}
-	var fat *domain.FixedCostAlreadyTerminatedError
-	if errors.As(err, &fat) {
-		apierror.ConflictWithCode(w, "FIXED_COST_ALREADY_TERMINATED", fat.Error())
-		return
-	}
-	var imm *domain.FixedCostImmutableError
-	if errors.As(err, &imm) {
-		apierror.UnprocessableEntityWithCode(w, "FIXED_COST_IMMUTABLE", imm.Error(), nil)
 		return
 	}
 	var ve *domain.ValidationError

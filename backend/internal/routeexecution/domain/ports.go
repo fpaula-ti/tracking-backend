@@ -30,7 +30,7 @@ type RoutePublishedSnapshotReader interface {
 // DriverBrief is minimal identity for execution checks (module 06).
 type DriverBrief struct {
 	ID      uuid.UUID
-	UserID  uuid.UUID // Cognito/backend user linked to driver (FCM device tokens).
+	UserID  uuid.UUID // backend user linked to driver (FCM device tokens).
 	Status  string    // active | inactive (string keeps domain free of foreign enums)
 	BaseLat *float64
 	BaseLng *float64

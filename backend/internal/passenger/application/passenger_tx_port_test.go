@@ -218,22 +218,26 @@ func TestCreatePassenger_DelegatesToTxRepo(t *testing.T) {
 	assert.NotEmpty(t, tx.createCalls[0].Email)
 }
 
-func TestCreatePassenger_ClientMismatchPropagates(t *testing.T) {
+func TestCreatePassenger_RoutePickupMismatch(t *testing.T) {
 	tenantID := uuid.New()
+	routeA := uuid.New()
+	routeB := uuid.New()
 	pickupID := uuid.New()
 	tx := &fakeTxRepo{}
 	ppRepo := &fakePickupRepo{byID: map[uuid.UUID]*domain.PickupPoint{
-		pickupID: {ID: pickupID, TenantID: tenantID, RouteID: uuid.New()},
+		pickupID: {ID: pickupID, TenantID: tenantID, RouteID: routeB},
 	}}
 	rr := &fakeRouteReader{vehicleID: uuid.New()}
 	uc := application.NewCreatePassengerUseCase(newFakePassengerRepo(), ppRepo, rr, &fakeVehicleReader{capacity: 5}, tx)
 
 	_, err := uc.Execute(context.Background(), application.CreatePassengerInput{
-		TenantID: tenantID, Name: "X", PickupPointID: &pickupID,
+		TenantID: tenantID, Name: "X", RouteID: &routeA, PickupPointID: &pickupID,
 		ResidentialStreet: "R", ResidentialCity: "C", ResidentialState: "SP",
 	})
-	var cm *domain.ClientMismatchError
-	require.ErrorAs(t, err, &cm)
+	var ve *domain.ValidationError
+	require.ErrorAs(t, err, &ve)
+	assert.Equal(t, "pickup_point_id", ve.Field)
+	assert.Equal(t, "route_mismatch", ve.Rule)
 	assert.Empty(t, tx.createCalls, "tx repo must not be hit when validation fails")
 }
 

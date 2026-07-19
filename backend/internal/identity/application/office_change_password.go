@@ -26,7 +26,7 @@ type OfficeChangePasswordOutput struct {
 
 // OfficeChangePasswordUseCase mirrors DriverChangePasswordUseCase: authenticated office
 // user (Bearer JWT) submits old_password + new_password and receives a rotated token pair
-// (RN-02.7). Requires office_user_credentials (backend office auth), not Cognito-only users.
+// (RN-02.7). Requires office_user_credentials (backend office auth).
 type OfficeChangePasswordUseCase struct {
 	credRepo    domain.OfficeUserCredentialsRepository
 	refreshRepo domain.RefreshTokenRepository

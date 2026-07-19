@@ -5,31 +5,15 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 
 	"github.com/FlavioVilaca/tracking/internal/vehicle/domain"
 )
 
 func TestVehicleStatus_Valid(t *testing.T) {
 	assert.True(t, domain.VehicleStatusActive.Valid())
-	assert.True(t, domain.VehicleStatusMaintenance.Valid())
 	assert.True(t, domain.VehicleStatusInactive.Valid())
+	assert.False(t, domain.VehicleStatus("maintenance").Valid())
 	assert.False(t, domain.VehicleStatus("unknown").Valid())
-}
-
-func TestFixedCostCategory_Valid(t *testing.T) {
-	assert.True(t, domain.FixedCostInsurance.Valid())
-	assert.True(t, domain.FixedCostIPVA.Valid())
-	assert.True(t, domain.FixedCostLeasing.Valid())
-	assert.True(t, domain.FixedCostDepreciation.Valid())
-	assert.True(t, domain.FixedCostOther.Valid())
-	assert.False(t, domain.FixedCostCategory("nope").Valid())
-}
-
-func TestFixedCostPeriodicity_Valid(t *testing.T) {
-	assert.True(t, domain.FixedCostMonthly.Valid())
-	assert.True(t, domain.FixedCostYearly.Valid())
-	assert.False(t, domain.FixedCostPeriodicity("weekly").Valid())
 }
 
 func TestValidVehicleCategory(t *testing.T) {
@@ -46,24 +30,8 @@ func TestDomainErrors_ErrorMessages(t *testing.T) {
 	assert.Equal(t, "invalid plate", ve.Error())
 
 	assert.Equal(t, "vehicle not found", (&domain.VehicleNotFoundError{}).Error())
+	assert.Equal(t, "carrier not found", (&domain.CarrierNotFoundError{}).Error())
 	assert.Equal(t, "duplicate license plate: ABC1234", (&domain.DuplicateLicensePlateError{Plate: "ABC1234"}).Error())
-	assert.Equal(t, "fixed cost not found", (&domain.FixedCostNotFoundError{}).Error())
-	assert.Equal(t, "invalid status transition from inactive to maintenance",
-		(&domain.InvalidStatusTransitionError{
-			From: domain.VehicleStatusInactive,
-			To:   domain.VehicleStatusMaintenance,
-		}).Error())
-	assert.Equal(t, "fixed cost already terminated", (&domain.FixedCostAlreadyTerminatedError{}).Error())
-	assert.Equal(t, "fixed cost is terminated and cannot be updated", (&domain.FixedCostImmutableError{}).Error())
-}
-
-func TestInvalidStatusTransitionError_Error(t *testing.T) {
-	err := domain.ValidateStatusTransition(domain.VehicleStatusInactive, domain.VehicleStatusMaintenance)
-	require.Error(t, err)
-	var ist *domain.InvalidStatusTransitionError
-	require.ErrorAs(t, err, &ist)
-	assert.Contains(t, ist.Error(), string(domain.VehicleStatusInactive))
-	assert.Contains(t, ist.Error(), string(domain.VehicleStatusMaintenance))
 }
 
 func TestVehicleFilterFields(t *testing.T) {

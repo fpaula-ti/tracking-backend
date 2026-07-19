@@ -12,6 +12,7 @@ import (
 type UpdateVehicleInput struct {
 	TenantID          uuid.UUID
 	ID                uuid.UUID
+	CarrierID         uuid.UUID
 	LicensePlate      string
 	InternalCode      *string
 	Brand             *string
@@ -22,7 +23,7 @@ type UpdateVehicleInput struct {
 	Notes             *string
 }
 
-// UpdateVehicleOutput returns the updated vehicle and optional warnings (RN-05.4).
+// UpdateVehicleOutput returns the updated vehicle and optional warnings.
 type UpdateVehicleOutput struct {
 	Vehicle  *domain.Vehicle
 	Warnings []string
@@ -45,6 +46,14 @@ func (uc *UpdateVehicleUseCase) Execute(ctx context.Context, in UpdateVehicleInp
 		return UpdateVehicleOutput{}, err
 	}
 
+	if in.CarrierID == uuid.Nil {
+		return UpdateVehicleOutput{}, &domain.ValidationError{Field: "carrier_id", Rule: "required", Message: "carrier_id is required"}
+	}
+	carrierStatus, err := uc.repo.GetCarrierInTenant(ctx, in.TenantID, in.CarrierID)
+	if err != nil {
+		return UpdateVehicleOutput{}, err
+	}
+
 	norm := domain.NormalizeLicensePlate(in.LicensePlate)
 	if err := domain.ValidateLicensePlate(norm); err != nil {
 		return UpdateVehicleOutput{}, err
@@ -60,6 +69,9 @@ func (uc *UpdateVehicleUseCase) Execute(ctx context.Context, in UpdateVehicleInp
 	}
 
 	var warnings []string
+	if carrierStatus != "active" {
+		warnings = append(warnings, "carrier_inactive")
+	}
 	if in.PassengerCapacity < cur.PassengerCapacity {
 		n, err := uc.repo.CountActivePlannedRoutes(ctx, in.TenantID, in.ID)
 		if err != nil {
@@ -70,6 +82,7 @@ func (uc *UpdateVehicleUseCase) Execute(ctx context.Context, in UpdateVehicleInp
 		}
 	}
 
+	cur.CarrierID = in.CarrierID
 	cur.LicensePlate = norm
 	cur.InternalCode = trimPtr(in.InternalCode)
 	cur.Brand = trimPtr(in.Brand)

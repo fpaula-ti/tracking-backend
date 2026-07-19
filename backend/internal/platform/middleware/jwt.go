@@ -11,7 +11,7 @@ import (
 )
 
 // JWTValidator validates a raw JWT token and returns the normalized claims.
-// Implementations: HMACJWTIssuer (backend tokens), CognitoJWKSValidator (office users).
+// Implementations: HMACJWTIssuer (backend tokens for office, driver, passenger).
 type JWTValidator interface {
 	ValidateToken(raw string) (*Claims, error)
 }
@@ -25,25 +25,12 @@ type Claims struct {
 	Scope    string // "tenant" | "platform"
 }
 
-// IssuerMatcher resolves a raw JWT's `iss` claim to a matching validator.
-// Returning nil means "this validator does not handle this issuer".
-type IssuerMatcher interface {
-	JWTValidator
-	// Issuer returns the `iss` value this validator answers for.
-	Issuer() string
-}
-
 // BackendIssuer is the `iss` claim value emitted by HMACJWTIssuer.
 const BackendIssuer = "tracking-backend"
 
-// DualIssuerJWT returns a middleware that validates JWT tokens from either
-// the backend issuer (drivers/passengers) or the Cognito issuer (office users).
-// Tokens are routed by their unverified `iss` header; the matching validator
-// then performs full signature + claims verification. Unknown issuers → 401.
-//
-// `cognitoValidator` is optional: when nil, only backend tokens are accepted
-// (useful in local development without a Cognito user pool).
-func DualIssuerJWT(backendValidator JWTValidator, cognitoValidator IssuerMatcher) func(http.Handler) http.Handler {
+// JWT returns middleware that validates backend-issued JWT tokens (RN-02.6).
+// Tokens must carry iss=tracking-backend; unknown or missing iss → 401.
+func JWT(validator JWTValidator) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			raw := extractBearerToken(r)
@@ -52,8 +39,8 @@ func DualIssuerJWT(backendValidator JWTValidator, cognitoValidator IssuerMatcher
 				return
 			}
 
-			validator := resolveValidator(raw, backendValidator, cognitoValidator)
-			if validator == nil {
+			iss, ok := unverifiedIssuer(raw)
+			if !ok || iss != BackendIssuer {
 				apierror.Unauthorized(w, "invalid or expired token")
 				return
 			}
@@ -82,24 +69,8 @@ func DualIssuerJWT(backendValidator JWTValidator, cognitoValidator IssuerMatcher
 	}
 }
 
-// resolveValidator peeks the unverified `iss` claim and returns the matching
-// validator. A missing or unknown `iss` yields nil.
-func resolveValidator(raw string, backend JWTValidator, cognito IssuerMatcher) JWTValidator {
-	iss, ok := unverifiedIssuer(raw)
-	if !ok {
-		return nil
-	}
-	if iss == BackendIssuer {
-		return backend
-	}
-	if cognito != nil && iss != "" && iss == cognito.Issuer() {
-		return cognito
-	}
-	return nil
-}
-
 // unverifiedIssuer extracts the `iss` claim without verifying the signature.
-// Safe for routing; every returned validator re-verifies the full token.
+// Safe for routing; the validator re-verifies the full token.
 func unverifiedIssuer(raw string) (string, bool) {
 	parser := jwt.NewParser(jwt.WithoutClaimsValidation())
 	claims := jwt.MapClaims{}

@@ -18,9 +18,6 @@ import (
 	auditapp "github.com/FlavioVilaca/tracking/internal/audit/application"
 	audithandler "github.com/FlavioVilaca/tracking/internal/audit/handler"
 	auditinfra "github.com/FlavioVilaca/tracking/internal/audit/infrastructure"
-	costapp "github.com/FlavioVilaca/tracking/internal/cost/application"
-	costhandler "github.com/FlavioVilaca/tracking/internal/cost/handler"
-	costinfra "github.com/FlavioVilaca/tracking/internal/cost/infrastructure"
 	dashapp "github.com/FlavioVilaca/tracking/internal/dashboard/application"
 	dashhandler "github.com/FlavioVilaca/tracking/internal/dashboard/handler"
 	dashinfra "github.com/FlavioVilaca/tracking/internal/dashboard/infrastructure"
@@ -71,6 +68,9 @@ import (
 	vehicleapp "github.com/FlavioVilaca/tracking/internal/vehicle/application"
 	vehiclehandler "github.com/FlavioVilaca/tracking/internal/vehicle/handler"
 	vehicleinfra "github.com/FlavioVilaca/tracking/internal/vehicle/infrastructure"
+	carrierapp "github.com/FlavioVilaca/tracking/internal/carrier/application"
+	carrierhandler "github.com/FlavioVilaca/tracking/internal/carrier/handler"
+	carrierinfra "github.com/FlavioVilaca/tracking/internal/carrier/infrastructure"
 )
 
 func main() {
@@ -119,15 +119,7 @@ func main() {
 	}, 5*time.Minute)
 	jwtAdapter := identityinfra.NewJWTMiddlewareAdapter(jwtIssuer)
 
-	var cognitoValidator platformmw.IssuerMatcher
-	if iss := cfg.CognitoIssuer(); iss != "" {
-		cognitoValidator = identityinfra.NewCognitoJWKSValidator(identityinfra.CognitoValidatorOptions{
-			Issuer:   iss,
-			JWKSURL:  cfg.CognitoJWKSURL(),
-			ClientID: cfg.CognitoClientID,
-		})
-	}
-	jwtMW := platformmw.DualIssuerJWT(jwtAdapter, cognitoValidator)
+	jwtMW := platformmw.JWT(jwtAdapter)
 
 	permCache := identityinfra.NewInMemoryPermissionCache(pool)
 	if err := permCache.Load(ctx); err != nil {
@@ -202,6 +194,9 @@ func main() {
 	vehicleTimelineReader := vehicleinfra.NewTimelineReader(pool)
 	vehicleH := vehiclehandler.NewWithTimeline(vehicleRepo, vehicleTimelineReader, permCache)
 
+	carrierRepo := carrierinfra.NewRepository(pool)
+	carrierH := carrierhandler.New(carrierRepo, permCache)
+
 	driverRepo := driverinfra.NewRepository(pool)
 	tenantCfgReader := routeinfra.NewTenantConfigReader(pool)
 	routeVehicleReader := routeinfra.NewVehicleReader(pool)
@@ -217,11 +212,12 @@ func main() {
 		Fallback: routeinfra.HaversineRoutingEngine{},
 		Logger:   logger,
 	}
-	createRouteUC := routeapp.NewCreateRouteUseCase(routeRepo, routeVehicleReader, routeDriverReader, routeTenantDestReader)
+	routeCarrierReader := routeinfra.NewCarrierReader(pool)
+	createRouteUC := routeapp.NewCreateRouteUseCase(routeRepo, routeCarrierReader, routeVehicleReader, routeDriverReader, routeTenantDestReader)
 	getRouteUC := routeapp.NewGetRouteUseCase(routeRepo, routeDetailBuilder)
 	listRoutesUC := routeapp.NewListRoutesUseCase(routeRepo, routePassengerReader)
-	updateRouteUC := routeapp.NewUpdateRouteUseCase(routeRepo, routeVehicleReader, routeDriverReader, routeTenantDestReader)
-	patchRouteUC := routeapp.NewPatchRouteUseCase(routeRepo, routeVehicleReader, routeDriverReader, routeTenantDestReader, routePassengerReader, routeDetailBuilder, auditSvc)
+	updateRouteUC := routeapp.NewUpdateRouteUseCase(routeRepo, routeCarrierReader, routeVehicleReader, routeDriverReader, routeTenantDestReader)
+	patchRouteUC := routeapp.NewPatchRouteUseCase(routeRepo, routeCarrierReader, routeVehicleReader, routeDriverReader, routeTenantDestReader, routePassengerReader, routeDetailBuilder, auditSvc)
 	calcGeomUC := routeapp.NewCalculateGeometryUseCase(routeRepo, routePickupReader, routeTenantDestReader, tenantCfgReader, routingEngine, routeDetailBuilder)
 	approveDurUC := routeapp.NewApproveDurationOverrideUseCase(routeRepo, routeTenantDestReader, tenantCfgReader, routeDetailBuilder)
 	publishRouteUC := routeapp.NewPublishRouteUseCase(routeRepo, tenantCfgReader, routeVehicleReader, routeTenantDestReader, routePassengerReader, routePickupReader, routeDetailBuilder, auditSvc)
@@ -276,7 +272,7 @@ func main() {
 	routePropBinder := routeinfra.NewProposalPassengerBinder(pool)
 	generateRoutesUC := routeapp.NewGenerateRoutesUseCase(
 		routeRepo, routeGenStore, routeGenEngine, routePassengerReader, routeTenantDestReader,
-		routeVehicleReader, routeDriverReader, routeContractMotor, routeMotorReader, routePropBinder,
+		routeCarrierReader, routeVehicleReader, routeDriverReader, routeContractMotor, routeMotorReader, routePropBinder,
 	)
 	assignPassengersUC := routeapp.NewAssignPassengersUseCase(
 		routeRepo, routePassengerReader, routeVehicleReader, routePropBinder,
@@ -333,6 +329,11 @@ func main() {
 	)
 
 	importLookupReader := dataimportinfra.NewLookupReader(pool)
+	importCarrierUC := dataimportapp.NewCarrierImportUseCase(
+		importLookupReader,
+		carrierapp.NewCreateCarrierUseCase(carrierRepo),
+		carrierapp.NewUpdateCarrierUseCase(carrierRepo),
+	)
 	importVehicleUC := dataimportapp.NewVehicleImportUseCase(
 		importLookupReader,
 		vehicleapp.NewCreateVehicleUseCase(vehicleRepo),
@@ -363,6 +364,7 @@ func main() {
 		passengerinfra.NewAddressGeocoder(cfg),
 	)
 	dataimportH := dataimporthandler.New(
+		importCarrierUC,
 		importVehicleUC,
 		importDriverUC,
 		importPassengerUC,
@@ -463,23 +465,6 @@ func main() {
 		time.Duration(cfg.MonitoringStreamIntervalSec)*time.Second,
 	)
 
-	costRepo := costinfra.NewRepository(pool)
-	costFuelAlertRepo := costinfra.NewFuelAlertRepository(pool)
-	costFuelDetector := costapp.NewFuelEfficiencyDetector(costRepo, costFuelAlertRepo)
-	costVehicleResolver := costinfra.NewDriverFuelVehicleResolver(rexecStore, rexecStore)
-	costDriverFuelUC := costapp.NewCreateDriverFuelLogUseCase(costRepo, costVehicleResolver, auditSvc, costFuelDetector)
-	costWebFuelUC := costapp.NewCreateWebFuelSupplyUseCase(costRepo, auditSvc, costFuelDetector)
-	costListFuelAlertsUC := costapp.NewListFuelAlertsUseCase(costFuelAlertRepo)
-	costReviewFuelAlertUC := costapp.NewReviewFuelAlertUseCase(costFuelAlertRepo)
-	costH := costhandler.New(
-		rexecDriverBrief,
-		costDriverFuelUC,
-		costWebFuelUC,
-		costListFuelAlertsUC,
-		costReviewFuelAlertUC,
-		permCache,
-	)
-
 	occRepo := occinfra.NewRepository(pool)
 	occH := occhandler.New(
 		occapp.NewCreateOccurrenceUseCase(occRepo),
@@ -493,6 +478,8 @@ func main() {
 
 	dashRepo := dashinfra.NewPostgresDashboardRepository(pool)
 	dashboardH := dashhandler.New(
+		dashapp.NewGetSummaryUseCase(dashRepo),
+		dashapp.NewGetTopRoutesUseCase(dashRepo),
 		dashapp.NewGetRecommendationsSnapshotUseCase(dashRepo),
 		dashapp.NewGetFuelEfficiencyUseCase(dashRepo),
 		dashapp.NewListPotentialSavingsSourcesUseCase(dashRepo),
@@ -502,12 +489,11 @@ func main() {
 	simRouteReader := siminfra.NewRouteReader(pool)
 	simPassengerReader := siminfra.NewPassengerReader(pool)
 	simVehicleReader := siminfra.NewVehicleReader(pool)
-	simBaselineReader := siminfra.NewFuelBaselineReader(pool)
 	simStaleDetector := siminfra.NewStaleDataDetector(pool)
 	simRouting := siminfra.NewRoutingEngineAdapter(routingEngine)
 	simPDFRenderer := siminfra.NewProposalPDFRenderer()
 	simObjectStorage := siminfra.NewMemoryObjectStorage()
-	simGenerateUC := simapp.NewGenerateSimulationUseCase(simRepo, simRouteReader, simPassengerReader, simBaselineReader, simRouting)
+	simGenerateUC := simapp.NewGenerateSimulationUseCase(simRepo, simRouteReader, simPassengerReader, simRouting)
 	simGenRunner := simapp.NewInProcessGenerationRunner(simGenerateUC)
 	simJobPublisher := siminfra.NewJobPublisherAdapter(simGenRunner)
 	simCreateUC := simapp.NewCreateSimulationUseCase(simRepo, simRouteReader, simPassengerReader, simVehicleReader, simJobPublisher, auditSvc)
@@ -524,7 +510,7 @@ func main() {
 	recRepo := recinfra.NewInsightRepository(pool)
 	recClock := recinfra.NewClock()
 	recGenUC := recapp.NewGenerateInsightsUseCase(
-		recinfra.NewFuelEfficiencyReader(pool),
+		recinfra.NewRouteKmReader(pool),
 		recinfra.NewOccupancyReader(pool),
 		recinfra.NewRouteReader(pool),
 		recRepo,
@@ -546,7 +532,6 @@ func main() {
 
 	driverMeAPI := chi.NewRouter()
 	driverMeAPI.Mount("/", rexecH.DriverMeRoutes())
-	costH.AttachDriverRoutes(driverMeAPI)
 	telH.AttachTo(driverMeAPI)
 
 	driverH := driverhandler.New(
@@ -640,6 +625,9 @@ func main() {
 		// Vehicles (module 05) — tenant scope only
 		r.With(platformmw.RequireTenantScope).Mount("/api/v1/vehicles", vehicleH.Routes())
 
+		// Carriers (module 03) — tenant scope only
+		r.With(platformmw.RequireTenantScope).Mount("/api/v1/carriers", carrierH.Routes())
+
 		// Drivers (module 06)
 		r.With(platformmw.RequireTenantScope).Mount("/api/v1/drivers", driverH.Routes())
 
@@ -664,7 +652,6 @@ func main() {
 		r.With(platformmw.RequireTenantScope, platformmw.RequirePermission("monitoring.read", permCache)).
 			Mount("/api/v1/monitoring", monitoringH.Routes())
 
-		r.With(platformmw.RequireTenantScope).Mount("/api/v1/cost", costH.Routes())
 		r.With(platformmw.RequireTenantScope).Mount("/api/v1/occurrences", occH.Routes())
 
 		r.With(platformmw.RequireTenantScope, platformmw.RequirePermission("dashboard.read", permCache)).

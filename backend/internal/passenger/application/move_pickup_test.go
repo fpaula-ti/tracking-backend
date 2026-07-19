@@ -74,7 +74,7 @@ func TestMovePickupPoint_InactivePassenger(t *testing.T) {
 	assert.Equal(t, "status", ve.Field)
 }
 
-func TestMovePickupPoint_ClientMismatch(t *testing.T) {
+func TestMovePickupPoint_SameRoute_OK(t *testing.T) {
 	tenantID := uuid.New()
 	routeID := uuid.New()
 	passID := uuid.New()
@@ -86,10 +86,13 @@ func TestMovePickupPoint_ClientMismatch(t *testing.T) {
 	ppRepo := &fakePickupRepo{byID: map[uuid.UUID]*domain.PickupPoint{
 		newPickup: {ID: newPickup, TenantID: tenantID, RouteID: routeID},
 	}}
-	uc := application.NewMovePickupPointUseCase(repo, ppRepo, &fakeRouteReader{vehicleID: uuid.New()}, &fakeVehicleReader{capacity: 10}, &fakeRouteMover{})
+	mover := &fakeRouteMover{}
+	uc := application.NewMovePickupPointUseCase(repo, ppRepo, &fakeRouteReader{vehicleID: uuid.New()}, &fakeVehicleReader{capacity: 10}, mover)
 	_, err := uc.Execute(context.Background(), tenantID, passID, newPickup)
-	var cm *domain.ClientMismatchError
-	require.ErrorAs(t, err, &cm)
+	require.NoError(t, err)
+	assert.Equal(t, routeID, mover.lastRoute)
+	require.NotNil(t, mover.lastPickup)
+	assert.Equal(t, newPickup, *mover.lastPickup)
 }
 
 type trackingPickupRepo struct {

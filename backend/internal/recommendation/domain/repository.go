@@ -19,17 +19,17 @@ type InsightRepository interface {
 	CarryForwardState(ctx context.Context, tenantID uuid.UUID, candidates []Insight) error
 }
 
-// FuelEfficiencyReader reads route km/L metrics for insight generation.
-type FuelEfficiencyReader interface {
-	ListRouteKmPerLiter(ctx context.Context, tenantID uuid.UUID, from, until time.Time) ([]RouteFuelMetrics, error)
+// RouteKmReader reads route real vs planned km for insight generation (RN-15.4).
+type RouteKmReader interface {
+	ListRouteKmMetrics(ctx context.Context, tenantID uuid.UUID, from, until time.Time) ([]RouteKmMetrics, error)
 }
 
-type RouteFuelMetrics struct {
+type RouteKmMetrics struct {
 	RouteID        uuid.UUID
 	VehicleID      uuid.UUID
 	RouteCode      string
-	KmPerLiter     float64
-	UsefulKm       float64
+	RealKm         float64
+	PlannedKm      float64
 	LowReliability bool
 }
 

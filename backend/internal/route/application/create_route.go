@@ -13,6 +13,7 @@ import (
 // CreateRouteUseCase creates a draft route (RN-05.2, RN-06.1, RN-03.3, RN-08.10–08.11).
 type CreateRouteUseCase struct {
 	repo       domain.RouteRepository
+	carrier    domain.CarrierReader
 	vehicle    domain.VehicleReader
 	driver     domain.DriverReader
 	tenantDest domain.TenantDestinationReader
@@ -20,20 +21,23 @@ type CreateRouteUseCase struct {
 
 func NewCreateRouteUseCase(
 	repo domain.RouteRepository,
+	carrier domain.CarrierReader,
 	vehicle domain.VehicleReader,
 	driver domain.DriverReader,
 	tenantDest domain.TenantDestinationReader,
 ) *CreateRouteUseCase {
-	return &CreateRouteUseCase{repo: repo, vehicle: vehicle, driver: driver, tenantDest: tenantDest}
+	return &CreateRouteUseCase{repo: repo, carrier: carrier, vehicle: vehicle, driver: driver, tenantDest: tenantDest}
 }
 
 type CreateRouteInput struct {
 	TenantID        uuid.UUID
 	Name            string
 	Code            string
+	CarrierID       uuid.UUID
 	VehicleID       uuid.UUID
 	DriverID        uuid.UUID
 	ArrivalDeadline string
+	UnitCost        *float64
 }
 
 func (uc *CreateRouteUseCase) Execute(ctx context.Context, in CreateRouteInput) (*domain.Route, error) {
@@ -45,25 +49,33 @@ func (uc *CreateRouteUseCase) Execute(ctx context.Context, in CreateRouteInput) 
 	if code == "" {
 		return nil, &domain.RouteCodeRequiredError{}
 	}
-	if err := validateRouteAssignments(ctx, in.TenantID, in.VehicleID, in.DriverID,
-		uc.repo, uc.vehicle, uc.driver, uc.tenantDest); err != nil {
+	if in.CarrierID == uuid.Nil {
+		return nil, &domain.ValidationError{Field: "carrier_id", Rule: "required", Message: "carrier_id is required"}
+	}
+	if in.UnitCost != nil && *in.UnitCost < 0 {
+		return nil, &domain.ValidationError{Field: "unit_cost", Rule: "min", Message: "unit_cost must be >= 0"}
+	}
+	if err := validateRouteAssignments(ctx, in.TenantID, in.CarrierID, in.VehicleID, in.DriverID,
+		uc.repo, uc.carrier, uc.vehicle, uc.driver, uc.tenantDest); err != nil {
 		return nil, err
 	}
-	slug, _, err := uc.tenantDest.GetSlugAndStatus(ctx, in.TenantID)
+	carrierName, _, err := uc.carrier.GetCarrierNameAndStatus(ctx, in.TenantID, in.CarrierID)
 	if err != nil {
 		return nil, err
 	}
-	seq, err := uc.repo.NextInternalCodeSequence(ctx, in.TenantID)
+	seq, err := uc.repo.NextInternalCodeSequence(ctx, in.TenantID, in.CarrierID)
 	if err != nil {
 		return nil, err
 	}
-	internalCode := fmt.Sprintf("R-%s-%04d", slug, seq)
+	internalCode := fmt.Sprintf("R-%s-%04d", domain.CarrierSlug(carrierName), seq)
 
 	rt := &domain.Route{
 		ID:                uuid.New(),
 		TenantID:          in.TenantID,
+		CarrierID:         in.CarrierID,
 		VehicleID:         in.VehicleID,
 		DriverID:          in.DriverID,
+		UnitCost:          in.UnitCost,
 		InternalCode:      internalCode,
 		Code:              code,
 		Name:              name,

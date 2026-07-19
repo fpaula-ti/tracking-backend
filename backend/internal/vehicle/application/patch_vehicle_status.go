@@ -8,24 +8,21 @@ import (
 	"github.com/FlavioVilaca/tracking/internal/vehicle/domain"
 )
 
-// PatchVehicleStatusInput changes operational status with audit fields.
+// PatchVehicleStatusInput changes cadastral status (active/inactive).
 type PatchVehicleStatusInput struct {
 	TenantID  uuid.UUID
 	VehicleID uuid.UUID
-	UserID    uuid.UUID
 	Status    domain.VehicleStatus
-	Reason    *string
-	Notes     *string
 }
 
-// PatchVehicleStatusOutput returns the vehicle after transition plus warnings.
+// PatchVehicleStatusOutput returns the vehicle after status change plus warnings.
 type PatchVehicleStatusOutput struct {
 	Vehicle                 *domain.Vehicle
 	Warnings                []string
 	ActivePlannedRouteCount int
 }
 
-// PatchVehicleStatusUseCase applies status transitions with immutable history (RN-05.11).
+// PatchVehicleStatusUseCase applies cadastral soft-delete/reactivation (RN-05.8).
 type PatchVehicleStatusUseCase struct {
 	repo domain.Repository
 }
@@ -35,7 +32,7 @@ func NewPatchVehicleStatusUseCase(repo domain.Repository) *PatchVehicleStatusUse
 	return &PatchVehicleStatusUseCase{repo: repo}
 }
 
-// Execute validates transition, writes history + vehicle row, and adds maintenance warnings (RN-05.9).
+// Execute validates status and updates the vehicle row (no history table).
 func (uc *PatchVehicleStatusUseCase) Execute(ctx context.Context, in PatchVehicleStatusInput) (PatchVehicleStatusOutput, error) {
 	if !in.Status.Valid() {
 		return PatchVehicleStatusOutput{}, &domain.ValidationError{Field: "status", Rule: "invalid", Message: "invalid status value"}
@@ -46,16 +43,16 @@ func (uc *PatchVehicleStatusUseCase) Execute(ctx context.Context, in PatchVehicl
 		return PatchVehicleStatusOutput{}, err
 	}
 
-	if cur.Status == in.Status {
-		n, _ := uc.repo.CountActivePlannedRoutes(ctx, in.TenantID, in.VehicleID)
-		return PatchVehicleStatusOutput{Vehicle: cur, ActivePlannedRouteCount: n}, nil
-	}
-
-	if err := domain.ValidateStatusTransition(cur.Status, in.Status); err != nil {
+	n, err := uc.repo.CountActivePlannedRoutes(ctx, in.TenantID, in.VehicleID)
+	if err != nil {
 		return PatchVehicleStatusOutput{}, err
 	}
 
-	if err := uc.repo.UpdateStatusWithHistory(ctx, in.TenantID, in.VehicleID, in.Status, in.UserID, in.Reason, in.Notes); err != nil {
+	if cur.Status == in.Status {
+		return PatchVehicleStatusOutput{Vehicle: cur, ActivePlannedRouteCount: n}, nil
+	}
+
+	if err := uc.repo.UpdateStatus(ctx, in.TenantID, in.VehicleID, in.Status); err != nil {
 		return PatchVehicleStatusOutput{}, err
 	}
 
@@ -64,13 +61,8 @@ func (uc *PatchVehicleStatusUseCase) Execute(ctx context.Context, in PatchVehicl
 		return PatchVehicleStatusOutput{}, err
 	}
 
-	n, err := uc.repo.CountActivePlannedRoutes(ctx, in.TenantID, in.VehicleID)
-	if err != nil {
-		return PatchVehicleStatusOutput{}, err
-	}
-
 	var warnings []string
-	if in.Status == domain.VehicleStatusMaintenance && n > 0 {
+	if in.Status == domain.VehicleStatusInactive && n > 0 {
 		warnings = append(warnings, "vehicle_has_planned_routes")
 	}
 

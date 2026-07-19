@@ -13,17 +13,17 @@ import (
 
 // GenerateInsightsUseCase runs batch insight generation per tenant (RN-15.1, D5).
 type GenerateInsightsUseCase struct {
-	fuelEfficiency domain.FuelEfficiencyReader
-	occupancy      domain.OccupancyReader
-	routes         domain.RouteReader
-	repo           domain.InsightRepository
-	tenants        domain.TenantLister
-	thresholds     domain.Thresholds
-	clock          domain.Clock
+	routeKm    domain.RouteKmReader
+	occupancy  domain.OccupancyReader
+	routes     domain.RouteReader
+	repo       domain.InsightRepository
+	tenants    domain.TenantLister
+	thresholds domain.Thresholds
+	clock      domain.Clock
 }
 
 func NewGenerateInsightsUseCase(
-	fuelEfficiency domain.FuelEfficiencyReader,
+	routeKm domain.RouteKmReader,
 	occupancy domain.OccupancyReader,
 	routes domain.RouteReader,
 	repo domain.InsightRepository,
@@ -35,13 +35,13 @@ func NewGenerateInsightsUseCase(
 		thresholds = domain.DefaultThresholds()
 	}
 	return &GenerateInsightsUseCase{
-		fuelEfficiency: fuelEfficiency,
-		occupancy:      occupancy,
-		routes:         routes,
-		repo:           repo,
-		tenants:        tenants,
-		thresholds:     thresholds,
-		clock:          clock,
+		routeKm:    routeKm,
+		occupancy:  occupancy,
+		routes:     routes,
+		repo:       repo,
+		tenants:    tenants,
+		thresholds: thresholds,
+		clock:      clock,
 	}
 }
 
@@ -88,12 +88,12 @@ func (uc *GenerateInsightsUseCase) Run(ctx context.Context, tenantID uuid.UUID, 
 		insights = append(insights, domain.DetectOversizedVehicle(tenantID, occ, uc.thresholds, validFrom, validUntil, jobID)...)
 	}
 
-	if uc.fuelEfficiency != nil {
-		metrics, err := uc.fuelEfficiency.ListRouteKmPerLiter(ctx, tenantID, windowFrom, validUntil)
+	if uc.routeKm != nil {
+		metrics, err := uc.routeKm.ListRouteKmMetrics(ctx, tenantID, windowFrom, validUntil)
 		if err != nil {
 			return 0, err
 		}
-		insights = append(insights, domain.DetectLowKmPerLiter(tenantID, metrics, uc.thresholds, validFrom, validUntil, jobID)...)
+		insights = append(insights, domain.DetectExcessKm(tenantID, metrics, uc.thresholds, validFrom, validUntil, jobID)...)
 	}
 
 	if uc.routes != nil {

@@ -31,7 +31,6 @@ func TestGetVehicleUseCase_Success(t *testing.T) {
 			LicensePlate: "ABC1234", PassengerCapacity: 12,
 		},
 		countRoutes: 2,
-		hasActiveFC: true,
 	}
 	uc := application.NewGetVehicleUseCase(repo)
 
@@ -39,7 +38,6 @@ func TestGetVehicleUseCase_Success(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, vid, out.Vehicle.ID)
 	assert.Equal(t, 2, out.ActivePlannedRouteCount)
-	assert.True(t, out.HasActiveFixedCosts)
 }
 
 func TestGetVehicleUseCase_CountRoutesError(t *testing.T) {

@@ -128,6 +128,10 @@ func minimalCreateTenantBody(t *testing.T, overrides map[string]any) map[string]
 		"document": uniqueCNPJForTest(t, 0), "email": uniqueEmailForTest(t, "seed"),
 		"phone": "11999999999", "timezone": "America/Sao_Paulo",
 		"ibge_municipio_id": 3550308,
+		"slug":              "seed-co-" + tag,
+		"destination_address": "Av. Paulista, 1000, São Paulo, SP",
+		"destination_lat":     -23.5505200,
+		"destination_lng":     -46.6333080,
 	}
 	for k, v := range overrides {
 		b[k] = v
@@ -244,6 +248,7 @@ func TestCreateTenant_DuplicateCNPJ(t *testing.T) {
 	body["name"] = "Tenant B"
 	body["email"] = "b@b.com"
 	body["legal_name"] = "Tenant B Ltda"
+	body["slug"] = "tenant-b-" + fmt.Sprintf("%08x", crc32.ChecksumIEEE([]byte(t.Name()+"-b")))
 
 	resp2 := doPost(t, srv.URL+"/api/v1/tenants", body)
 	defer resp2.Body.Close()
@@ -269,6 +274,7 @@ func TestCreateTenant_DuplicateNameNormalized(t *testing.T) {
 	r2 := doPost(t, srv.URL+"/api/v1/tenants", minimalCreateTenantBody(t,map[string]any{
 		"name": "  manaus express  ", "legal_name": "Outra Razão Social Ltda", "email": "b@dup.name",
 		"document": uniqueCNPJForTest(t, 2),
+		"slug":     "manaus-express-b-" + fmt.Sprintf("%08x", crc32.ChecksumIEEE([]byte(t.Name()+"-b"))),
 	}))
 	defer r2.Body.Close()
 	assert.Equal(t, http.StatusConflict, r2.StatusCode)
@@ -287,6 +293,7 @@ func TestCreateTenant_DuplicateLegalNameNormalized(t *testing.T) {
 	r2 := doPost(t, srv.URL+"/api/v1/tenants", minimalCreateTenantBody(t,map[string]any{
 		"name": "Empresa B", "legal_name": "  holdco única ltda  ", "email": "b@dup.legal",
 		"document": uniqueCNPJForTest(t, 2),
+		"slug":     "empresa-b-" + fmt.Sprintf("%08x", crc32.ChecksumIEEE([]byte(t.Name()+"-b"))),
 	}))
 	defer r2.Body.Close()
 	assert.Equal(t, http.StatusConflict, r2.StatusCode)
@@ -305,6 +312,7 @@ func TestUpdateTenant_DuplicateNameFromAnotherTenant(t *testing.T) {
 	r2 := doPost(t, srv.URL+"/api/v1/tenants", minimalCreateTenantBody(t,map[string]any{
 		"name": "Segunda Frota", "legal_name": "Segunda Frota Ltda", "email": "2@dup.put",
 		"document": uniqueCNPJForTest(t, 2),
+		"slug":     "segunda-frota-" + fmt.Sprintf("%08x", crc32.ChecksumIEEE([]byte(t.Name()+"-2"))),
 	}))
 	require.Equal(t, http.StatusCreated, r2.StatusCode)
 	var e2 map[string]any
@@ -315,7 +323,10 @@ func TestUpdateTenant_DuplicateNameFromAnotherTenant(t *testing.T) {
 	putBody := map[string]any{
 		"name": "Primeira Frota", "legal_name": "Segunda Frota Ltda", "email": "2@dup.put",
 		"phone": "11987654321", "timezone": "America/Sao_Paulo",
-		"ibge_municipio_id": 1302603,
+		"ibge_municipio_id":   1302603,
+		"destination_address": "Av. Paulista, 1000, São Paulo, SP",
+		"destination_lat":     -23.5505200,
+		"destination_lng":     -46.6333080,
 	}
 	resp := doPut(t, fmt.Sprintf("%s/api/v1/tenants/%s", srv.URL, id2), putBody)
 	defer resp.Body.Close()
@@ -689,6 +700,9 @@ func TestUpdateTenant_HappyPath(t *testing.T) {
 		"name": "After", "legal_name": "After Ltda", "email": "after@x.com",
 		"phone": "11987654321", "timezone": "America/Manaus",
 		"ibge_municipio_id": 1302603,
+		"destination_address": "Av. Constantino Nery, 5000, Manaus, AM",
+		"destination_lat":     -3.1190275,
+		"destination_lng":     -60.0217314,
 	}
 	resp := doPut(t, fmt.Sprintf("%s/api/v1/tenants/%s", srv.URL, tenantID), putBody)
 	defer resp.Body.Close()
@@ -768,8 +782,11 @@ func TestGetTenant_TenantAdmin_OwnershipEnforced(t *testing.T) {
 
 	// Seed the same tenant directly (new container = fresh DB).
 	_, err = pool2.Exec(context.Background(),
-		`INSERT INTO tenants (id, name, legal_name, document, email, phone, status, timezone, ibge_municipio_id)
-		 VALUES ($1, 'Owned', 'Owned Ltda', $2, 'o@o.com', '5511999999999', 'active', 'America/Sao_Paulo', 3550308)
+		`INSERT INTO tenants (id, name, legal_name, document, email, phone, slug,
+		 destination_address, destination_lat, destination_lng, status, timezone, ibge_municipio_id)
+		 VALUES ($1, 'Owned', 'Owned Ltda', $2, 'o@o.com', '5511999999999', 'owned-fixture',
+		 'Av. Paulista, 1000, São Paulo, SP', -23.5505200, -46.6333080,
+		 'active', 'America/Sao_Paulo', 3550308)
 		 ON CONFLICT (id) DO NOTHING`,
 		ownID, uniqueCNPJForTest(t, 0),
 	)
@@ -793,10 +810,13 @@ func insertTenantWithConfig(t *testing.T, pool *pgxpool.Pool, id uuid.UUID, name
 	t.Helper()
 	ctx := context.Background()
 	_, err := pool.Exec(ctx, `
-		INSERT INTO tenants (id, name, legal_name, document, email, phone, status, timezone, ibge_municipio_id)
-		VALUES ($1, $2, $3, $4, $5, '5511999999999', 'active', 'America/Sao_Paulo', 3550308)
+		INSERT INTO tenants (id, name, legal_name, document, email, phone, slug,
+		 destination_address, destination_lat, destination_lng, status, timezone, ibge_municipio_id)
+		VALUES ($1, $2, $3, $4, $5, '5511999999999', $6,
+		 'Av. Paulista, 1000, São Paulo, SP', -23.5505200, -46.6333080,
+		 'active', 'America/Sao_Paulo', 3550308)
 		ON CONFLICT (id) DO NOTHING`,
-		id, name, name+" LTDA", document, email,
+		id, name, name+" LTDA", document, email, fmt.Sprintf("tenant-%s", id.String()[:8]),
 	)
 	require.NoError(t, err)
 	_, err = pool.Exec(ctx, `
@@ -843,6 +863,9 @@ func TestTenantIsolation_ForeignTenantForbidden(t *testing.T) {
 	putBody := map[string]any{
 		"name": "X", "legal_name": "X LTDA", "email": "x@x.com", "phone": "+5511999999999",
 		"timezone": "America/Sao_Paulo", "ibge_municipio_id": 3550308,
+		"destination_address": "Av. Paulista, 1000, São Paulo, SP",
+		"destination_lat":     -23.5505200,
+		"destination_lng":     -46.6333080,
 	}
 	assert403(http.MethodPut, base+"/"+tb, putBody)
 

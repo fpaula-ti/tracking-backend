@@ -4,6 +4,7 @@ package infrastructure_test
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -23,10 +24,11 @@ func setupDeviceTokenPool(t *testing.T) (*pgxpool.Pool, uuid.UUID, uuid.UUID, fu
 	tenantID := uuid.New()
 	userID := uuid.New()
 	doc := strings.ReplaceAll(tenantID.String(), "-", "")[:14]
+	slug := fmt.Sprintf("tokens-%s", tenantID.String()[:8])
 	_, err := pool.Exec(ctx, `
-		INSERT INTO tenants (id, name, legal_name, document, email, phone, status, timezone)
-		VALUES ($1, 'Push Tenant', 'Push Tenant LTDA', $2, $3, '11999990001', 'active', 'America/Sao_Paulo')`,
-		tenantID, doc, "tokens-"+tenantID.String()[:8]+"@test.local",
+		INSERT INTO tenants (id, name, legal_name, document, email, phone, slug, destination_address, destination_lat, destination_lng, status, timezone, ibge_municipio_id)
+		VALUES ($1, 'Push Tenant', 'Push Tenant LTDA', $2, $3, '11999990001', $4, 'Av. Paulista, 1000, São Paulo, SP', -23.5505200, -46.6333080, 'active', 'America/Sao_Paulo', 3550308)`,
+		tenantID, doc, "tokens-"+tenantID.String()[:8]+"@test.local", slug,
 	)
 	require.NoError(t, err)
 	_, err = pool.Exec(ctx, `

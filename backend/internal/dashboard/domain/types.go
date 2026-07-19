@@ -8,24 +8,29 @@ import (
 
 const CurrencyBRL = "BRL"
 
-// ExecutiveSummary aggregates consolidation KPIs for a period.
+// ExecutiveSummary aggregates operational KPIs for a period.
 type ExecutiveSummary struct {
 	PeriodStart               time.Time
 	PeriodEnd                 time.Time
 	IncludeLowReliability     bool
-	ConsolidationSnapshotID   *uuid.UUID
+	TotalKm                   float64
+	AvgKmPerRoute             float64
+	FleetAvgOccupancyPct      *float64
+	// Deprecated: kept for backward-compatible repo scans during migration.
 	TotalCost                 float64
 	AvgCostPerKm              float64
-	FleetAvgOccupancyPct      *float64
+	ConsolidationSnapshotID   *uuid.UUID
 	Currency                  string
 }
 
-// RouteRanking is one row in the top routes by cost widget.
+// RouteRanking is one row in the top routes by km widget.
 type RouteRanking struct {
 	RouteID   uuid.UUID
 	RouteName string
-	TotalCost float64
+	TotalKm   float64
 	Rank      int
+	// Deprecated: alias of TotalKm for legacy callers.
+	TotalCost float64
 }
 
 // RecommendationCounts holds open insight counts grouped by severity.

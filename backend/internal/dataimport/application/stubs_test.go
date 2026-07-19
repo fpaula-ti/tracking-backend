@@ -2,11 +2,11 @@ package application_test
 
 import (
 	"context"
-	"time"
 
 	"github.com/google/uuid"
 
 	dataimportdomain "github.com/FlavioVilaca/tracking/internal/dataimport/domain"
+	carrierdomain "github.com/FlavioVilaca/tracking/internal/carrier/domain"
 	vehicledomain "github.com/FlavioVilaca/tracking/internal/vehicle/domain"
 )
 
@@ -14,7 +14,7 @@ type vehicleRepoStub struct {
 	getVehicle *vehicledomain.Vehicle
 }
 
-func (s *vehicleRepoStub) CreateWithBootstrapHistory(_ context.Context, v *vehicledomain.Vehicle, _ uuid.UUID) error {
+func (s *vehicleRepoStub) Create(_ context.Context, v *vehicledomain.Vehicle) error {
 	if s.getVehicle == nil {
 		s.getVehicle = v
 	}
@@ -37,47 +37,59 @@ func (s *vehicleRepoStub) Update(_ context.Context, v *vehicledomain.Vehicle) er
 	return nil
 }
 
-func (s *vehicleRepoStub) UpdateStatusWithHistory(context.Context, uuid.UUID, uuid.UUID, vehicledomain.VehicleStatus, uuid.UUID, *string, *string) error {
+func (s *vehicleRepoStub) UpdateStatus(context.Context, uuid.UUID, uuid.UUID, vehicledomain.VehicleStatus) error {
 	return nil
-}
-
-func (s *vehicleRepoStub) ListStatusHistory(context.Context, vehicledomain.HistoryFilter) ([]vehicledomain.VehicleStatusChange, int, error) {
-	return nil, 0, nil
 }
 
 func (s *vehicleRepoStub) CountActivePlannedRoutes(context.Context, uuid.UUID, uuid.UUID) (int, error) {
 	return 0, nil
 }
 
-func (s *vehicleRepoStub) HasActiveFixedCosts(context.Context, uuid.UUID, uuid.UUID) (bool, error) {
-	return false, nil
+func (s *vehicleRepoStub) GetCarrierInTenant(context.Context, uuid.UUID, uuid.UUID) (string, error) {
+	return "active", nil
 }
 
-func (s *vehicleRepoStub) CreateFixedCost(context.Context, *vehicledomain.VehicleFixedCost) error {
+type carrierRepoStub struct {
+	getCarrier *carrierdomain.Carrier
+}
+
+func (s *carrierRepoStub) Create(_ context.Context, c *carrierdomain.Carrier) error {
+	if s.getCarrier == nil {
+		s.getCarrier = c
+	}
 	return nil
 }
 
-func (s *vehicleRepoStub) GetFixedCostByID(context.Context, uuid.UUID, uuid.UUID) (*vehicledomain.VehicleFixedCost, error) {
-	return nil, nil
+func (s *carrierRepoStub) GetByID(_ context.Context, _, id uuid.UUID) (*carrierdomain.Carrier, error) {
+	if s.getCarrier != nil && s.getCarrier.ID == id {
+		return s.getCarrier, nil
+	}
+	return s.getCarrier, nil
 }
 
-func (s *vehicleRepoStub) ListFixedCostsByVehicle(context.Context, uuid.UUID, uuid.UUID, bool) ([]vehicledomain.VehicleFixedCost, error) {
-	return nil, nil
+func (s *carrierRepoStub) List(_ context.Context, _ carrierdomain.CarrierFilter) ([]carrierdomain.Carrier, int, error) {
+	return nil, 0, nil
 }
 
-func (s *vehicleRepoStub) UpdateFixedCost(context.Context, *vehicledomain.VehicleFixedCost) error {
+func (s *carrierRepoStub) Update(_ context.Context, c *carrierdomain.Carrier) error {
+	s.getCarrier = c
 	return nil
 }
 
-func (s *vehicleRepoStub) TerminateFixedCost(context.Context, uuid.UUID, uuid.UUID, time.Time) error {
+func (s *carrierRepoStub) UpdateStatus(context.Context, uuid.UUID, uuid.UUID, carrierdomain.CarrierStatus) error {
 	return nil
 }
 
 type fakeLookup struct {
+	carrier   *dataimportdomain.CarrierLookup
 	vehicle   *dataimportdomain.VehicleLookup
 	driver    *dataimportdomain.DriverLookup
 	passenger *dataimportdomain.PassengerLookup
 	route     *dataimportdomain.RouteLookup
+}
+
+func (f *fakeLookup) FindCarrierByDocumentDigits(context.Context, uuid.UUID, string) (*dataimportdomain.CarrierLookup, error) {
+	return f.carrier, nil
 }
 
 func (f *fakeLookup) FindVehicleByPlateDigits(context.Context, uuid.UUID, string) (*dataimportdomain.VehicleLookup, error) {

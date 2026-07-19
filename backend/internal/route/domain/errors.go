@@ -31,6 +31,23 @@ type TenantSuspendedError struct{}
 
 func (e *TenantSuspendedError) Error() string { return "tenant suspended for route destination" }
 
+// CarrierNotFoundError when carrier_id does not belong to the tenant (RN-08.11).
+type CarrierNotFoundError struct{}
+
+func (e *CarrierNotFoundError) Error() string { return "carrier not found" }
+
+// CarrierInactiveError when carrier is not active.
+type CarrierInactiveError struct{}
+
+func (e *CarrierInactiveError) Error() string { return "carrier inactive for route assignment" }
+
+// VehicleCarrierMismatchError is RN-08.11 when vehicle.carrier_id != route.carrier_id.
+type VehicleCarrierMismatchError struct{}
+
+func (e *VehicleCarrierMismatchError) Error() string {
+	return "vehicle does not belong to route carrier"
+}
+
 // CrossTenantReferenceError when FK targets belong to another tenant.
 type CrossTenantReferenceError struct {
 	Field string

@@ -10,7 +10,7 @@ import (
 )
 
 // PlatformActiveTenantFromHeader binds tenant scope for platform_* JWTs that omit
-// custom:tenant_id (Cognito) when the SPA sends the active tenant UUID (RN-18.4).
+// custom:tenant_id when the SPA sends the active tenant UUID (RN-18.4).
 // If the JWT already set a tenant, the header is ignored.
 func PlatformActiveTenantFromHeader(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

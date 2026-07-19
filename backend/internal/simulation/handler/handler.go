@@ -172,20 +172,14 @@ func resultToAttrs(res domain.SimulationResult, stale bool) map[string]any {
 	if res.KmAfter != nil {
 		attrs["km_after"] = *res.KmAfter
 	}
-	if res.KmBefore != nil && res.KmAfter != nil {
-		attrs["delta_km"] = *res.KmBefore - *res.KmAfter
+	if res.DeltaKm != nil {
+		attrs["delta_km"] = *res.DeltaKm
 	}
-	if res.EstimatedLitersBefore != nil {
-		attrs["estimated_liters_before"] = *res.EstimatedLitersBefore
+	if res.ConfidenceFloorKm != nil {
+		attrs["confidence_floor_km"] = *res.ConfidenceFloorKm
 	}
-	if res.EstimatedLitersAfter != nil {
-		attrs["estimated_liters_after"] = *res.EstimatedLitersAfter
-	}
-	if res.EstimatedLitersSaved != nil {
-		attrs["estimated_liters_saved"] = *res.EstimatedLitersSaved
-	}
-	if res.ConfidenceIntervalPct != nil {
-		attrs["confidence_interval_pct"] = *res.ConfidenceIntervalPct
+	if res.ConfidenceCeilingKm != nil {
+		attrs["confidence_ceiling_km"] = *res.ConfidenceCeilingKm
 	}
 	if res.ProposalPDFInternalS3Key != nil {
 		attrs["proposal_pdf_internal_s3_key"] = *res.ProposalPDFInternalS3Key

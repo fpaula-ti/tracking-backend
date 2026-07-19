@@ -117,13 +117,31 @@ func (f *fakeTenantRepo) UpdateConfig(_ context.Context, cfg *domain.TenantConfi
 
 func validCreateInput() CreateTenantInput {
 	return CreateTenantInput{
-		Name:            "Trans Co",
-		LegalName:       "Trans Co Ltda",
-		Document:        validCNPJ,
-		Email:           "a@example.com",
-		Phone:           "11999999999",
-		Timezone:        "America/Sao_Paulo",
-		IbgeMunicipioID: 3550308,
+		Name:               "Trans Co",
+		LegalName:          "Trans Co Ltda",
+		Document:           validCNPJ,
+		Email:              "a@example.com",
+		Phone:              "11999999999",
+		Slug:               "trans-co",
+		DestinationAddress: "Av. Paulista, 1000, São Paulo, SP",
+		DestinationLat:     -23.5505200,
+		DestinationLng:     -46.6333080,
+		Timezone:           "America/Sao_Paulo",
+		IbgeMunicipioID:    3550308,
+	}
+}
+
+func validUpdateInput(id uuid.UUID) UpdateTenantInput {
+	return UpdateTenantInput{
+		ID:                 id,
+		Name:               "New",
+		LegalName:          "New Ltda",
+		Email:              "new@y.com",
+		Phone:              "11888888888",
+		DestinationAddress: "Av. Paulista, 1000, São Paulo, SP",
+		DestinationLat:     -23.5505200,
+		DestinationLng:     -46.6333080,
+		IbgeMunicipioID:    3550308,
 	}
 }
 
@@ -218,6 +236,8 @@ func TestUpdateTenant_InvalidTimezone_ReturnsError(t *testing.T) {
 	uc := NewUpdateTenantUseCase(repo, &fakeIbgeRepo{exists: true}, nil)
 	_, err := uc.Execute(context.Background(), UpdateTenantInput{
 		ID: id, Name: "New", LegalName: "New Ltda", Email: "x@y.com", Phone: "11999999999",
+		DestinationAddress: "Av. Paulista, 1000, São Paulo, SP",
+		DestinationLat:     -23.55, DestinationLng: -46.63,
 		Timezone: "Invalid/Zone", IbgeMunicipioID: 3550308,
 	})
 	var tz *domain.InvalidTimezoneError
@@ -233,6 +253,8 @@ func TestUpdateTenant_DuplicateName_ReturnsError(t *testing.T) {
 	uc := NewUpdateTenantUseCase(repo, &fakeIbgeRepo{exists: true}, nil)
 	_, err := uc.Execute(context.Background(), UpdateTenantInput{
 		ID: id, Name: "Taken", LegalName: "Old Ltda", Email: "x@y.com", Phone: "11999999999",
+		DestinationAddress: "Av. Paulista, 1000, São Paulo, SP",
+		DestinationLat:     -23.55, DestinationLng: -46.63,
 		IbgeMunicipioID: 3550308,
 	})
 	var dup *domain.DuplicateTenantNameError
@@ -243,10 +265,7 @@ func TestUpdateTenant_HappyPath_UpdatesFields(t *testing.T) {
 	id := uuid.New()
 	repo := &fakeTenantRepo{tenant: &domain.Tenant{ID: id, Name: "Old", LegalName: "Old Ltda", Timezone: "America/Sao_Paulo"}}
 	uc := NewUpdateTenantUseCase(repo, &fakeIbgeRepo{exists: true}, nil)
-	out, err := uc.Execute(context.Background(), UpdateTenantInput{
-		ID: id, Name: "New", LegalName: "New Ltda", Email: "new@y.com", Phone: "11888888888",
-		IbgeMunicipioID: 3550308,
-	})
+	out, err := uc.Execute(context.Background(), validUpdateInput(id))
 	require.NoError(t, err)
 	assert.Equal(t, "New", out.Name)
 	assert.Equal(t, "America/Sao_Paulo", out.Timezone)
@@ -298,10 +317,12 @@ func TestUpdateTenantStatus_NotFound_ReturnsError(t *testing.T) {
 
 func TestUpdateTenant_UnknownIbge_ReturnsError(t *testing.T) {
 	id := uuid.New()
-	repo := &fakeTenantRepo{tenant: &domain.Tenant{ID: id, Name: "X", LegalName: "X Ltda"}}
+	repo := &fakeTenantRepo{tenant: &domain.Tenant{ID: id, Name: "Acme Co", LegalName: "Acme Co Ltda"}}
 	uc := NewUpdateTenantUseCase(repo, &fakeIbgeRepo{exists: false}, nil)
 	_, err := uc.Execute(context.Background(), UpdateTenantInput{
-		ID: id, Name: "X", LegalName: "X Ltda", Email: "x@y.com", Phone: "11999999999",
+		ID: id, Name: "Acme Co", LegalName: "Acme Co Ltda", Email: "x@y.com", Phone: "11999999999",
+		DestinationAddress: "Av. Paulista, 1000, São Paulo, SP",
+		DestinationLat:     -23.55, DestinationLng: -46.63,
 		IbgeMunicipioID: 9999999,
 	})
 	var ibge *domain.UnknownIbgeMunicipioError

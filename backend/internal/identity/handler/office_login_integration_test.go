@@ -22,7 +22,7 @@ func seedOfficeUser(t *testing.T, env *testEnv, email, password, roleName string
 
 	var tenantID *uuid.UUID
 	if roleName != "platform_admin" && roleName != "platform_operations" &&
-		roleName != "platform_finance" && roleName != "platform_analyst" {
+		roleName != "platform_analyst" {
 		tid := testTenantA
 		tenantID = &tid
 	}
@@ -110,7 +110,7 @@ func TestOfficeLogin_WrongPassword(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.cleanup()
 
-	seedOfficeUser(t, env, "fin@acme.com", "RightPass1", "finance", false)
+	seedOfficeUser(t, env, "fin@acme.com", "RightPass1", "operations", false)
 
 	resp := post(t, env.srv.URL+"/auth/office/login", map[string]string{
 		"email":    "fin@acme.com",
@@ -302,7 +302,7 @@ func TestOfficeLogin_InactiveUserRejected(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.cleanup()
 
-	uid := seedOfficeUser(t, env, "off@acme.com", "Whatever123", "finance", false)
+	uid := seedOfficeUser(t, env, "off@acme.com", "Whatever123", "operations", false)
 
 	_, err := env.pool.Exec(context.Background(), `
 		UPDATE users SET status = 'inactive' WHERE id = $1

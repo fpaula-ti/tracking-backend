@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/FlavioVilaca/tracking/internal/route/domain"
@@ -17,11 +18,30 @@ func NewContractMotorReader(db *pgxpool.Pool) *ContractMotorReaderPostgres {
 	return &ContractMotorReaderPostgres{db: db}
 }
 
-// GetActiveContractForTenant returns motor constraints without revenue contracts (fork: capacity-only).
-func (r *ContractMotorReaderPostgres) GetActiveContractForTenant(ctx context.Context, tenantID uuid.UUID) (*domain.MotorContractInfo, error) {
-	_ = ctx
-	_ = tenantID
-	return &domain.MotorContractInfo{Modality: "fixed_route"}, nil
+// GetCarrierMotorInfo returns closed-contract constraints from carriers (module 03).
+func (r *ContractMotorReaderPostgres) GetCarrierMotorInfo(ctx context.Context, tenantID, carrierID uuid.UUID) (*domain.MotorContractInfo, error) {
+	const q = `
+		SELECT contract_routes_count, status
+		FROM carriers
+		WHERE tenant_id = $1 AND id = $2`
+	var routeCount int
+	var status string
+	if err := r.db.QueryRow(ctx, q, tenantID, carrierID).Scan(&routeCount, &status); err != nil {
+		if err == pgx.ErrNoRows {
+			return nil, &domain.CarrierNotFoundError{}
+		}
+		return nil, err
+	}
+	if status != "active" {
+		return nil, &domain.CarrierInactiveError{}
+	}
+	info := &domain.MotorContractInfo{ContractedRouteCount: routeCount}
+	if routeCount > 0 {
+		info.Modality = "closed_contract"
+	} else {
+		info.Modality = "open"
+	}
+	return info, nil
 }
 
 var _ domain.ContractMotorReader = (*ContractMotorReaderPostgres)(nil)

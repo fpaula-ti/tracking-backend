@@ -84,23 +84,6 @@ func TestDetectGeoOverlap_detectsWhenTimeWindowMatches(t *testing.T) {
 	assertMetricsPresent(t, insights[0].Context)
 }
 
-func TestDetectLowKmPerLiter_ignoresLowReliability(t *testing.T) {
-	t.Parallel()
-	tenantID := uuid.New()
-	th := domain.DefaultThresholds()
-	from := time.Now().UTC()
-	routeLow := uuid.New()
-	routeHigh := uuid.New()
-	metrics := []domain.RouteFuelMetrics{
-		{RouteID: routeLow, RouteCode: "L", KmPerLiter: 5, UsefulKm: 20, LowReliability: true},
-		{RouteID: routeHigh, RouteCode: "H", KmPerLiter: 5, UsefulKm: 20, LowReliability: false},
-		{RouteID: uuid.New(), RouteCode: "N", KmPerLiter: 10, UsefulKm: 20, LowReliability: false},
-	}
-	insights := domain.DetectLowKmPerLiter(tenantID, metrics, th, from, from.Add(time.Hour), "job")
-	for _, ins := range insights {
-		assert.NotEqual(t, routeLow, ins.RelatedRouteIDs[0])
-	}
-}
 
 func TestDetectOversizedVehicle(t *testing.T) {
 	t.Parallel()

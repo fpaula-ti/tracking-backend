@@ -10,14 +10,29 @@ import (
 
 func validateRouteAssignments(
 	ctx context.Context,
-	tenantID, vehicleID, driverID uuid.UUID,
+	tenantID, carrierID, vehicleID, driverID uuid.UUID,
 	repo domain.RouteRepository,
+	carrier domain.CarrierReader,
 	vehicle domain.VehicleReader,
 	driver domain.DriverReader,
 	tenantDest domain.TenantDestinationReader,
 ) error {
-	if err := repo.ValidateRouteAssignments(ctx, tenantID, vehicleID, driverID); err != nil {
+	if err := repo.ValidateRouteAssignments(ctx, tenantID, carrierID, vehicleID, driverID); err != nil {
 		return err
+	}
+	_, cStatus, err := carrier.GetCarrierNameAndStatus(ctx, tenantID, carrierID)
+	if err != nil {
+		return err
+	}
+	if cStatus != "active" {
+		return &domain.CarrierInactiveError{}
+	}
+	vehCarrierID, err := vehicle.GetVehicleCarrierID(ctx, tenantID, vehicleID)
+	if err != nil {
+		return err
+	}
+	if vehCarrierID != carrierID {
+		return &domain.VehicleCarrierMismatchError{}
 	}
 	_, vStatus, err := vehicle.GetVehicleCapacityAndStatus(ctx, tenantID, vehicleID)
 	if err != nil {

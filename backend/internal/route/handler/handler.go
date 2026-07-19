@@ -88,13 +88,15 @@ func New(
 }
 
 type routeCreateBody struct {
-	Name              string  `json:"name"`
-	Code              string  `json:"code"`
-	VehicleID         string  `json:"vehicle_id"`
-	DriverID          string  `json:"driver_id"`
-	ArrivalDeadline   string  `json:"arrival_deadline"`
-	InternalCode      *string `json:"internal_code"`
-	OperationalStatus *string `json:"operational_status"`
+	Name              string   `json:"name"`
+	Code              string   `json:"code"`
+	CarrierID         string   `json:"carrier_id"`
+	VehicleID         string   `json:"vehicle_id"`
+	DriverID          string   `json:"driver_id"`
+	ArrivalDeadline   string   `json:"arrival_deadline"`
+	UnitCost          *float64 `json:"unit_cost"`
+	InternalCode      *string  `json:"internal_code"`
+	OperationalStatus *string  `json:"operational_status"`
 }
 
 func (h *RouteHandler) create(w http.ResponseWriter, r *http.Request) {
@@ -117,6 +119,11 @@ func (h *RouteHandler) create(w http.ResponseWriter, r *http.Request) {
 		apierror.BadRequest(w, "invalid vehicle_id", nil)
 		return
 	}
+	cid, err := uuid.Parse(strings.TrimSpace(body.CarrierID))
+	if err != nil {
+		apierror.BadRequest(w, "invalid carrier_id", nil)
+		return
+	}
 	did, err := uuid.Parse(strings.TrimSpace(body.DriverID))
 	if err != nil {
 		apierror.BadRequest(w, "invalid driver_id", nil)
@@ -126,9 +133,11 @@ func (h *RouteHandler) create(w http.ResponseWriter, r *http.Request) {
 		TenantID:        tenantID,
 		Name:            body.Name,
 		Code:            body.Code,
+		CarrierID:       cid,
 		VehicleID:       vid,
 		DriverID:        did,
 		ArrivalDeadline: body.ArrivalDeadline,
+		UnitCost:        body.UnitCost,
 	})
 	if err != nil {
 		h.handleErr(w, err)
@@ -179,7 +188,7 @@ func (h *RouteHandler) list(w http.ResponseWriter, r *http.Request) {
 		}
 		status = &st
 	}
-	var vehicleID, driverID *uuid.UUID
+	var vehicleID, driverID, carrierID *uuid.UUID
 	if s := strings.TrimSpace(q.Get("vehicle_id")); s != "" {
 		u, err := uuid.Parse(s)
 		if err != nil {
@@ -195,6 +204,14 @@ func (h *RouteHandler) list(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		driverID = &u
+	}
+	if s := strings.TrimSpace(q.Get("carrier_id")); s != "" {
+		u, err := uuid.Parse(s)
+		if err != nil {
+			apierror.BadRequest(w, "invalid carrier_id", nil)
+			return
+		}
+		carrierID = &u
 	}
 	var opStatus *domain.OperationalStatus
 	if s := strings.TrimSpace(q.Get("operational_status")); s != "" {
@@ -216,6 +233,7 @@ func (h *RouteHandler) list(w http.ResponseWriter, r *http.Request) {
 	}
 	out, err := h.listUC.Execute(r.Context(), application.ListRoutesInput{
 		TenantID:          tenantID,
+		CarrierID:         carrierID,
 		Status:            status,
 		OperationalStatus: opStatus,
 		ApprovalStatus:    appr,
@@ -276,6 +294,11 @@ func (h *RouteHandler) replace(w http.ResponseWriter, r *http.Request) {
 		apierror.BadRequest(w, "invalid vehicle_id", nil)
 		return
 	}
+	cid, err := uuid.Parse(strings.TrimSpace(body.CarrierID))
+	if err != nil {
+		apierror.BadRequest(w, "invalid carrier_id", nil)
+		return
+	}
 	did, err := uuid.Parse(strings.TrimSpace(body.DriverID))
 	if err != nil {
 		apierror.BadRequest(w, "invalid driver_id", nil)
@@ -286,9 +309,11 @@ func (h *RouteHandler) replace(w http.ResponseWriter, r *http.Request) {
 		ID:              id,
 		Name:            body.Name,
 		Code:            body.Code,
+		CarrierID:       cid,
 		VehicleID:       vid,
 		DriverID:        did,
 		ArrivalDeadline: body.ArrivalDeadline,
+		UnitCost:        body.UnitCost,
 	})
 	if err != nil {
 		h.handleErr(w, err)
@@ -303,14 +328,16 @@ func (h *RouteHandler) replace(w http.ResponseWriter, r *http.Request) {
 }
 
 type routePatchBody struct {
-	Name              *string `json:"name"`
-	Code              *string `json:"code"`
-	VehicleID         *string `json:"vehicle_id"`
-	DriverID          *string `json:"driver_id"`
-	ArrivalDeadline   *string `json:"arrival_deadline"`
-	Status            *string `json:"status"`
-	InternalCode      *string `json:"internal_code"`
-	OperationalStatus *string `json:"operational_status"`
+	Name              *string  `json:"name"`
+	Code              *string  `json:"code"`
+	CarrierID         *string  `json:"carrier_id"`
+	VehicleID         *string  `json:"vehicle_id"`
+	DriverID          *string  `json:"driver_id"`
+	ArrivalDeadline   *string  `json:"arrival_deadline"`
+	UnitCost          *float64 `json:"unit_cost"`
+	Status            *string  `json:"status"`
+	InternalCode      *string  `json:"internal_code"`
+	OperationalStatus *string  `json:"operational_status"`
 }
 
 func (h *RouteHandler) patch(w http.ResponseWriter, r *http.Request) {
@@ -339,6 +366,14 @@ func (h *RouteHandler) patch(w http.ResponseWriter, r *http.Request) {
 	if body.Code != nil {
 		in.Code = body.Code
 	}
+	if body.CarrierID != nil {
+		u, err := uuid.Parse(strings.TrimSpace(*body.CarrierID))
+		if err != nil {
+			apierror.BadRequest(w, "invalid carrier_id", nil)
+			return
+		}
+		in.CarrierID = &u
+	}
 	if body.VehicleID != nil {
 		u, err := uuid.Parse(strings.TrimSpace(*body.VehicleID))
 		if err != nil {
@@ -357,6 +392,9 @@ func (h *RouteHandler) patch(w http.ResponseWriter, r *http.Request) {
 	}
 	if body.ArrivalDeadline != nil {
 		in.ArrivalDeadline = body.ArrivalDeadline
+	}
+	if body.UnitCost != nil {
+		in.UnitCost = body.UnitCost
 	}
 	if body.Status != nil {
 		st := domain.RouteStatus(strings.TrimSpace(*body.Status))
@@ -454,6 +492,7 @@ func routeListSummaryJSON(rt *domain.Route, activePassengerCount int) map[string
 	m := map[string]any{
 		"id":                            rt.ID.String(),
 		"tenant_id":                     rt.TenantID.String(),
+		"carrier_id":                    rt.CarrierID.String(),
 		"vehicle_id":                    rt.VehicleID.String(),
 		"driver_id":                     rt.DriverID.String(),
 		"internal_code":                 rt.InternalCode,
@@ -478,6 +517,11 @@ func routeListSummaryJSON(rt *domain.Route, activePassengerCount int) map[string
 			rt.OperationalStatus == domain.OperationalActive &&
 			rt.ApprovalStatus == domain.ApprovalApproved,
 		"has_active_contract": rt.OperationalStatus != domain.OperationalInactive,
+	}
+	if rt.UnitCost != nil {
+		m["unit_cost"] = *rt.UnitCost
+	} else {
+		m["unit_cost"] = nil
 	}
 	if rt.EstimatedDistanceKm != nil {
 		m["estimated_distance_km"] = *rt.EstimatedDistanceKm
@@ -516,6 +560,7 @@ func routeCoreJSON(rt *domain.Route) map[string]any {
 	m := map[string]any{
 		"id":                            rt.ID.String(),
 		"tenant_id":                     rt.TenantID.String(),
+		"carrier_id":                    rt.CarrierID.String(),
 		"vehicle_id":                    rt.VehicleID.String(),
 		"driver_id":                     rt.DriverID.String(),
 		"internal_code":                 rt.InternalCode,
@@ -530,6 +575,11 @@ func routeCoreJSON(rt *domain.Route) map[string]any {
 		"duration_override_approved":    rt.DurationOverrideApproved,
 		"created_at":                    rt.CreatedAt.UTC().Format(timeRFC3339Nano),
 		"updated_at":                    rt.UpdatedAt.UTC().Format(timeRFC3339Nano),
+	}
+	if rt.UnitCost != nil {
+		m["unit_cost"] = *rt.UnitCost
+	} else {
+		m["unit_cost"] = nil
 	}
 	if rt.EncodedPolyline != nil {
 		m["encoded_polyline"] = *rt.EncodedPolyline
@@ -625,6 +675,21 @@ func (h *RouteHandler) handleErr(w http.ResponseWriter, err error) {
 	var ci *domain.TenantSuspendedError
 	if errors.As(err, &ci) {
 		writeRouteErr(w, http.StatusUnprocessableEntity, "TENANT_SUSPENDED", ci.Error())
+		return
+	}
+	var cia *domain.CarrierInactiveError
+	if errors.As(err, &cia) {
+		writeRouteErr(w, http.StatusUnprocessableEntity, "CARRIER_INACTIVE", cia.Error())
+		return
+	}
+	var cnf *domain.CarrierNotFoundError
+	if errors.As(err, &cnf) {
+		apierror.NotFound(w, cnf.Error())
+		return
+	}
+	var vcm *domain.VehicleCarrierMismatchError
+	if errors.As(err, &vcm) {
+		writeRouteErr(w, http.StatusUnprocessableEntity, "VEHICLE_CARRIER_MISMATCH", vcm.Error())
 		return
 	}
 	var ct *domain.CrossTenantReferenceError

@@ -17,18 +17,18 @@ func NewRouteMotorReader(db *pgxpool.Pool) *RouteMotorReaderPostgres {
 	return &RouteMotorReaderPostgres{db: db}
 }
 
-// CountActiveRoutesByTenant counts non-archived routes for the tenant.
-func (r *RouteMotorReaderPostgres) CountActiveRoutesByTenant(ctx context.Context, tenantID uuid.UUID) (int, error) {
+// CountActiveRoutesByCarrier counts non-archived routes for the carrier.
+func (r *RouteMotorReaderPostgres) CountActiveRoutesByCarrier(ctx context.Context, tenantID, carrierID uuid.UUID) (int, error) {
 	const q = `
 		SELECT COUNT(*)::int FROM routes
-		WHERE tenant_id = $1 AND status <> 'archived'`
+		WHERE tenant_id = $1 AND carrier_id = $2 AND status <> 'archived'`
 	var n int
-	err := r.db.QueryRow(ctx, q, tenantID).Scan(&n)
+	err := r.db.QueryRow(ctx, q, tenantID, carrierID).Scan(&n)
 	return n, err
 }
 
 // ListRedistributeSlots returns routes with capacity headroom for redistribute.
-func (r *RouteMotorReaderPostgres) ListRedistributeSlots(ctx context.Context, tenantID uuid.UUID) ([]domain.MotorExistingRoute, error) {
+func (r *RouteMotorReaderPostgres) ListRedistributeSlots(ctx context.Context, tenantID, carrierID uuid.UUID) ([]domain.MotorExistingRoute, error) {
 	const q = `
 		SELECT r.id, r.vehicle_id,
 		       COALESCE(v.passenger_capacity, 0),
@@ -39,9 +39,9 @@ func (r *RouteMotorReaderPostgres) ListRedistributeSlots(ctx context.Context, te
 		       ) AS occupied
 		FROM routes r
 		JOIN vehicles v ON v.tenant_id = r.tenant_id AND v.id = r.vehicle_id
-		WHERE r.tenant_id = $1 AND r.status <> 'archived'
+		WHERE r.tenant_id = $1 AND r.carrier_id = $2 AND r.status <> 'archived'
 		ORDER BY r.internal_code ASC`
-	rows, err := r.db.Query(ctx, q, tenantID)
+	rows, err := r.db.Query(ctx, q, tenantID, carrierID)
 	if err != nil {
 		return nil, err
 	}

@@ -162,7 +162,7 @@ func activeCred(t *testing.T, password string) *domain.OfficeUserCredentials {
 		ID:           uuid.New(),
 		UserID:       uuid.New(),
 		TenantID:     &tid,
-		Role:         "finance",
+		Role:         "operations",
 		Scope:        "tenant",
 		UserStatus:   domain.UserStatusActive,
 		PasswordHash: hash(t, password),
@@ -190,7 +190,7 @@ func TestOfficeLogin_HappyPath(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "acc", out.AccessToken)
 	assert.Equal(t, "ref", out.RefreshToken)
-	assert.Equal(t, "finance", out.Role)
+	assert.Equal(t, "operations", out.Role)
 	assert.Equal(t, "tenant", out.Scope)
 	assert.False(t, out.TempPasswordRequired)
 	assert.True(t, credRepo.resetCalled)
@@ -274,7 +274,7 @@ func TestOfficeLogin_PicksHighestPrecedenceAmongSeveralRoles(t *testing.T) {
 		officeRoles: []domain.OfficeRoleRef{
 			{Name: "viewer", Scope: "tenant"},
 			{Name: "tenant_admin", Scope: "tenant"},
-			{Name: "finance", Scope: "tenant"},
+			{Name: "operations", Scope: "tenant"},
 		},
 	}
 	uc := application.NewOfficeLoginUseCase(credRepo, &fakeRefreshRepo{}, &fakeOfficeUserRepo{}, &fakePermRepo{}, &fakeTenantStatus{status: "active"}, &fakeIssuer{}, noopTx{})

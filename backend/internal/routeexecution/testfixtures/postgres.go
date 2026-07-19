@@ -20,6 +20,7 @@ var (
 	tenantCNPJCounter int64
 	tenantSlugCounter int64
 	plateCounter      int32
+	carrierCNPJCounter int64
 )
 
 // FreshTenantCNPJ returns a unique valid-length CNPJ for parallel integration tests.
@@ -118,7 +119,7 @@ func migrationDir(t *testing.T) string {
 
 const validCNPJTenant = "11222333000181"
 
-// SeedTenant inserts an active tenant (factory/industry) with slug, factory address and lat/lng.
+// SeedTenant inserts an active tenant (factory/industry) with slug and destination fields.
 func SeedTenant(t *testing.T, pool *pgxpool.Pool, name, cnpj string) uuid.UUID {
 	t.Helper()
 	id := uuid.New()
@@ -129,12 +130,12 @@ func SeedTenant(t *testing.T, pool *pgxpool.Pool, name, cnpj string) uuid.UUID {
 	_, err := pool.Exec(context.Background(),
 		`INSERT INTO tenants (
 			id, name, legal_name, document, email, phone, slug,
-			address_street, address_number, address_city, address_state, address_zip,
-			lat, lng, status, timezone, ibge_municipio_id
+			destination_address, destination_lat, destination_lng,
+			status, timezone, ibge_municipio_id
 		) VALUES (
 			$1, $2, $2, $3, $4, '5511972346639', $5,
-			'Rua Fixture', '100', 'São Paulo', 'SP', '01310100',
-			-23.5505200, -46.6333080, 'active', 'America/Sao_Paulo', 3550308
+			'Av. Paulista, 1000, São Paulo, SP', -23.5505200, -46.6333080,
+			'active', 'America/Sao_Paulo', 3550308
 		)`,
 		id, name, cnpj, fmt.Sprintf("%s@test.com", slug), slug,
 	)
@@ -164,14 +165,68 @@ func SeedUser(t *testing.T, pool *pgxpool.Pool, tenantID uuid.UUID) uuid.UUID {
 	return id
 }
 
-// SeedVehicle inserts a vehicle.
-func SeedVehicle(t *testing.T, pool *pgxpool.Pool, tenantID uuid.UUID, plate string, cap int, status string) uuid.UUID {
+// FreshCarrierCNPJ returns a unique valid CNPJ for carrier integration tests.
+func FreshCarrierCNPJ() string {
+	n := atomic.AddInt64(&carrierCNPJCounter, 1)
+	return synthesizeValidCNPJ(n)
+}
+
+func synthesizeValidCNPJ(n int64) string {
+	root := fmt.Sprintf("%08d", n%100000000)
+	base12 := root + "0001"
+	d := make([]int, 12)
+	for i := 0; i < 12; i++ {
+		d[i] = int(base12[i] - '0')
+	}
+	check1 := cnpjCheckDigitValue(d, []int{5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2})
+	d13 := append(append([]int(nil), d...), check1)
+	check2 := cnpjCheckDigitValue(d13, []int{6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2})
+	return base12 + fmt.Sprintf("%d%d", check1, check2)
+}
+
+func cnpjCheckDigitValue(base []int, weights []int) int {
+	sum := 0
+	for i, d := range base {
+		sum += d * weights[i]
+	}
+	rem := sum % 11
+	if rem < 2 {
+		return 0
+	}
+	return 11 - rem
+}
+
+// SeedCarrier inserts an active carrier for integration tests.
+func SeedCarrier(t *testing.T, pool *pgxpool.Pool, tenantID uuid.UUID, name, cnpj string) uuid.UUID {
 	t.Helper()
 	id := uuid.New()
+	if cnpj == "" {
+		cnpj = FreshCarrierCNPJ()
+	}
 	_, err := pool.Exec(context.Background(),
-		`INSERT INTO vehicles (id, tenant_id, license_plate, passenger_capacity, status)
-		 VALUES ($1,$2,$3,$4,$5)`,
-		id, tenantID, plate, cap, status,
+		`INSERT INTO carriers (
+			id, tenant_id, name, legal_name, document, contact_name, phone,
+			contracted_vehicles, seats_per_vehicle, contract_routes_count,
+			contract_closed_value, currency, status
+		) VALUES (
+			$1, $2, $3, $3, $4, 'Contato', '5511999999999',
+			2, 44, 10, 150000.00, 'BRL', 'active'
+		)`,
+		id, tenantID, name, cnpj,
+	)
+	require.NoError(t, err)
+	return id
+}
+
+// SeedVehicle inserts a vehicle with an auto-seeded carrier.
+func SeedVehicle(t *testing.T, pool *pgxpool.Pool, tenantID uuid.UUID, plate string, cap int, status string) uuid.UUID {
+	t.Helper()
+	carrierID := SeedCarrier(t, pool, tenantID, "Fixture Carrier "+plate, "")
+	id := uuid.New()
+	_, err := pool.Exec(context.Background(),
+		`INSERT INTO vehicles (id, tenant_id, carrier_id, license_plate, passenger_capacity, status)
+		 VALUES ($1,$2,$3,$4,$5,$6)`,
+		id, tenantID, carrierID, plate, cap, status,
 	)
 	require.NoError(t, err)
 	return id
@@ -192,9 +247,20 @@ func SeedDriver(t *testing.T, pool *pgxpool.Pool, tenantID, userID uuid.UUID, st
 	return id
 }
 
+// VehicleCarrierID returns the carrier_id for a seeded vehicle.
+func VehicleCarrierID(t *testing.T, pool *pgxpool.Pool, tenantID, vehicleID uuid.UUID) uuid.UUID {
+	t.Helper()
+	var carrierID uuid.UUID
+	err := pool.QueryRow(context.Background(),
+		`SELECT carrier_id FROM vehicles WHERE tenant_id = $1 AND id = $2`, tenantID, vehicleID).Scan(&carrierID)
+	require.NoError(t, err)
+	return carrierID
+}
+
 // SeedPublishedRoute inserts a published, operationally active, approved route.
 func SeedPublishedRoute(t *testing.T, pool *pgxpool.Pool, tenantID, vehicleID, driverID uuid.UUID) uuid.UUID {
 	t.Helper()
+	carrierID := VehicleCarrierID(t, pool, tenantID, vehicleID)
 	rid := uuid.New()
 	ctx := context.Background()
 	slug := strings.ReplaceAll(rid.String(), "-", "")
@@ -202,16 +268,16 @@ func SeedPublishedRoute(t *testing.T, pool *pgxpool.Pool, tenantID, vehicleID, d
 	commercialCode := "RT-fix-" + slug
 	_, err := pool.Exec(ctx, `
 INSERT INTO routes (
-  id, tenant_id, vehicle_id, driver_id,
+  id, tenant_id, carrier_id, vehicle_id, driver_id,
   internal_code, code, name, arrival_deadline,
   status, operational_status, operational_status_changed_at,
   published_version, last_published_at, approval_status
 ) VALUES (
-  $1,$2,$3,$4,$5,$6,
+  $1,$2,$3,$4,$5,$6,$7,
   'Fixture route','08:00:00',
   'published','active', now(),
   1, now(), 'approved'
-)`, rid, tenantID, vehicleID, driverID, internalCode, commercialCode)
+)`, rid, tenantID, carrierID, vehicleID, driverID, internalCode, commercialCode)
 	require.NoError(t, err)
 	return rid
 }

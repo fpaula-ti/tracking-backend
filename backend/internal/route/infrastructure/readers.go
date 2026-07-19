@@ -51,6 +51,51 @@ func (r *VehicleReaderPostgres) GetVehicleCapacityCategoryAndStatus(ctx context.
 	return capacity, category, status, err
 }
 
+func (r *VehicleReaderPostgres) GetVehicleCarrierID(ctx context.Context, tenantID, vehicleID uuid.UUID) (uuid.UUID, error) {
+	const q = `SELECT carrier_id FROM vehicles WHERE tenant_id = $1 AND id = $2`
+	var carrierID uuid.UUID
+	err := r.db.QueryRow(ctx, q, tenantID, vehicleID).Scan(&carrierID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return uuid.Nil, &domain.CrossTenantReferenceError{Field: "vehicle_id"}
+		}
+		return uuid.Nil, err
+	}
+	return carrierID, nil
+}
+
+// CarrierReaderPostgres implements domain.CarrierReader.
+type CarrierReaderPostgres struct{ db *pgxpool.Pool }
+
+func NewCarrierReader(db *pgxpool.Pool) *CarrierReaderPostgres { return &CarrierReaderPostgres{db: db} }
+
+func (r *CarrierReaderPostgres) GetCarrierNameAndStatus(ctx context.Context, tenantID, carrierID uuid.UUID) (name, status string, err error) {
+	const q = `SELECT name, status FROM carriers WHERE tenant_id = $1 AND id = $2`
+	err = r.db.QueryRow(ctx, q, tenantID, carrierID).Scan(&name, &status)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "", "", &domain.CarrierNotFoundError{}
+		}
+		return "", "", err
+	}
+	return name, status, nil
+}
+
+func (r *CarrierReaderPostgres) GetCarrierContractRoutesCount(ctx context.Context, tenantID, carrierID uuid.UUID) (int, error) {
+	const q = `SELECT contract_routes_count FROM carriers WHERE tenant_id = $1 AND id = $2`
+	var n int
+	err := r.db.QueryRow(ctx, q, tenantID, carrierID).Scan(&n)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return 0, &domain.CarrierNotFoundError{}
+		}
+		return 0, err
+	}
+	return n, nil
+}
+
+var _ domain.CarrierReader = (*CarrierReaderPostgres)(nil)
+
 // DriverReaderPostgres implements domain.DriverReader.
 type DriverReaderPostgres struct{ db *pgxpool.Pool }
 
@@ -73,7 +118,7 @@ func NewTenantDestinationReader(db *pgxpool.Pool) *TenantDestinationReaderPostgr
 }
 
 func (r *TenantDestinationReaderPostgres) GetDestination(ctx context.Context, tenantID uuid.UUID) (lat, lng float64, status string, err error) {
-	const q = `SELECT lat::float8, lng::float8, status FROM tenants WHERE id = $1`
+	const q = `SELECT destination_lat::float8, destination_lng::float8, status FROM tenants WHERE id = $1`
 	err = r.db.QueryRow(ctx, q, tenantID).Scan(&lat, &lng, &status)
 	return lat, lng, status, err
 }

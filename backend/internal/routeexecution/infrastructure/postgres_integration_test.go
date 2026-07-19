@@ -242,8 +242,8 @@ func TestPostgres_ListPassengerIDsBoardingResolvedForExecution(t *testing.T) {
 	} {
 		_, err = pool.Exec(ctx,
 			`INSERT INTO passengers (id, tenant_id, user_id, route_id, pickup_point_id, name, residential_street, residential_city, residential_state, status)
-			 VALUES ($1,$2,$3,$4,$7,$5,$6,'Rua','City','SP','active')`,
-			row.id, tid, row.userID, ppID, row.name, rid,
+			 VALUES ($1,$2,$3,$4,$5,$6,'Rua','City','SP','active')`,
+			row.id, tid, row.userID, rid, ppID, row.name,
 		)
 		require.NoError(t, err)
 	}

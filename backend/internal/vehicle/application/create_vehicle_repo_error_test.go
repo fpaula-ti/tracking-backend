@@ -18,7 +18,7 @@ func TestCreateVehicleUseCase_RepoDuplicatePlate(t *testing.T) {
 
 	_, err := uc.Execute(context.Background(), application.CreateVehicleInput{
 		TenantID:          uuid.New(),
-		UserID:            uuid.New(),
+		CarrierID:         uuid.New(),
 		LicensePlate:      "ABC1234",
 		PassengerCapacity: 10,
 	})

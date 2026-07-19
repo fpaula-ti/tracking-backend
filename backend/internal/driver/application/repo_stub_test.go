@@ -126,9 +126,6 @@ func (s *stubUserRepo) GetByID(context.Context, uuid.UUID) (*identitydomain.User
 func (s *stubUserRepo) GetByEmail(context.Context, string) (*identitydomain.User, error) {
 	return nil, nil
 }
-func (s *stubUserRepo) GetByCognitoSub(context.Context, string) (*identitydomain.User, error) {
-	return nil, nil
-}
 func (s *stubUserRepo) CountUsersWithEmailInTenant(context.Context, uuid.UUID, string) (int, error) {
 	return 0, nil
 }

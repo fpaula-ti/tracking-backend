@@ -96,7 +96,7 @@ func TestDomainErrors_ErrorMessages(t *testing.T) {
 		{&RouteNotFoundError{}, "route not found"},
 		{&VehicleUnavailableError{}, "vehicle unavailable"},
 		{&DriverInactiveError{}, "driver inactive"},
-		{&TenantSuspendedError{}, "client inactive"},
+		{&TenantSuspendedError{}, "tenant suspended"},
 		{&CrossTenantReferenceError{Field: "vehicle_id"}, "vehicle_id"},
 		{&CapacityExceededError{Capacity: 10, Passengers: 12}, "12"},
 		{&DurationExceedsLimitError{Max: 60, Estimated: 90}, "90"},

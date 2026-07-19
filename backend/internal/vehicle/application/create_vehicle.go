@@ -12,7 +12,7 @@ import (
 // CreateVehicleInput holds fields to create a vehicle.
 type CreateVehicleInput struct {
 	TenantID          uuid.UUID
-	UserID            uuid.UUID
+	CarrierID         uuid.UUID
 	LicensePlate      string
 	InternalCode      *string
 	Brand             *string
@@ -25,10 +25,11 @@ type CreateVehicleInput struct {
 
 // CreateVehicleOutput is returned after successful creation.
 type CreateVehicleOutput struct {
-	Vehicle *domain.Vehicle
+	Vehicle  *domain.Vehicle
+	Warnings []string
 }
 
-// CreateVehicleUseCase creates a vehicle with bootstrap status history (RN-05.11).
+// CreateVehicleUseCase creates a vehicle as active.
 type CreateVehicleUseCase struct {
 	repo domain.Repository
 }
@@ -40,6 +41,14 @@ func NewCreateVehicleUseCase(repo domain.Repository) *CreateVehicleUseCase {
 
 // Execute validates and persists a new vehicle as active.
 func (uc *CreateVehicleUseCase) Execute(ctx context.Context, in CreateVehicleInput) (CreateVehicleOutput, error) {
+	if in.CarrierID == uuid.Nil {
+		return CreateVehicleOutput{}, &domain.ValidationError{Field: "carrier_id", Rule: "required", Message: "carrier_id is required"}
+	}
+	carrierStatus, err := uc.repo.GetCarrierInTenant(ctx, in.TenantID, in.CarrierID)
+	if err != nil {
+		return CreateVehicleOutput{}, err
+	}
+
 	norm := domain.NormalizeLicensePlate(in.LicensePlate)
 	if err := domain.ValidateLicensePlate(norm); err != nil {
 		return CreateVehicleOutput{}, err
@@ -54,9 +63,15 @@ func (uc *CreateVehicleUseCase) Execute(ctx context.Context, in CreateVehicleInp
 		return CreateVehicleOutput{}, &domain.ValidationError{Field: "vehicle_category", Rule: "invalid", Message: "invalid vehicle_category"}
 	}
 
+	var warnings []string
+	if carrierStatus != "active" {
+		warnings = append(warnings, "carrier_inactive")
+	}
+
 	v := &domain.Vehicle{
 		ID:                uuid.New(),
 		TenantID:          in.TenantID,
+		CarrierID:         in.CarrierID,
 		LicensePlate:      norm,
 		InternalCode:      trimPtr(in.InternalCode),
 		Brand:             trimPtr(in.Brand),
@@ -68,10 +83,10 @@ func (uc *CreateVehicleUseCase) Execute(ctx context.Context, in CreateVehicleInp
 		Notes:             trimPtr(in.Notes),
 	}
 
-	if err := uc.repo.CreateWithBootstrapHistory(ctx, v, in.UserID); err != nil {
+	if err := uc.repo.Create(ctx, v); err != nil {
 		return CreateVehicleOutput{}, err
 	}
-	return CreateVehicleOutput{Vehicle: v}, nil
+	return CreateVehicleOutput{Vehicle: v, Warnings: warnings}, nil
 }
 
 func trimPtr(s *string) *string {

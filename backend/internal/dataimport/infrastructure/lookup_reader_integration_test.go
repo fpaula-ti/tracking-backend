@@ -4,8 +4,11 @@ package infrastructure_test
 
 import (
 	"context"
+	"fmt"
 	"os"
+	"strings"
 	"testing"
+	"time"
 
 	dataimportdomain "github.com/FlavioVilaca/tracking/internal/dataimport/domain"
 	dataimportinfra "github.com/FlavioVilaca/tracking/internal/dataimport/infrastructure"
@@ -41,23 +44,37 @@ func TestMain(m *testing.M) {
 func seedTenant(t *testing.T, pool *pgxpool.Pool) uuid.UUID {
 	t.Helper()
 	id := uuid.New()
+	slug := fmt.Sprintf("lkp-%s", id.String()[:8])
 	_, err := pool.Exec(context.Background(),
-		`INSERT INTO tenants (id, name, legal_name, document, email, status, timezone)
-		 VALUES ($1,'T','T',$2,$3,'active','America/Sao_Paulo')`,
-		id, "88"+id.String()[:10], "t-"+id.String()+"@test.local")
+		`INSERT INTO tenants (id, name, legal_name, document, email, slug, destination_address, destination_lat, destination_lng, status, timezone, ibge_municipio_id)
+		 VALUES ($1,'T','T',$2,$3,$4,'Av. Paulista, 1000, São Paulo, SP',-23.5505200,-46.6333080,'active','America/Sao_Paulo',3550308)`,
+		id, "88"+id.String()[:10], "t-"+id.String()+"@test.local", slug)
 	require.NoError(t, err)
 	_, err = pool.Exec(context.Background(), `INSERT INTO tenant_configs (tenant_id) VALUES ($1)`, id)
 	require.NoError(t, err)
 	return id
 }
 
+func TestLookupReader_FindCarrierByDocumentDigits(t *testing.T) {
+	tenantID := seedTenant(t, lookupPool)
+	cnpj := testfixtures.FreshCarrierCNPJ()
+	carrierID := testfixtures.SeedCarrier(t, lookupPool, tenantID, "Carrier LKP", cnpj)
+
+	reader := dataimportinfra.NewLookupReader(lookupPool)
+	digits := strings.NewReplacer(".", "", "/", "", "-", "").Replace(cnpj)
+	found, err := reader.FindCarrierByDocumentDigits(context.Background(), tenantID, digits)
+	require.NoError(t, err)
+	require.NotNil(t, found)
+	require.Equal(t, carrierID, found.ID)
+
+	missing, err := reader.FindCarrierByDocumentDigits(context.Background(), tenantID, "")
+	require.NoError(t, err)
+	require.Nil(t, missing)
+}
+
 func TestLookupReader_FindVehicleByPlateDigits(t *testing.T) {
 	tenantID := seedTenant(t, lookupPool)
-	vehicleID := uuid.New()
-	_, err := lookupPool.Exec(context.Background(),
-		`INSERT INTO vehicles (id, tenant_id, license_plate, passenger_capacity, status) VALUES ($1,$2,'ABC-1234',20,'active')`,
-		vehicleID, tenantID)
-	require.NoError(t, err)
+	vehicleID := testfixtures.SeedVehicle(t, lookupPool, tenantID, "ABC-1234", 20, "active")
 
 	reader := dataimportinfra.NewLookupReader(lookupPool)
 	found, err := reader.FindVehicleByPlateDigits(context.Background(), tenantID, "1234")
@@ -78,9 +95,10 @@ func TestLookupReader_FindDriverByDocumentDigits(t *testing.T) {
 		userID, tenantID, "u-"+userID.String()+"@test.local")
 	require.NoError(t, err)
 	driverID := uuid.New()
+	email := fmt.Sprintf("driver-%s@test.local", driverID)
 	_, err = lookupPool.Exec(context.Background(),
-		`INSERT INTO drivers (id, tenant_id, user_id, name, document, status) VALUES ($1,$2,$3,'D','390.533.447-05','active')`,
-		driverID, tenantID, userID)
+		`INSERT INTO drivers (id, tenant_id, user_id, name, document, email, phone, status) VALUES ($1,$2,$3,'D','390.533.447-05',$4,'5511999999999','active')`,
+		driverID, tenantID, userID, email)
 	require.NoError(t, err)
 
 	reader := dataimportinfra.NewLookupReader(lookupPool)
@@ -97,21 +115,20 @@ func TestLookupReader_FindRouteByCode(t *testing.T) {
 		`INSERT INTO users (id, tenant_id, name, email, status) VALUES ($1,$2,'U',$3,'active')`,
 		userID, tenantID, "u-"+userID.String()+"@test.local")
 	require.NoError(t, err)
-	vehicleID := uuid.New()
-	_, err = lookupPool.Exec(context.Background(),
-		`INSERT INTO vehicles (id, tenant_id, license_plate, passenger_capacity, status) VALUES ($1,$2,'XYZ-9999',10,'active')`,
-		vehicleID, tenantID)
-	require.NoError(t, err)
+	vehicleID := testfixtures.SeedVehicle(t, lookupPool, tenantID, "XYZ-9999", 10, "active")
 	driverID := uuid.New()
+	doc := fmt.Sprintf("%011d", time.Now().UnixNano()%100000000000)
+	email := fmt.Sprintf("driver-%s@test.local", driverID)
 	_, err = lookupPool.Exec(context.Background(),
-		`INSERT INTO drivers (id, tenant_id, user_id, name, status) VALUES ($1,$2,$3,'D','active')`,
-		driverID, tenantID, userID)
+		`INSERT INTO drivers (id, tenant_id, user_id, name, document, email, phone, status) VALUES ($1,$2,$3,'D',$4,$5,'5511999999999','active')`,
+		driverID, tenantID, userID, doc, email)
 	require.NoError(t, err)
 	routeID := uuid.New()
+	carrierID := testfixtures.VehicleCarrierID(t, lookupPool, tenantID, vehicleID)
 	_, err = lookupPool.Exec(context.Background(),
-		`INSERT INTO routes (id, tenant_id, vehicle_id, driver_id, internal_code, code, name, arrival_deadline, status, operational_status)
+		`INSERT INTO routes (id, tenant_id, carrier_id, vehicle_id, driver_id, internal_code, code, name, arrival_deadline, status, operational_status)
 		 VALUES ($1,$2,$3,$4,$5,'ic','R-CODE','Rota','08:00','draft','inactive')`,
-		routeID, tenantID, vehicleID, driverID)
+		routeID, tenantID, carrierID, vehicleID, driverID)
 	require.NoError(t, err)
 
 	reader := dataimportinfra.NewLookupReader(lookupPool)

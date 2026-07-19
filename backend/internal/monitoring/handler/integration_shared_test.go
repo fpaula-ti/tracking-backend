@@ -136,7 +136,7 @@ func seedBoardingEvents(t *testing.T, pool *pgxpool.Pool, fx monFixture) {
 	} {
 		_, err := pool.Exec(ctx,
 			`INSERT INTO passengers (id, tenant_id, user_id, route_id, pickup_point_id, name, residential_street, residential_city, residential_state, status)
-			 VALUES ($1,$2,$3,$4,$5,$6,$7,'Rua','City','SP','active')`,
+			 VALUES ($1,$2,$3,$4,$5,$6,'Rua','City','SP','active')`,
 			row.id, fx.TenantID, row.userID, fx.RouteID, fx.PickupID, row.name,
 		)
 		require.NoError(t, err)

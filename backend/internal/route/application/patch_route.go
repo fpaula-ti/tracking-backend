@@ -15,6 +15,7 @@ import (
 // PatchRouteUseCase applies partial updates or archives a route (PATCH).
 type PatchRouteUseCase struct {
 	repo      domain.RouteRepository
+	carrier   domain.CarrierReader
 	vehicle   domain.VehicleReader
 	driver    domain.DriverReader
 	client    domain.TenantDestinationReader
@@ -25,6 +26,7 @@ type PatchRouteUseCase struct {
 
 func NewPatchRouteUseCase(
 	repo domain.RouteRepository,
+	carrier domain.CarrierReader,
 	vehicle domain.VehicleReader,
 	driver domain.DriverReader,
 	client domain.TenantDestinationReader,
@@ -33,7 +35,7 @@ func NewPatchRouteUseCase(
 	audit auditdomain.Recorder,
 ) *PatchRouteUseCase {
 	return &PatchRouteUseCase{
-		repo: repo, vehicle: vehicle, driver: driver, client: client, passenger: passenger, detail: detail, audit: audit,
+		repo: repo, carrier: carrier, vehicle: vehicle, driver: driver, client: client, passenger: passenger, detail: detail, audit: audit,
 	}
 }
 
@@ -42,9 +44,11 @@ type PatchRouteInput struct {
 	ID              uuid.UUID
 	Name            *string
 	Code            *string
+	CarrierID       *uuid.UUID
 	VehicleID       *uuid.UUID
 	DriverID        *uuid.UUID
 	ArrivalDeadline *string
+	UnitCost        *float64
 	Status          *domain.RouteStatus
 }
 
@@ -91,6 +95,9 @@ func (uc *PatchRouteUseCase) Execute(ctx context.Context, in PatchRouteInput) (R
 		}
 		cur.Code = c
 	}
+	if in.CarrierID != nil {
+		cur.CarrierID = *in.CarrierID
+	}
 	if in.VehicleID != nil {
 		cur.VehicleID = *in.VehicleID
 	}
@@ -100,9 +107,16 @@ func (uc *PatchRouteUseCase) Execute(ctx context.Context, in PatchRouteInput) (R
 	if in.ArrivalDeadline != nil {
 		cur.ArrivalDeadline = strings.TrimSpace(*in.ArrivalDeadline)
 	}
+	if in.UnitCost != nil {
+		if *in.UnitCost < 0 {
+			return RouteDetail{}, &domain.ValidationError{Field: "unit_cost", Rule: "min", Message: "unit_cost must be >= 0"}
+		}
+		v := *in.UnitCost
+		cur.UnitCost = &v
+	}
 
-	if err := validateRouteAssignments(ctx, in.TenantID, cur.VehicleID, cur.DriverID,
-		uc.repo, uc.vehicle, uc.driver, uc.client); err != nil {
+	if err := validateRouteAssignments(ctx, in.TenantID, cur.CarrierID, cur.VehicleID, cur.DriverID,
+		uc.repo, uc.carrier, uc.vehicle, uc.driver, uc.client); err != nil {
 		return RouteDetail{}, err
 	}
 	if err := uc.repo.Update(ctx, cur); err != nil {
@@ -164,6 +178,6 @@ func (uc *PatchRouteUseCase) archive(ctx context.Context, cur *domain.Route) (Ro
 }
 
 func patchHasNonStatusFields(in PatchRouteInput) bool {
-	return in.Name != nil || in.Code != nil || in.VehicleID != nil ||
-		in.DriverID != nil || in.ArrivalDeadline != nil
+	return in.Name != nil || in.Code != nil || in.CarrierID != nil || in.VehicleID != nil ||
+		in.DriverID != nil || in.ArrivalDeadline != nil || in.UnitCost != nil
 }

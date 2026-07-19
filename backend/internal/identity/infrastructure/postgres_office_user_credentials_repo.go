@@ -14,7 +14,7 @@ import (
 )
 
 // OfficeUserCredentialsRepositoryPostgres persists email/password credentials
-// for office roles (tenant_admin, route_manager, finance, operations, viewer,
+// for office roles (tenant_admin, route_manager, operations, viewer,
 // platform_*). The query intentionally excludes driver/passenger roles so the
 // endpoint cannot be used as a side-door for field users.
 type OfficeUserCredentialsRepositoryPostgres struct {

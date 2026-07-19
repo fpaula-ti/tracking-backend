@@ -20,8 +20,7 @@ import (
 const pgUniqueViolation = "23505"
 
 const tenantSelectColumns = `t.id, t.name, t.legal_name, t.document, t.email, t.phone,
-	t.slug, t.address_street, t.address_number, t.address_complement, t.address_neighborhood,
-	t.address_city, t.address_state, t.address_zip, t.lat::float8, t.lng::float8, t.notes,
+	t.slug, t.destination_address, t.destination_lat::float8, t.destination_lng::float8, t.notes,
 	t.status, t.timezone, t.ibge_municipio_id, m.nome, m.uf, t.created_at, t.updated_at`
 
 const tenantFromJoin = `FROM tenants t
@@ -48,17 +47,15 @@ func (r *TenantRepositoryPostgres) Create(ctx context.Context, t *domain.Tenant,
 	const insertTenant = `
 		INSERT INTO tenants (
 			id, name, legal_name, document, email, phone, slug,
-			address_street, address_number, address_complement, address_neighborhood,
-			address_city, address_state, address_zip, lat, lng, notes,
+			destination_address, destination_lat, destination_lng, notes,
 			status, timezone, ibge_municipio_id
 		)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
 		RETURNING created_at, updated_at`
 
 	err = tx.QueryRow(ctx, insertTenant,
 		t.ID, t.Name, t.LegalName, t.Document, t.Email, t.Phone, t.Slug,
-		t.AddressStreet, t.AddressNumber, t.AddressComplement, t.AddressNeighborhood,
-		t.AddressCity, t.AddressState, t.AddressZip, t.Lat, t.Lng, t.Notes,
+		t.DestinationAddress, t.DestinationLat, t.DestinationLng, t.Notes,
 		string(t.Status), t.Timezone, t.IbgeMunicipioID,
 	).Scan(&t.CreatedAt, &t.UpdatedAt)
 	if err != nil {
@@ -216,17 +213,14 @@ func (r *TenantRepositoryPostgres) List(ctx context.Context, f domain.TenantFilt
 func (r *TenantRepositoryPostgres) Update(ctx context.Context, t *domain.Tenant) error {
 	const q = `UPDATE tenants
 	           SET name=$2, legal_name=$3, email=$4, phone=$5,
-	               address_street=$6, address_number=$7, address_complement=$8,
-	               address_neighborhood=$9, address_city=$10, address_state=$11,
-	               address_zip=$12, lat=$13, lng=$14, notes=$15,
-	               timezone=$16, ibge_municipio_id=$17, updated_at=now()
+	               destination_address=$6, destination_lat=$7, destination_lng=$8, notes=$9,
+	               timezone=$10, ibge_municipio_id=$11, updated_at=now()
 	           WHERE id=$1
 	           RETURNING updated_at`
 
 	return r.db.QueryRow(ctx, q,
 		t.ID, t.Name, t.LegalName, t.Email, t.Phone,
-		t.AddressStreet, t.AddressNumber, t.AddressComplement, t.AddressNeighborhood,
-		t.AddressCity, t.AddressState, t.AddressZip, t.Lat, t.Lng, t.Notes,
+		t.DestinationAddress, t.DestinationLat, t.DestinationLng, t.Notes,
 		t.Timezone, t.IbgeMunicipioID,
 	).Scan(&t.UpdatedAt)
 }
@@ -297,15 +291,13 @@ type scanner interface {
 func scanTenant(row scanner) (*domain.Tenant, error) {
 	var t domain.Tenant
 	var status string
-	var phone *string
-	var addressNumber, addressComplement, addressNeighborhood, addressZip, notes *string
+	var phone, notes *string
 	var createdAt, updatedAt time.Time
 
 	err := row.Scan(
 		&t.ID, &t.Name, &t.LegalName, &t.Document,
 		&t.Email, &phone, &t.Slug,
-		&t.AddressStreet, &addressNumber, &addressComplement, &addressNeighborhood,
-		&t.AddressCity, &t.AddressState, &addressZip, &t.Lat, &t.Lng, &notes,
+		&t.DestinationAddress, &t.DestinationLat, &t.DestinationLng, &notes,
 		&status, &t.Timezone,
 		&t.IbgeMunicipioID, &t.IbgeMunicipioName, &t.IbgeUF, &createdAt, &updatedAt,
 	)
@@ -318,18 +310,6 @@ func scanTenant(row scanner) (*domain.Tenant, error) {
 	t.UpdatedAt = updatedAt
 	if phone != nil {
 		t.Phone = *phone
-	}
-	if addressNumber != nil {
-		t.AddressNumber = *addressNumber
-	}
-	if addressComplement != nil {
-		t.AddressComplement = *addressComplement
-	}
-	if addressNeighborhood != nil {
-		t.AddressNeighborhood = *addressNeighborhood
-	}
-	if addressZip != nil {
-		t.AddressZip = *addressZip
 	}
 	if notes != nil {
 		t.Notes = *notes

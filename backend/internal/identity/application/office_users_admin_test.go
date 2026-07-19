@@ -97,7 +97,7 @@ func TestGetOfficeUser_ReturnsUser(t *testing.T) {
 }
 
 func TestListTenantRoles_ReturnsCatalog(t *testing.T) {
-	catalog := []domain.RoleCatalogEntry{{Name: "finance", Scope: "tenant"}}
+	catalog := []domain.RoleCatalogEntry{{Name: "operations", Scope: "tenant"}}
 	uc := application.NewListTenantRolesUseCase(&officeUsersRepo{catalog: catalog})
 	out, err := uc.Execute(context.Background(), "tenant")
 	require.NoError(t, err)
@@ -150,7 +150,7 @@ func TestAssignOfficeUserRole_HappyPath(t *testing.T) {
 	repo := &officeUsersRepo{fakeUserRepo: fakeUserRepo{roleID: uuid.New(), roleScope: "tenant"}}
 	uc := application.NewAssignOfficeUserRoleUseCase(repo, nil)
 	err := uc.Execute(context.Background(), application.AssignOfficeUserRoleInput{
-		TenantID: tid(), UserID: uuid.New(), RoleName: "finance",
+		TenantID: tid(), UserID: uuid.New(), RoleName: "operations",
 	})
 	require.NoError(t, err)
 }
@@ -168,7 +168,7 @@ func TestRemoveOfficeUserRole_HappyPath(t *testing.T) {
 	repo := &officeUsersRepo{}
 	uc := application.NewRemoveOfficeUserRoleUseCase(repo, nil)
 	err := uc.Execute(context.Background(), application.RemoveOfficeUserRoleInput{
-		TenantID: tid(), UserID: uuid.New(), RoleName: "finance",
+		TenantID: tid(), UserID: uuid.New(), RoleName: "operations",
 	})
 	require.NoError(t, err)
 }
@@ -226,7 +226,7 @@ func TestCreateUser_WithPassword_CreatesCredentials(t *testing.T) {
 	pw := "StrongPass1"
 	out, err := uc.Execute(context.Background(), application.CreateUserInput{
 		CallerRole: "tenant_admin", TargetTenantID: tid(),
-		Name: "New User", Email: "newpw@test.com", RoleName: "finance", Password: &pw,
+		Name: "New User", Email: "newpw@test.com", RoleName: "operations", Password: &pw,
 	})
 	require.NoError(t, err)
 	require.NotEqual(t, uuid.Nil, out.UserID)
@@ -238,7 +238,7 @@ func TestCreateUser_WeakPassword_ReturnsError(t *testing.T) {
 	pw := "short"
 	_, err := uc.Execute(context.Background(), application.CreateUserInput{
 		CallerRole: "tenant_admin", TargetTenantID: tid(),
-		Name: "X", Email: "weak@test.com", RoleName: "finance", Password: &pw,
+		Name: "X", Email: "weak@test.com", RoleName: "operations", Password: &pw,
 	})
 	require.ErrorIs(t, err, domain.ErrWeakPassword)
 }
@@ -274,7 +274,7 @@ func TestRemoveOfficeUserRole_WithAudit_RecordsEvent(t *testing.T) {
 	repo := &officeUsersRepo{}
 	uc := application.NewRemoveOfficeUserRoleUseCase(repo, audit)
 	err := uc.Execute(authCtx(tid()), application.RemoveOfficeUserRoleInput{
-		TenantID: tid(), UserID: uuid.New(), RoleName: "finance",
+		TenantID: tid(), UserID: uuid.New(), RoleName: "operations",
 	})
 	require.NoError(t, err)
 	assert.True(t, audit.called)
@@ -287,7 +287,7 @@ func TestAssignOfficeUserRole_DuplicateRole_ReturnsConflict(t *testing.T) {
 	}
 	uc := application.NewAssignOfficeUserRoleUseCase(repo, nil)
 	err := uc.Execute(context.Background(), application.AssignOfficeUserRoleInput{
-		TenantID: tid(), UserID: uuid.New(), RoleName: "finance",
+		TenantID: tid(), UserID: uuid.New(), RoleName: "operations",
 	})
 	var conflict *domain.ConflictUserError
 	require.ErrorAs(t, err, &conflict)
@@ -309,14 +309,14 @@ func TestAssignOfficeUserRole_WithAudit_RecordsEvent(t *testing.T) {
 	repo := &officeUsersRepo{fakeUserRepo: fakeUserRepo{roleID: uuid.New(), roleScope: "tenant"}}
 	uc := application.NewAssignOfficeUserRoleUseCase(repo, audit)
 	err := uc.Execute(authCtx(tid()), application.AssignOfficeUserRoleInput{
-		TenantID: tid(), UserID: uuid.New(), RoleName: "finance",
+		TenantID: tid(), UserID: uuid.New(), RoleName: "operations",
 	})
 	require.NoError(t, err)
 	assert.True(t, audit.called)
 }
 
 func TestListOfficeUsers_WithFilters(t *testing.T) {
-	role := "finance"
+	role := "operations"
 	status := "active"
 	repo := &officeUsersRepo{listItems: []domain.OfficeUserWithRoles{{User: domain.User{ID: uuid.New()}}}, listTotal: 1}
 	uc := application.NewListOfficeUsersUseCase(repo)

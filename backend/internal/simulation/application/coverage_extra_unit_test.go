@@ -19,12 +19,6 @@ func (failingRouting) RouteGeometry(context.Context, []domain.LatLng) (string, f
 	return "", 0, 0, errors.New("routing down")
 }
 
-type zeroBaseline struct{}
-
-func (zeroBaseline) FleetKmPerLiter(context.Context, uuid.UUID) (float64, bool, error) {
-	return 0, false, nil
-}
-
 func TestGenerateSimulationUseCase_routingFallback(t *testing.T) {
 	t.Parallel()
 	tenantID := uuid.New()
@@ -43,7 +37,7 @@ func TestGenerateSimulationUseCase_routingFallback(t *testing.T) {
 		{RouteID: routeID, Lat: 0.001, Lng: 0},
 		{RouteID: routeID, Lat: 0.002, Lng: 0.001},
 	}}
-	uc := application.NewGenerateSimulationUseCase(repo, routes, passengers, zeroBaseline{}, failingRouting{})
+	uc := application.NewGenerateSimulationUseCase(repo, routes, passengers, failingRouting{})
 	require.NoError(t, uc.Run(context.Background(), tenantID, simID))
 	require.NotNil(t, repo.result.KmAfter)
 }
@@ -182,7 +176,7 @@ func TestGenerateSimulationUseCase_emptyPassengers(t *testing.T) {
 		simID: {ID: simID, TenantID: tenantID, InputRouteIDs: []uuid.UUID{routeID}, Parameters: []byte(`{}`)},
 	}}
 	routes := &fakeRoutes{routes: []domain.RouteInput{{ID: routeID, TotalKm: 5, UpdatedAt: time.Now().UTC()}}}
-	uc := application.NewGenerateSimulationUseCase(repo, routes, &fakePassengers{}, fakeBaseline{}, nil)
+	uc := application.NewGenerateSimulationUseCase(repo, routes, &fakePassengers{}, nil)
 	require.NoError(t, uc.Run(context.Background(), tenantID, simID))
 	require.NotNil(t, repo.result.KmBefore)
 }

@@ -77,11 +77,13 @@ func TestSimulationRepository_createGetSaveResult(t *testing.T) {
 
 	kmBefore := 10.0
 	kmAfter := 8.0
-	savings := 5.0
-	conf := 20.0
+	deltaKm := 2.0
+	floorKm := 1.4
+	ceilingKm := 2.0
 	require.NoError(t, repo.SaveResult(ctx, &domain.SimulationResult{
 		ID: uuid.New(), TenantID: tenantID, SimulationID: sim.ID,
-		KmBefore: &kmBefore, KmAfter: &kmAfter, EstimatedLitersSaved: &savings, ConfidenceIntervalPct: &conf,
+		KmBefore: &kmBefore, KmAfter: &kmAfter, DeltaKm: &deltaKm,
+		ConfidenceFloorKm: &floorKm, ConfidenceCeilingKm: &ceilingKm,
 		ProposedRoutes: domain.ProposedRoutes{Routes: []domain.ProposedRoute{{Km: 8}}},
 		Disclaimers:    domain.DefaultDisclaimers(),
 	}))
@@ -131,7 +133,7 @@ func TestStaleDataDetector_passengerAndVehicleSnapshots(t *testing.T) {
 		INSERT INTO passengers (
 			id, tenant_id, user_id, pickup_point_id, name,
 			residential_street, residential_city, residential_state, status, route_id
-		) VALUES ($1,$2,$3,$4,NULL,'Pax','Rua','Cidade','SP','active',$5)
+		) VALUES ($1,$2,$3,NULL,'Pax','Rua','Cidade','SP','active',$4)
 	`, passengerID, tenantID, passengerUser, routeID)
 	require.NoError(t, err)
 
@@ -149,15 +151,6 @@ func TestStaleDataDetector_passengerAndVehicleSnapshots(t *testing.T) {
 	require.Empty(t, ids)
 }
 
-func TestFuelBaselineReader_noData(t *testing.T) {
-	pool := requirePool(t)
-	ctx := context.Background()
-	tenantID := testfixtures.SeedTenant(t, pool, "SimBase", testfixtures.FreshTenantCNPJ())
-	reader := siminfra.NewFuelBaselineReader(pool)
-	_, ok, err := reader.FleetKmPerLiter(ctx, tenantID)
-	require.NoError(t, err)
-	require.False(t, ok)
-}
 
 func TestSimulationRepository_listUpdateSnapshotsScheduledImplemented(t *testing.T) {
 	pool := requirePool(t)
@@ -250,7 +243,7 @@ func TestRouteAndPassengerReaders(t *testing.T) {
 			id, tenant_id, user_id, pickup_point_id, name,
 			residential_street, residential_city, residential_state,
 			residential_lat, residential_lng, status, route_id
-		) VALUES ($1,$2,$3,$4,NULL,'Passageiro','Rua A','Cidade','SP',-23.55,-46.63,'active',$5)
+		) VALUES ($1,$2,$3,NULL,'Passageiro','Rua A','Cidade','SP',-23.55,-46.63,'active',$4)
 	`, passengerID, tenantID, passengerUser, routeID)
 	require.NoError(t, err)
 	passengers, err = siminfra.NewPassengerReader(pool).GetActivePassengersByRoute(ctx, tenantID, []uuid.UUID{routeID})
@@ -258,32 +251,6 @@ func TestRouteAndPassengerReaders(t *testing.T) {
 	require.Len(t, passengers, 1)
 }
 
-func TestFuelBaselineReader_fromAlerts(t *testing.T) {
-	pool := requirePool(t)
-	ctx := context.Background()
-	tenantID := testfixtures.SeedTenant(t, pool, "SimFin", testfixtures.FreshTenantCNPJ())
-	userID := testfixtures.SeedUser(t, pool, tenantID)
-	vehicleID := testfixtures.SeedVehicle(t, pool, tenantID, testfixtures.FreshPlate("FN"), 10, "active")
-	_ = testfixtures.SeedPublishedRoute(t, pool, tenantID, vehicleID, testfixtures.SeedDriver(t, pool, tenantID, userID, "active"))
-	costEventID := uuid.New()
-	_, err := pool.Exec(ctx, `
-		INSERT INTO operational_cost_events (
-			id, tenant_id, vehicle_id, event_type, occurred_at, payload, source, created_by
-		) VALUES ($1,$2,$3,'fuel_supply', now(), '{"liters": 10, "odometer_km": 1000}'::jsonb, 'manual', $4)
-	`, costEventID, tenantID, vehicleID, userID)
-	require.NoError(t, err)
-	_, err = pool.Exec(ctx, `
-		INSERT INTO fuel_efficiency_alerts (
-			id, tenant_id, vehicle_id, cost_event_id, km_per_liter, baseline_km_per_liter,
-			deviation_pct, severity, status, created_at
-		) VALUES ($1,$2,$3,$4, 8.0, 10.0, -20, 'warning', 'pending', now())
-	`, uuid.New(), tenantID, vehicleID, costEventID)
-	require.NoError(t, err)
-	kmPerLiter, ok, err := siminfra.NewFuelBaselineReader(pool).FleetKmPerLiter(ctx, tenantID)
-	require.NoError(t, err)
-	require.True(t, ok)
-	require.InDelta(t, 8.0, kmPerLiter, 0.01)
-}
 
 func TestSimulationRepository_getResult(t *testing.T) {
 	pool := requirePool(t)
@@ -328,7 +295,7 @@ func TestPushDispatcherAdapter_noOpFCM(t *testing.T) {
 			id, tenant_id, user_id, pickup_point_id, name,
 			residential_street, residential_city, residential_state,
 			residential_lat, residential_lng, status, route_id
-		) VALUES ($1,$2,$3,$4,NULL,'Pax Push','Rua B','Cidade','SP',-23.55,-46.63,'active',$5)
+		) VALUES ($1,$2,$3,NULL,'Pax Push','Rua B','Cidade','SP',-23.55,-46.63,'active',$4)
 	`, passengerID, tenantID, passengerUser, routeID)
 	require.NoError(t, err)
 	adapter := siminfra.NewPushDispatcherAdapter(pool, notifinfra.NoOpPushDispatcher{})

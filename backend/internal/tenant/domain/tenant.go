@@ -35,16 +35,10 @@ type Tenant struct {
 	Document            string // CNPJ — 14 digits only, no formatting
 	Email               string
 	Phone               string
-	Slug                string // kebab-case; immutable after creation; globally unique
-	AddressStreet       string
-	AddressNumber       string
-	AddressComplement   string
-	AddressNeighborhood string
-	AddressCity         string  // factory address city
-	AddressState        string  // factory address UF
-	AddressZip          string  // CEP — 8 digits
-	Lat                 float64 // factory destination latitude
-	Lng                 float64 // factory destination longitude
+	Slug                string  // kebab-case; immutable after creation; globally unique
+	DestinationAddress  string  // textual destination (workplace)
+	DestinationLat      float64 // destination latitude (RN-01.14)
+	DestinationLng      float64 // destination longitude (RN-01.14)
 	Notes               string
 	Status              TenantStatus
 	Timezone            string // IANA timezone string (Brazil allowlist at API boundary)

@@ -14,11 +14,14 @@ import (
 
 func TestRouteImportPreview_MissingVehicle_Blocks(t *testing.T) {
 	tenantID := uuid.New()
-		plate := "ABC1234"
+	carrierDoc := "11.222.333/0001-81"
+	plate := "ABC1234"
 	deadline := "08:00"
 	driverDoc := "12345678901"
+	carrierID := uuid.New()
 	uc := application.NewRouteImportUseCase(
 		&fakeLookup{
+			carrier: &dataimportdomain.CarrierLookup{ID: carrierID},
 			vehicle: nil,
 			driver:  &dataimportdomain.DriverLookup{ID: uuid.New(), Document: strPtr(driverDoc)},
 		},
@@ -29,6 +32,7 @@ func TestRouteImportPreview_MissingVehicle_Blocks(t *testing.T) {
 		Rows: []application.RouteImportRow{{
 			RouteCode:           "R1",
 			RouteName:           "Rota",
+			CarrierDocument:     strPtr(carrierDoc),
 			VehicleLicensePlate: &plate,
 			DriverDocument:      &driverDoc,
 			ArrivalDeadline:     &deadline,
@@ -44,12 +48,16 @@ func TestRouteImportPreview_MissingVehicle_Blocks(t *testing.T) {
 
 func TestRouteImportPreview_ValidRow_CanCommit(t *testing.T) {
 	tenantID := uuid.New()
-		plate := "ABC1234"
+	carrierDoc := "11.222.333/0001-81"
+	carrierID := uuid.New()
+	plate := "ABC1234"
 	deadline := "08:00"
 	driverDoc := "12345678901"
+	vehicleID := uuid.New()
 	uc := application.NewRouteImportUseCase(
 		&fakeLookup{
-			vehicle: &dataimportdomain.VehicleLookup{ID: uuid.New(), LicensePlate: plate, PassengerCapacity: 40},
+			carrier: &dataimportdomain.CarrierLookup{ID: carrierID},
+			vehicle: &dataimportdomain.VehicleLookup{ID: vehicleID, LicensePlate: plate, PassengerCapacity: 40, CarrierID: carrierID},
 			driver:  &dataimportdomain.DriverLookup{ID: uuid.New(), Document: strPtr(driverDoc)},
 		},
 		nil, nil, nil, nil, nil,
@@ -59,6 +67,7 @@ func TestRouteImportPreview_ValidRow_CanCommit(t *testing.T) {
 		Rows: []application.RouteImportRow{{
 			RouteCode:           "R1",
 			RouteName:           "Rota",
+			CarrierDocument:     strPtr(carrierDoc),
 			VehicleLicensePlate: &plate,
 			DriverDocument:      &driverDoc,
 			ArrivalDeadline:     &deadline,

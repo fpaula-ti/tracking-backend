@@ -16,23 +16,17 @@ import (
 // UpdateTenantInput holds the fields that may be updated on a tenant.
 // Slug is immutable and ignored even if sent.
 type UpdateTenantInput struct {
-	ID                  uuid.UUID
-	Name                string
-	LegalName           string
-	Email               string
-	Phone               string
-	AddressStreet       string
-	AddressNumber       string
-	AddressComplement   string
-	AddressNeighborhood string
-	AddressCity         string
-	AddressState        string
-	AddressZip          string
-	Lat                 float64
-	Lng                 float64
-	Notes               string
-	Timezone            string
-	IbgeMunicipioID     int
+	ID                 uuid.UUID
+	Name               string
+	LegalName          string
+	Email              string
+	Phone              string
+	DestinationAddress string
+	DestinationLat     float64
+	DestinationLng     float64
+	Notes              string
+	Timezone           string
+	IbgeMunicipioID    int
 }
 
 // UpdateTenantUseCase persists changes to tenant editable fields.
@@ -47,18 +41,12 @@ func NewUpdateTenantUseCase(repo domain.TenantRepository, ibge domain.IbgeMunici
 }
 
 func (uc *UpdateTenantUseCase) Execute(ctx context.Context, in UpdateTenantInput) (*domain.Tenant, error) {
-	zip, err := domain.ValidateTenantFactoryAddressUpdate(
+	if err := domain.ValidateTenantDestinationUpdate(
 		strings.TrimSpace(in.Name),
 		strings.TrimSpace(in.LegalName),
-		strings.TrimSpace(in.AddressStreet),
-		strings.TrimSpace(in.AddressNumber),
-		strings.TrimSpace(in.AddressNeighborhood),
-		strings.TrimSpace(in.AddressCity),
-		strings.ToUpper(strings.TrimSpace(in.AddressState)),
-		strings.TrimSpace(in.AddressZip),
-		in.Lat, in.Lng,
-	)
-	if err != nil {
+		strings.TrimSpace(in.DestinationAddress),
+		in.DestinationLat, in.DestinationLng,
+	); err != nil {
 		return nil, err
 	}
 
@@ -108,15 +96,9 @@ func (uc *UpdateTenantUseCase) Execute(ctx context.Context, in UpdateTenantInput
 	existing.LegalName = strings.TrimSpace(in.LegalName)
 	existing.Email = in.Email
 	existing.Phone = in.Phone
-	existing.AddressStreet = strings.TrimSpace(in.AddressStreet)
-	existing.AddressNumber = strings.TrimSpace(in.AddressNumber)
-	existing.AddressComplement = strings.TrimSpace(in.AddressComplement)
-	existing.AddressNeighborhood = strings.TrimSpace(in.AddressNeighborhood)
-	existing.AddressCity = strings.TrimSpace(in.AddressCity)
-	existing.AddressState = strings.ToUpper(strings.TrimSpace(in.AddressState))
-	existing.AddressZip = zip
-	existing.Lat = in.Lat
-	existing.Lng = in.Lng
+	existing.DestinationAddress = strings.TrimSpace(in.DestinationAddress)
+	existing.DestinationLat = in.DestinationLat
+	existing.DestinationLng = in.DestinationLng
 	existing.Notes = strings.TrimSpace(in.Notes)
 	if in.Timezone != "" {
 		existing.Timezone = in.Timezone

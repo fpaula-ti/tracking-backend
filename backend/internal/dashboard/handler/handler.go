@@ -15,38 +15,45 @@ import (
 )
 
 const (
-	recommendationsType = "dashboard_recommendations_snapshot"
-	fuelEfficiencyType  = "dashboard_fuel_efficiency"
-	savingsSourceType   = "dashboard_savings_source"
+	summaryType           = "executive_dashboard_summary"
+	topRouteType          = "dashboard_top_route"
+	recommendationsType   = "dashboard_recommendations_snapshot"
+	savingsSourceType     = "dashboard_delta_km_source"
+	routeKmDeviationType  = "dashboard_route_km_deviation"
 )
 
-// Handler exposes operational `/dashboard/*` read APIs (module 19, fork scope).
+// Handler exposes operational `/dashboard/*` read APIs (module 19).
 type Handler struct {
+	summaryUC         *dashapp.GetSummaryUseCase
+	topRoutesUC       *dashapp.GetTopRoutesUseCase
 	recommendationsUC *dashapp.GetRecommendationsSnapshotUseCase
-	fuelEfficiencyUC  *dashapp.GetFuelEfficiencyUseCase
+	routeKmDevUC      *dashapp.GetFuelEfficiencyUseCase
 	savingsUC         *dashapp.ListPotentialSavingsSourcesUseCase
 }
 
 func New(
+	summaryUC *dashapp.GetSummaryUseCase,
+	topRoutesUC *dashapp.GetTopRoutesUseCase,
 	recommendationsUC *dashapp.GetRecommendationsSnapshotUseCase,
-	fuelEfficiencyUC *dashapp.GetFuelEfficiencyUseCase,
-	savingsUC ...*dashapp.ListPotentialSavingsSourcesUseCase,
+	routeKmDevUC *dashapp.GetFuelEfficiencyUseCase,
+	savingsUC *dashapp.ListPotentialSavingsSourcesUseCase,
 ) *Handler {
-	h := &Handler{
+	return &Handler{
+		summaryUC:         summaryUC,
+		topRoutesUC:       topRoutesUC,
 		recommendationsUC: recommendationsUC,
-		fuelEfficiencyUC:  fuelEfficiencyUC,
+		routeKmDevUC:      routeKmDevUC,
+		savingsUC:         savingsUC,
 	}
-	if len(savingsUC) > 0 {
-		h.savingsUC = savingsUC[0]
-	}
-	return h
 }
 
 // Routes mounts dashboard endpoints relative to `/api/v1/dashboard`.
 func (h *Handler) Routes() http.Handler {
 	r := chi.NewRouter()
+	r.Get("/summary", h.getSummary)
+	r.Get("/top-routes-by-km", h.getTopRoutesByKm)
 	r.Get("/recommendations-snapshot", h.getRecommendationsSnapshot)
-	r.Get("/fuel-efficiency", h.getFuelEfficiency)
+	r.Get("/route-km-deviation", h.getRouteKmDeviation)
 	r.Get("/potential-savings-sources", h.getPotentialSavingsSources)
 	return r
 }
@@ -93,6 +100,108 @@ func writePeriodQueryError(w http.ResponseWriter, err error) bool {
 	}
 }
 
+func parseLimit(raw string, def, max int) int {
+	if raw == "" {
+		return def
+	}
+	v, err := strconv.Atoi(raw)
+	if err != nil || v < 1 {
+		return def
+	}
+	if v > max {
+		return max
+	}
+	return v
+}
+
+func (h *Handler) getSummary(w http.ResponseWriter, r *http.Request) {
+	if h == nil || h.summaryUC == nil {
+		apierror.InternalServerError(w)
+		return
+	}
+	pq, err := parsePeriodQuery(r)
+	if err != nil {
+		if writePeriodQueryError(w, err) {
+			return
+		}
+		apierror.BadRequest(w, err.Error(), nil)
+		return
+	}
+	tenantID := middleware.TenantIDFromContext(r.Context())
+	summary, err := h.summaryUC.Execute(r.Context(), dashapp.GetSummaryInput{
+		TenantID:              tenantID,
+		PeriodStart:           pq.start,
+		PeriodEnd:             pq.end,
+		IncludeLowReliability: pq.includeLowReliability,
+	})
+	if err != nil {
+		if writePeriodQueryError(w, err) {
+			return
+		}
+		apierror.Handle(w, err)
+		return
+	}
+	totalKm := summary.TotalKm
+	attrs := map[string]any{
+		"period_start":            summary.PeriodStart.Format("2006-01-02"),
+		"period_end":              summary.PeriodEnd.Format("2006-01-02"),
+		"include_low_reliability": summary.IncludeLowReliability,
+		"total_km":                totalKm,
+		"avg_km_per_route":        summary.AvgKmPerRoute,
+	}
+	if summary.FleetAvgOccupancyPct != nil {
+		attrs["fleet_avg_occupancy_pct"] = *summary.FleetAvgOccupancyPct
+	}
+	apierror.JSONData(w, http.StatusOK, map[string]any{
+		"type":       summaryType,
+		"attributes": attrs,
+	})
+}
+
+func (h *Handler) getTopRoutesByKm(w http.ResponseWriter, r *http.Request) {
+	if h == nil || h.topRoutesUC == nil {
+		apierror.InternalServerError(w)
+		return
+	}
+	pq, err := parsePeriodQuery(r)
+	if err != nil {
+		if writePeriodQueryError(w, err) {
+			return
+		}
+		apierror.BadRequest(w, err.Error(), nil)
+		return
+	}
+	limit := parseLimit(r.URL.Query().Get("limit"), 5, 20)
+	tenantID := middleware.TenantIDFromContext(r.Context())
+	routes, err := h.topRoutesUC.Execute(r.Context(), dashapp.GetTopRoutesInput{
+		TenantID:              tenantID,
+		PeriodStart:           pq.start,
+		PeriodEnd:             pq.end,
+		Limit:                 limit,
+		IncludeLowReliability: pq.includeLowReliability,
+	})
+	if err != nil {
+		if writePeriodQueryError(w, err) {
+			return
+		}
+		apierror.Handle(w, err)
+		return
+	}
+	items := make([]map[string]any, 0, len(routes))
+	for _, rt := range routes {
+		items = append(items, map[string]any{
+			"type": topRouteType,
+			"attributes": map[string]any{
+				"route_id":   rt.RouteID.String(),
+				"route_name": rt.RouteName,
+				"total_km":   rt.TotalKm,
+				"rank":       rt.Rank,
+			},
+		})
+	}
+	apierror.JSON(w, http.StatusOK, map[string]any{"data": items})
+}
+
 func (h *Handler) getRecommendationsSnapshot(w http.ResponseWriter, r *http.Request) {
 	if h == nil || h.recommendationsUC == nil {
 		apierror.InternalServerError(w)
@@ -115,22 +224,8 @@ func (h *Handler) getRecommendationsSnapshot(w http.ResponseWriter, r *http.Requ
 	})
 }
 
-func parseLimit(raw string, def, max int) int {
-	if raw == "" {
-		return def
-	}
-	v, err := strconv.Atoi(raw)
-	if err != nil || v < 1 {
-		return def
-	}
-	if v > max {
-		return max
-	}
-	return v
-}
-
-func (h *Handler) getFuelEfficiency(w http.ResponseWriter, r *http.Request) {
-	if h == nil || h.fuelEfficiencyUC == nil {
+func (h *Handler) getRouteKmDeviation(w http.ResponseWriter, r *http.Request) {
+	if h == nil || h.routeKmDevUC == nil {
 		apierror.InternalServerError(w)
 		return
 	}
@@ -144,7 +239,7 @@ func (h *Handler) getFuelEfficiency(w http.ResponseWriter, r *http.Request) {
 	}
 	limit := parseLimit(r.URL.Query().Get("limit"), 5, 20)
 	tenantID := middleware.TenantIDFromContext(r.Context())
-	snap, err := h.fuelEfficiencyUC.Execute(r.Context(), dashapp.GetFuelEfficiencyInput{
+	snap, err := h.routeKmDevUC.Execute(r.Context(), dashapp.GetFuelEfficiencyInput{
 		TenantID:              tenantID,
 		PeriodStart:           pq.start,
 		PeriodEnd:             pq.end,
@@ -160,26 +255,30 @@ func (h *Handler) getFuelEfficiency(w http.ResponseWriter, r *http.Request) {
 	}
 	routes := make([]map[string]any, 0, len(snap.TopDeviationRoutes))
 	for _, rt := range snap.TopDeviationRoutes {
+		realKm := rt.ConsumptionKmPerLiter
+		plannedKm := 0.0
+		if rt.RealVsPlannedKmPct > 0 {
+			plannedKm = realKm * 100 / rt.RealVsPlannedKmPct
+		}
 		routes = append(routes, map[string]any{
-			"route_id":                 rt.RouteID.String(),
-			"route_name":               rt.RouteName,
-			"consumption_km_per_liter": rt.ConsumptionKmPerLiter,
-			"real_vs_planned_km_pct":     rt.RealVsPlannedKmPct,
-			"deviation_from_100_pct":   rt.DeviationFrom100Pct,
-			"rank":                     rt.Rank,
+			"route_id":               rt.RouteID.String(),
+			"route_name":             rt.RouteName,
+			"real_km":                realKm,
+			"planned_km":             plannedKm,
+			"real_vs_planned_km_pct": rt.RealVsPlannedKmPct,
+			"deviation_from_100_pct": rt.DeviationFrom100Pct,
+			"rank":                   rt.Rank,
 		})
 	}
 	attrs := map[string]any{
 		"period_start":            snap.PeriodStart.Format("2006-01-02"),
 		"period_end":              snap.PeriodEnd.Format("2006-01-02"),
 		"include_low_reliability": snap.IncludeLowReliability,
-		"fleet_avg_km_per_liter":  snap.FleetAvgKmPerLiter,
-		"total_liters_allocated":  snap.TotalLitersAllocated,
-		"total_useful_km":         snap.TotalUsefulKm,
+		"total_real_km":           snap.TotalUsefulKm,
 		"top_deviation_routes":    routes,
 	}
 	apierror.JSONData(w, http.StatusOK, map[string]any{
-		"type":       fuelEfficiencyType,
+		"type":       routeKmDeviationType,
 		"attributes": attrs,
 	})
 }
@@ -231,9 +330,6 @@ func (h *Handler) getPotentialSavingsSources(w http.ResponseWriter, r *http.Requ
 			"title":           item.Title,
 			"created_at":      item.CreatedAt.UTC().Format(time.RFC3339),
 			"assumptions_ref": item.AssumptionsRef,
-		}
-		if item.EstimatedLitersSaved != nil {
-			attrs["estimated_liters_saved"] = *item.EstimatedLitersSaved
 		}
 		if item.DeltaKm != nil {
 			attrs["delta_km"] = *item.DeltaKm

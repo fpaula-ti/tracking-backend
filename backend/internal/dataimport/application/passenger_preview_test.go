@@ -24,6 +24,9 @@ func (s *lookupStub) FindPassengerByDocumentDigits(context.Context, uuid.UUID, s
 func (s *lookupStub) FindRouteByCode(context.Context, uuid.UUID, string) (*domain.RouteLookup, error) {
 	return nil, nil
 }
+func (s *lookupStub) FindCarrierByDocumentDigits(context.Context, uuid.UUID, string) (*domain.CarrierLookup, error) {
+	return nil, nil
+}
 
 func TestPassengerPreview_UpsertExistingPassengerAllowed(t *testing.T) {
 	tenantID := uuid.New()

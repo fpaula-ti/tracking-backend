@@ -2,7 +2,6 @@ package application_test
 
 import (
 	"context"
-	"time"
 
 	"github.com/google/uuid"
 
@@ -24,28 +23,14 @@ type stubRepo struct {
 
 	updateStatusErr error
 
-	listHistory  []domain.VehicleStatusChange
-	historyTotal int
-	historyErr   error
-
 	countRoutes int
 	countErr    error
 
-	hasActiveFC    bool
-	hasActiveFCErr error
-
-	listFixed    []domain.VehicleFixedCost
-	listFixedErr error
-
-	getFixed *domain.VehicleFixedCost
-	getFCErr error
-
-	createFCErr  error
-	updateFCErr  error
-	terminateErr error
+	carrierStatus string
+	carrierErr    error
 }
 
-func (s *stubRepo) CreateWithBootstrapHistory(_ context.Context, _ *domain.Vehicle, _ uuid.UUID) error {
+func (s *stubRepo) Create(_ context.Context, _ *domain.Vehicle) error {
 	return s.createErr
 }
 
@@ -67,7 +52,7 @@ func (s *stubRepo) Update(_ context.Context, _ *domain.Vehicle) error {
 	return s.updateErr
 }
 
-func (s *stubRepo) UpdateStatusWithHistory(_ context.Context, _, _ uuid.UUID, to domain.VehicleStatus, _ uuid.UUID, _, _ *string) error {
+func (s *stubRepo) UpdateStatus(_ context.Context, _, _ uuid.UUID, to domain.VehicleStatus) error {
 	if s.updateStatusErr != nil {
 		return s.updateStatusErr
 	}
@@ -77,13 +62,6 @@ func (s *stubRepo) UpdateStatusWithHistory(_ context.Context, _, _ uuid.UUID, to
 	return nil
 }
 
-func (s *stubRepo) ListStatusHistory(_ context.Context, _ domain.HistoryFilter) ([]domain.VehicleStatusChange, int, error) {
-	if s.historyErr != nil {
-		return nil, 0, s.historyErr
-	}
-	return s.listHistory, s.historyTotal, nil
-}
-
 func (s *stubRepo) CountActivePlannedRoutes(_ context.Context, _, _ uuid.UUID) (int, error) {
 	if s.countErr != nil {
 		return 0, s.countErr
@@ -91,37 +69,12 @@ func (s *stubRepo) CountActivePlannedRoutes(_ context.Context, _, _ uuid.UUID) (
 	return s.countRoutes, nil
 }
 
-func (s *stubRepo) HasActiveFixedCosts(_ context.Context, _, _ uuid.UUID) (bool, error) {
-	if s.hasActiveFCErr != nil {
-		return false, s.hasActiveFCErr
+func (s *stubRepo) GetCarrierInTenant(_ context.Context, _, _ uuid.UUID) (string, error) {
+	if s.carrierErr != nil {
+		return "", s.carrierErr
 	}
-	return s.hasActiveFC, nil
-}
-
-func (s *stubRepo) CreateFixedCost(_ context.Context, _ *domain.VehicleFixedCost) error {
-	return s.createFCErr
-}
-
-func (s *stubRepo) GetFixedCostByID(_ context.Context, _, _ uuid.UUID) (*domain.VehicleFixedCost, error) {
-	if s.getFCErr != nil {
-		return nil, s.getFCErr
+	if s.carrierStatus == "" {
+		return "active", nil
 	}
-	return s.getFixed, nil
-}
-
-func (s *stubRepo) ListFixedCostsByVehicle(_ context.Context, _, _ uuid.UUID, _ bool) ([]domain.VehicleFixedCost, error) {
-	return s.listFixed, s.listFixedErr
-}
-
-func (s *stubRepo) UpdateFixedCost(_ context.Context, fc *domain.VehicleFixedCost) error {
-	if s.updateFCErr != nil {
-		return s.updateFCErr
-	}
-	// Allow GetFixedCostByID after Update to see the same row the use case persisted.
-	s.getFixed = fc
-	return nil
-}
-
-func (s *stubRepo) TerminateFixedCost(_ context.Context, _, _ uuid.UUID, _ time.Time) error {
-	return s.terminateErr
+	return s.carrierStatus, nil
 }

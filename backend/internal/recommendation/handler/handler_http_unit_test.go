@@ -172,7 +172,7 @@ func TestHandler_getInsight_ok(t *testing.T) {
 		ValidFrom: time.Now(), ValidUntil: time.Now().Add(time.Hour), CreatedAt: time.Now(),
 	}}}
 	h := newTestHandler(t, repo, allowPerm{}, false)
-	srv := mountTestRouter(t, h, tenantID, "finance")
+	srv := mountTestRouter(t, h, tenantID, "viewer")
 	defer srv.Close()
 
 	resp, err := http.Get(srv.URL + "/api/v1/recommendations/" + insID.String())
@@ -184,7 +184,7 @@ func TestHandler_getInsight_ok(t *testing.T) {
 func TestHandler_getInsight_badID(t *testing.T) {
 	t.Parallel()
 	h := newTestHandler(t, &stubRepo{}, allowPerm{}, false)
-	srv := mountTestRouter(t, h, uuid.New(), "finance")
+	srv := mountTestRouter(t, h, uuid.New(), "viewer")
 	defer srv.Close()
 
 	resp, err := http.Get(srv.URL + "/api/v1/recommendations/not-a-uuid")
@@ -223,7 +223,7 @@ func TestHandler_snoozeInsight_ok(t *testing.T) {
 	tenantID := uuid.New()
 	insID := uuid.New()
 	repo := &stubRepo{insights: []domain.Insight{{
-		ID: insID, TenantID: tenantID, InsightType: domain.InsightLowKmPerLiter,
+		ID: insID, TenantID: tenantID, InsightType: domain.InsightExcessKm,
 		Severity: domain.SeverityCritical, Title: "T", Summary: "S",
 		Context: json.RawMessage(`{}`), ValidFrom: time.Now(), ValidUntil: time.Now().Add(time.Hour),
 		CreatedAt: time.Now(),
@@ -281,7 +281,7 @@ func TestHandler_snoozeInsight_validation(t *testing.T) {
 func TestHandler_upsertTypeRouteSnooze_ok(t *testing.T) {
 	t.Parallel()
 	h := newTestHandler(t, &stubRepo{}, allowPerm{}, false)
-	srv := mountTestRouter(t, h, uuid.New(), "finance")
+	srv := mountTestRouter(t, h, uuid.New(), "viewer")
 	defer srv.Close()
 
 	until := time.Now().UTC().Add(48 * time.Hour).Format(time.RFC3339)
@@ -305,7 +305,7 @@ func TestHandler_upsertTypeRouteSnooze_ok(t *testing.T) {
 func TestHandler_upsertTypeRouteSnooze_badRoute(t *testing.T) {
 	t.Parallel()
 	h := newTestHandler(t, &stubRepo{}, allowPerm{}, false)
-	srv := mountTestRouter(t, h, uuid.New(), "finance")
+	srv := mountTestRouter(t, h, uuid.New(), "viewer")
 	defer srv.Close()
 
 	payload := `{"data":{"type":"recommendation_type_route_snooze","attributes":{"insight_type":"low_occupancy","route_id":"bad","snooze_until":"2026-12-01T00:00:00Z"}}}`
@@ -408,7 +408,7 @@ func TestHandler_dismissInsight_badID(t *testing.T) {
 func TestHandler_upsertTypeRouteSnooze_wrongType(t *testing.T) {
 	t.Parallel()
 	h := newTestHandler(t, &stubRepo{}, allowPerm{}, false)
-	srv := mountTestRouter(t, h, uuid.New(), "finance")
+	srv := mountTestRouter(t, h, uuid.New(), "viewer")
 	defer srv.Close()
 
 	payload := `{"data":{"type":"wrong","attributes":{"insight_type":"low_occupancy","route_id":"` + uuid.New().String() + `","snooze_until":"2026-12-01T00:00:00Z"}}}`

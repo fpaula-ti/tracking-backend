@@ -27,7 +27,7 @@ func TestGenerateInsightsUseCase_integration(t *testing.T) {
 	repo := recinfra.NewInsightRepository(pool)
 	clock := recinfra.NewClock()
 	uc := application.NewGenerateInsightsUseCase(
-		recinfra.NewFuelEfficiencyReader(pool),
+		recinfra.NewRouteKmReader(pool),
 		recinfra.NewOccupancyReader(pool),
 		recinfra.NewRouteReader(pool),
 		repo,

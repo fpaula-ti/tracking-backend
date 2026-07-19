@@ -23,8 +23,8 @@ type CreateUserInput struct {
 	Email          string
 	Phone          *string
 	Sector         *string // setor (texto livre, opcional)
-	RoleName       string  // target role name (e.g. finance, tenant_admin)
-	Password       *string // optional initial password (temp); nil when Cognito-managed
+	RoleName       string  // target role name (e.g. operations, tenant_admin)
+	Password       *string // optional initial password (temp)
 }
 
 // CreateUserOutput returns the new user id.
@@ -40,9 +40,7 @@ type CreateUserUseCase struct {
 	txManager database.TxManager
 }
 
-// NewCreateUserUseCase wires the use case. The credentials repository is
-// optional — pass nil when the deployment delegates office authentication to
-// Cognito; in that case the input must not carry a password.
+// NewCreateUserUseCase wires the use case.
 func NewCreateUserUseCase(
 	users domain.UserRepository,
 	creds domain.OfficeUserCredentialsRepository,
@@ -113,7 +111,7 @@ func (uc *CreateUserUseCase) Execute(ctx context.Context, in CreateUserInput) (*
 			return nil, &domain.ValidationError{
 				Field:   "password",
 				Rule:    "unsupported",
-				Message: "password is not accepted when Cognito is the identity provider",
+				Message: "office credentials repository is not configured",
 			}
 		}
 		if len(*in.Password) < 8 {
@@ -164,9 +162,9 @@ func (uc *CreateUserUseCase) validateCallerVsTargetRole(callerRole, targetRole s
 		return nil
 	}
 	// platform_* com tenant ativo (header) gere utilizadores de escritório do mesmo conjunto
-	// que tenant_admin: RN-18.4 / smoke D4 — não bloquear route_manager/finance/operations/viewer.
+	// que tenant_admin: RN-18.4 / smoke D4 — não bloquear route_manager/operations/viewer.
 	switch targetRole {
-	case "route_manager", "finance", "operations", "viewer":
+	case "route_manager", "operations", "viewer":
 		return nil
 	default:
 		return &domain.InvalidTargetRoleError{RoleName: targetRole}

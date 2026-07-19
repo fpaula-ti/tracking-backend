@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/FlavioVilaca/tracking/internal/vehicle/application"
@@ -38,4 +39,14 @@ func TestListVehiclesUseCase_Success(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, out.Vehicles, 1)
 	require.Equal(t, 1, out.Total)
+}
+
+func TestListVehiclesUseCase_RepoError(t *testing.T) {
+	repo := &stubRepo{listErr: assert.AnError}
+	uc := application.NewListVehiclesUseCase(repo)
+
+	_, err := uc.Execute(context.Background(), application.ListVehiclesInput{
+		TenantID: uuid.New(), Page: 1, Limit: 20,
+	})
+	require.Error(t, err)
 }

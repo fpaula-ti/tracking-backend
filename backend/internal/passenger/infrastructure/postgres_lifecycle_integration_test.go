@@ -83,39 +83,30 @@ func seedTenantClientRoute(t *testing.T, pool *pgxpool.Pool) (tenantID, routeID,
 	ctx := context.Background()
 	tenantID = uuid.New()
 	cnpj := freshTenantCNPJ()
+	slug := fmt.Sprintf("fab-%s", tenantID.String()[:8])
 	_, err := pool.Exec(ctx,
-		`INSERT INTO tenants (id, name, legal_name, document, email, status, timezone)
-		 VALUES ($1,'T','T',$2,$3,'active','America/Sao_Paulo')`,
-		tenantID, cnpj, fmt.Sprintf("t%s@test.com", tenantID.String()[:8]),
+		`INSERT INTO tenants (id, name, legal_name, document, email, slug, destination_address, destination_lat, destination_lng, status, timezone, ibge_municipio_id)
+		 VALUES ($1,'T','T',$2,$3,$4,'Av. Paulista, 1000, São Paulo, SP',-23.5505200,-46.6333080,'active','America/Sao_Paulo',3550308)`,
+		tenantID, cnpj, fmt.Sprintf("t%s@test.com", tenantID.String()[:8]), slug,
 	)
 	require.NoError(t, err)
 	_, err = pool.Exec(ctx, `INSERT INTO tenant_configs (tenant_id, min_stop_distance_m) VALUES ($1, 200)`, tenantID)
-	require.NoError(t, err)
-
-	slug := fmt.Sprintf("fab-%s", tenantID.String()[:8])
-	_, err = pool.Exec(ctx,
-		`UPDATE tenants SET slug = $2, lat = -23.5, lng = -46.6, address_street = 'Rua', address_number = '100', address_city = 'City', address_state = 'SP', address_zip = '01310100' WHERE id = $1`,
-		tenantID, slug,
-	)
 	require.NoError(t, err)
 
 	uid := uuid.New()
 	_, err = pool.Exec(ctx, `INSERT INTO users (id, tenant_id, name, email, status) VALUES ($1,$2,'U',$3,'active')`,
 		uid, tenantID, fmt.Sprintf("u%s@test.com", uid.String()[:8]))
 	require.NoError(t, err)
-	vid := uuid.New()
-	_, err = pool.Exec(ctx, `INSERT INTO vehicles (id, tenant_id, license_plate, passenger_capacity, status) VALUES ($1,$2,$3,10,'active')`, vid, tenantID, freshPlate())
-	require.NoError(t, err)
-	did := uuid.New()
-	_, err = pool.Exec(ctx, `INSERT INTO drivers (id, tenant_id, user_id, name, status) VALUES ($1,$2,$3,'D','active')`, did, tenantID, uid)
-	require.NoError(t, err)
+	vid := testfixtures.SeedVehicle(t, pool, tenantID, freshPlate(), 10, "active")
+	did := testfixtures.SeedDriver(t, pool, tenantID, uid, "active")
 
 	routeID = uuid.New()
 	ic := "R-" + strings.ReplaceAll(routeID.String(), "-", "")
+	carrierID := testfixtures.VehicleCarrierID(t, pool, tenantID, vid)
 	_, err = pool.Exec(ctx,
-		`INSERT INTO routes (id, tenant_id, vehicle_id, driver_id, internal_code, code, name, arrival_deadline, status, operational_status)
-		 VALUES ($1,$2,$3,$4,$5,$6,'RT-1','R1','08:00:00','draft','inactive')`,
-		routeID, tenantID, vid, did, ic,
+		`INSERT INTO routes (id, tenant_id, carrier_id, vehicle_id, driver_id, internal_code, code, name, arrival_deadline, status, operational_status)
+		 VALUES ($1,$2,$3,$4,$5,$6,$7,'RT-1','08:00:00','draft','inactive')`,
+		routeID, tenantID, carrierID, vid, did, ic, "RT-1",
 	)
 	require.NoError(t, err)
 
@@ -144,14 +135,14 @@ func TestPassengerRepository_ListFilters_HasPickupPoint(t *testing.T) {
 	p2 := uuid.New()
 	_, err = pool.Exec(ctx,
 		`INSERT INTO passengers (id, tenant_id, user_id, route_id, pickup_point_id, name, residential_street, residential_city, residential_state, status)
-		 VALUES ($1,$2,$3,$4,$5,$6,'ComParada','R','C','SP','active')`,
-		p1, tenantID, uid1, routeID, pickupID,
+		 VALUES ($1,$2,$3,$4,$5,$6,'R','C','SP','active')`,
+		p1, tenantID, uid1, routeID, pickupID, "ComParada",
 	)
 	require.NoError(t, err)
 	_, err = pool.Exec(ctx,
 		`INSERT INTO passengers (id, tenant_id, user_id, route_id, pickup_point_id, name, residential_street, residential_city, residential_state, status)
-		 VALUES ($1,$2,$3,$4,$5,NULL,'SemParada','R','C','SP','active')`,
-		p2, tenantID, uid2, routeID,
+		 VALUES ($1,$2,$3,$4,NULL,$5,'R','C','SP','active')`,
+		p2, tenantID, uid2, routeID, "SemParada",
 	)
 	require.NoError(t, err)
 
@@ -178,26 +169,23 @@ func TestPassengerRouteTx_MoveAndCreatePickup(t *testing.T) {
 	passID := uuid.New()
 	_, err = pool.Exec(ctx,
 		`INSERT INTO passengers (id, tenant_id, user_id, route_id, pickup_point_id, name, residential_street, residential_city, residential_state, status)
-		 VALUES ($1,$2,$3,$4,$5,$6,'Pax','R','C','SP','active')`,
-		passID, tenantID, uid, routeID, pickupID,
+		 VALUES ($1,$2,$3,$4,$5,$6,'R','C','SP','active')`,
+		passID, tenantID, uid, routeID, pickupID, "Pax",
 	)
 	require.NoError(t, err)
 
 	route2 := uuid.New()
-	vid := uuid.New()
+	vid := testfixtures.SeedVehicle(t, pool, tenantID, "XYZ9K99", 10, "active")
 	uid2 := uuid.New()
-	did2 := uuid.New()
 	_, err = pool.Exec(ctx, `INSERT INTO users (id, tenant_id, name, email, status) VALUES ($1,$2,'U2',$3,'active')`, uid2, tenantID, "u2@test.com")
 	require.NoError(t, err)
-	_, err = pool.Exec(ctx, `INSERT INTO vehicles (id, tenant_id, license_plate, passenger_capacity, status) VALUES ($1,$2,'XYZ9K99',10,'active')`, vid, tenantID)
-	require.NoError(t, err)
-	_, err = pool.Exec(ctx, `INSERT INTO drivers (id, tenant_id, user_id, name, status) VALUES ($1,$2,$3,'D2','active')`, did2, tenantID, uid2)
-	require.NoError(t, err)
+	did2 := testfixtures.SeedDriver(t, pool, tenantID, uid2, "active")
 	ic := "R2-" + strings.ReplaceAll(route2.String(), "-", "")[:10]
+	carrierID2 := testfixtures.VehicleCarrierID(t, pool, tenantID, vid)
 	_, err = pool.Exec(ctx,
-		`INSERT INTO routes (id, tenant_id, vehicle_id, driver_id, internal_code, code, name, arrival_deadline, status, operational_status)
-		 VALUES ($1,$2,$3,$4,$5,$6,'RT-2','R2','09:00:00','draft','inactive')`,
-		route2, tenantID, vid, did2, ic,
+		`INSERT INTO routes (id, tenant_id, carrier_id, vehicle_id, driver_id, internal_code, code, name, arrival_deadline, status, operational_status)
+		 VALUES ($1,$2,$3,$4,$5,$6,$7,'RT-2','09:00:00','draft','inactive')`,
+		route2, tenantID, carrierID2, vid, did2, ic, "RT-2",
 	)
 	require.NoError(t, err)
 
@@ -235,8 +223,8 @@ func TestPassengerTx_DeactivateCascadeDeletesOrphanPickup(t *testing.T) {
 	passID := uuid.New()
 	_, err = pool.Exec(ctx,
 		`INSERT INTO passengers (id, tenant_id, user_id, route_id, pickup_point_id, name, residential_street, residential_city, residential_state, status)
-		 VALUES ($1,$2,$3,$4,$5,$6,'Solo','R','C','SP','active')`,
-		passID, tenantID, uid, routeID, pickupID,
+		 VALUES ($1,$2,$3,$4,$5,$6,'R','C','SP','active')`,
+		passID, tenantID, uid, routeID, pickupID, "Solo",
 	)
 	require.NoError(t, err)
 
@@ -314,8 +302,8 @@ func TestPassengerRepository_ExistsDocumentAndListSearch(t *testing.T) {
 	passID := uuid.New()
 	_, err = pool.Exec(ctx,
 		`INSERT INTO passengers (id, tenant_id, user_id, route_id, pickup_point_id, name, document, residential_street, residential_city, residential_state, status, geocode_quality)
-		 VALUES ($1,$2,$3,$4,$5,$6,'SearchMe',$7,'R','C','SP','active','none')`,
-		passID, tenantID, uid, routeID, pickupID, doc,
+		 VALUES ($1,$2,$3,$4,$5,$6,$7,'R','C','SP','active','none')`,
+		passID, tenantID, uid, routeID, pickupID, "SearchMe", doc,
 	)
 	require.NoError(t, err)
 
@@ -342,8 +330,8 @@ func TestPassengerRepository_UpdateRouteAndPickupMethods(t *testing.T) {
 	passID := uuid.New()
 	_, err = pool.Exec(ctx,
 		`INSERT INTO passengers (id, tenant_id, user_id, route_id, pickup_point_id, name, residential_street, residential_city, residential_state, status)
-		 VALUES ($1,$2,$3,$4,$5,$6,'U','R','C','SP','active')`,
-		passID, tenantID, uid, routeID, pickupID,
+		 VALUES ($1,$2,$3,$4,$5,$6,'R','C','SP','active')`,
+		passID, tenantID, uid, routeID, pickupID, "U",
 	)
 	require.NoError(t, err)
 

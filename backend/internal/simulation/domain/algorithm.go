@@ -152,14 +152,18 @@ func NearestNeighborOrder(depot LatLng, points []PickupPoint) []PickupPoint {
 	return ordered
 }
 
-// EstimateFuelImpact computes liters before/after and confidence interval (RN-14.4, RN-14.1).
-func EstimateFuelImpact(kmBefore, kmAfter, kmPerLiter float64) (litersBefore, litersAfter, litersSaved, confidencePct float64) {
-	if kmPerLiter <= 0 {
-		return 0, 0, 0, 0
+// ComputeDeltaKmMetrics computes Δkm and confidence band (RN-14.4, RN-14.5).
+func ComputeDeltaKmMetrics(kmBefore, kmAfter, floorFactor, ceilingFactor float64) (deltaKm, floorKm, ceilingKm float64) {
+	if floorFactor <= 0 {
+		floorFactor = 0.7
 	}
-	litersBefore = kmBefore / kmPerLiter
-	litersAfter = kmAfter / kmPerLiter
-	litersSaved = litersBefore - litersAfter
-	confidencePct = 20.0
-	return litersBefore, litersAfter, litersSaved, confidencePct
+	if ceilingFactor <= 0 {
+		ceilingFactor = 1.0
+	}
+	deltaKm = kmBefore - kmAfter
+	if deltaKm > 0 {
+		floorKm = deltaKm * floorFactor
+		ceilingKm = deltaKm * ceilingFactor
+	}
+	return deltaKm, floorKm, ceilingKm
 }

@@ -15,7 +15,33 @@ type PreviewOutput struct {
 	Summary   map[string]any `json:"summary,omitempty"`
 }
 
+type CarrierImportRow struct {
+	Name                string
+	LegalName           string
+	Document            string
+	ContactName         string
+	Phone               string
+	Email               *string
+	ContractedVehicles  *int
+	SeatsPerVehicle     *int
+	ContractRoutesCount *int
+	ContractClosedValue string
+	Currency            *string
+	Notes               *string
+}
+
+type CarrierImportInput struct {
+	TenantID uuid.UUID
+	Rows     []CarrierImportRow
+}
+
+type CarrierImportExecuteOutput struct {
+	CreatedCarrierIDs []uuid.UUID
+	UpdatedCarrierIDs []uuid.UUID
+}
+
 type VehicleImportRow struct {
+	CarrierDocument   *string
 	LicensePlate      string
 	Description       *string
 	PassengerCapacity *int
@@ -74,6 +100,7 @@ type PassengerImportExecuteOutput struct {
 type RouteImportRow struct {
 	RouteCode               string
 	RouteName               string
+	CarrierDocument         *string
 	VehicleLicensePlate     *string
 	DriverDocument          *string
 	ArrivalDeadline         *string

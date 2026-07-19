@@ -2,44 +2,44 @@
 
 -- name: GetDashboardExecutiveSummary :one
 SELECT
-    COALESCE(SUM(crr.total_cost), 0)::text AS total_cost,
-    COALESCE(SUM(crr.useful_km), 0)::text AS useful_km,
-    AVG(crr.occupancy_pct)::text AS fleet_avg_occupancy_pct,
-    (
-        SELECT cs2.id
-        FROM consolidation_snapshots cs2
-        WHERE cs2.tenant_id = $1
-          AND cs2.period_start >= $2::date
-          AND cs2.period_end <= $3::date
-          AND cs2.status = 'completed'
-        ORDER BY cs2.completed_at DESC NULLS LAST
-        LIMIT 1
-    ) AS consolidation_snapshot_id
-FROM consolidation_route_results crr
-INNER JOIN consolidation_snapshots cs
-    ON cs.id = crr.snapshot_id AND cs.tenant_id = crr.tenant_id
-WHERE crr.tenant_id = $1
-  AND cs.period_start >= $2::date
-  AND cs.period_end <= $3::date
-  AND cs.status = 'completed'
-  AND ($4::bool OR crr.low_reliability_flag = false);
+    COALESCE(SUM(regm.useful_km), 0)::text AS useful_km,
+    COALESCE(SUM(regm.dead_km), 0)::text AS dead_km,
+    AVG(
+        CASE WHEN v.passenger_capacity > 0 THEN
+            (SELECT COUNT(*)::float
+             FROM passengers p
+             WHERE p.route_id = re.route_id
+               AND p.tenant_id = re.tenant_id
+               AND p.status = 'active') / v.passenger_capacity * 100
+        END
+    )::text AS fleet_avg_occupancy_pct
+FROM route_executions re
+INNER JOIN route_execution_gps_metrics regm
+    ON regm.route_execution_id = re.id AND regm.tenant_id = re.tenant_id
+LEFT JOIN vehicles v
+    ON v.id = re.effective_vehicle_id AND v.tenant_id = re.tenant_id
+WHERE re.tenant_id = $1
+  AND re.started_at >= $2::date
+  AND re.started_at < ($3::date + interval '1 day')
+  AND re.status IN ('completed', 'interrupted_contingency')
+  AND ($4::bool OR regm.quality <> 'sparse');
 
 -- name: ListDashboardTopRoutesByCost :many
 SELECT
-    crr.route_id,
+    re.route_id,
     COALESCE(NULLIF(r.code, ''), NULLIF(r.internal_code, ''), r.name) AS route_name,
-    SUM(crr.total_cost)::text AS total_cost
-FROM consolidation_route_results crr
-INNER JOIN consolidation_snapshots cs
-    ON cs.id = crr.snapshot_id AND cs.tenant_id = crr.tenant_id
-INNER JOIN routes r ON r.id = crr.route_id AND r.tenant_id = crr.tenant_id
-WHERE crr.tenant_id = $1
-  AND cs.period_start >= $2::date
-  AND cs.period_end <= $3::date
-  AND cs.status = 'completed'
-  AND ($4::bool OR crr.low_reliability_flag = false)
-GROUP BY crr.route_id, r.code, r.internal_code, r.name
-ORDER BY SUM(crr.total_cost) DESC
+    COALESCE(SUM(regm.useful_km), 0)::text AS useful_km
+FROM route_executions re
+INNER JOIN route_execution_gps_metrics regm
+    ON regm.route_execution_id = re.id AND regm.tenant_id = re.tenant_id
+INNER JOIN routes r ON r.id = re.route_id AND r.tenant_id = re.tenant_id
+WHERE re.tenant_id = $1
+  AND re.started_at >= $2::date
+  AND re.started_at < ($3::date + interval '1 day')
+  AND re.status IN ('completed', 'interrupted_contingency')
+  AND ($4::bool OR regm.quality <> 'sparse')
+GROUP BY re.route_id, r.code, r.internal_code, r.name
+ORDER BY SUM(regm.useful_km) DESC
 LIMIT $5;
 
 -- name: CountDashboardActiveInsightsBySeverity :many

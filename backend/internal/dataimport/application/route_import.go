@@ -59,6 +59,20 @@ func (uc *RouteImportUseCase) Preview(ctx context.Context, in RouteImportInput) 
 			item.Blocking = true
 			item.Errors = append(item.Errors, "route_name is required")
 		}
+		carrierDigits := duplicateKey(row.CarrierDocument)
+		if carrierDigits == "" {
+			item.Blocking = true
+			item.Errors = append(item.Errors, "carrier_document is required")
+		} else {
+			carrier, err := uc.lookup.FindCarrierByDocumentDigits(ctx, in.TenantID, carrierDigits)
+			if err != nil {
+				return nil, err
+			}
+			if carrier == nil {
+				item.Blocking = true
+				item.Errors = append(item.Errors, "carrier not found for carrier_document")
+			}
+		}
 		if strings.TrimSpace(row.PassengerName) == "" {
 			item.Blocking = true
 			item.Errors = append(item.Errors, "passenger_name is required")
@@ -217,6 +231,13 @@ func (uc *RouteImportUseCase) Execute(ctx context.Context, in RouteImportInput) 
 		if err != nil {
 			return nil, err
 		}
+		carrier, err := uc.lookup.FindCarrierByDocumentDigits(ctx, in.TenantID, duplicateKey(first.CarrierDocument))
+		if err != nil {
+			return nil, err
+		}
+		if carrier == nil {
+			return nil, domain.ErrCannotCommit
+		}
 		existingRoute, err := uc.lookup.FindRouteByCode(ctx, in.TenantID, first.RouteCode)
 		if err != nil {
 			return nil, err
@@ -227,6 +248,7 @@ func (uc *RouteImportUseCase) Execute(ctx context.Context, in RouteImportInput) 
 				TenantID:        in.TenantID,
 				Name:            strings.TrimSpace(first.RouteName),
 				Code:            strings.TrimSpace(first.RouteCode),
+				CarrierID:       carrier.ID,
 				VehicleID:       vehicle.ID,
 				DriverID:        driver.ID,
 				ArrivalDeadline: strings.TrimSpace(valueOrEmpty(first.ArrivalDeadline)),
@@ -242,6 +264,7 @@ func (uc *RouteImportUseCase) Execute(ctx context.Context, in RouteImportInput) 
 				ID:              existingRoute.ID,
 				Name:            strings.TrimSpace(first.RouteName),
 				Code:            strings.TrimSpace(first.RouteCode),
+				CarrierID:       carrier.ID,
 				VehicleID:       vehicle.ID,
 				DriverID:        driver.ID,
 				ArrivalDeadline: strings.TrimSpace(valueOrEmpty(first.ArrivalDeadline)),

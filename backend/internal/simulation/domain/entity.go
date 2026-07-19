@@ -68,12 +68,11 @@ type SimulationResult struct {
 	ID                       uuid.UUID
 	TenantID                 uuid.UUID
 	SimulationID             uuid.UUID
-	KmBefore                 *float64
-	KmAfter                  *float64
-	EstimatedLitersBefore    *float64
-	EstimatedLitersAfter     *float64
-	EstimatedLitersSaved     *float64
-	ConfidenceIntervalPct    *float64
+	KmBefore              *float64
+	KmAfter               *float64
+	DeltaKm               *float64
+	ConfidenceFloorKm     *float64
+	ConfidenceCeilingKm   *float64
 	ProposedRoutes           ProposedRoutes
 	MapComparativeData       json.RawMessage
 	Disclaimers              []string
@@ -120,8 +119,8 @@ type ProposedRoutes struct {
 // DefaultDisclaimers returns mandatory estimate disclaimers (RN-14.1).
 func DefaultDisclaimers() []string {
 	return []string{
-		"Resultado é estimativa; trânsito e comportamento real podem alterar km, litros e tempos.",
-		"Intervalo de confiança típico: ±15–25% sobre os litros estimados.",
+		"Resultado é estimativa; trânsito e comportamento real podem alterar km e tempos.",
+		"Intervalo de confiança típico: piso = Δkm × 0,7; teto = Δkm × 1,0 (configurável por tenant).",
 		"Dados de entrada refletem o momento da geração; alterações posteriores exigem revisão.",
 	}
 }

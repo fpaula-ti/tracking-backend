@@ -38,7 +38,7 @@ func main() {
 // Placeholder: roles and permissions DDL must exist (migration 0002) before running.
 func seedRoles(ctx context.Context, pool *pgxpool.Pool) error {
 	// TODO: implement when module 02 (identity) is complete.
-	// Roles: platform_admin, tenant_admin, route_manager, operations, finance, driver, passenger
+	// Roles: platform_admin, tenant_admin, route_manager, operations, driver, passenger
 	// Permissions: grouped by resource + action (e.g. driver.write, financial.read)
 	log.Println("seed: no-op (module 02 not yet implemented)")
 	return nil

@@ -227,8 +227,8 @@ func seedPassengerOnRoute(t *testing.T, pool *pgxpool.Pool, fx rexFixture) uuid.
 	paxID := uuid.New()
 	_, err = pool.Exec(t.Context(),
 		`INSERT INTO passengers (id, tenant_id, user_id, route_id, pickup_point_id, name, residential_street, residential_city, residential_state, status)
-		 VALUES ($1,$2,$3,$4,$5,$6,'Fluxo Pax','Rua','City','SP','active')`,
-		paxID, fx.TenantID, uPax, fx.RouteID, ppID,
+		 VALUES ($1,$2,$3,$4,$5,$6,'Rua','City','SP','active')`,
+		paxID, fx.TenantID, uPax, fx.RouteID, ppID, "Fluxo Pax",
 	)
 	require.NoError(t, err)
 	return paxID

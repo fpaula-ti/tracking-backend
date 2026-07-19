@@ -3,24 +3,19 @@
 -- ─────────────────────────────────────────────
 
 -- name: CreateUser :one
-INSERT INTO users (id, tenant_id, name, email, phone, sector, cognito_sub, status)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-RETURNING id, tenant_id, name, email, phone, sector, cognito_sub, status, last_login_at, created_at, updated_at;
+INSERT INTO users (id, tenant_id, name, email, phone, sector, status)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+RETURNING id, tenant_id, name, email, phone, sector, status, last_login_at, created_at, updated_at;
 
 -- name: GetUserByID :one
-SELECT id, tenant_id, name, email, phone, sector, cognito_sub, status, last_login_at, created_at, updated_at
+SELECT id, tenant_id, name, email, phone, sector, status, last_login_at, created_at, updated_at
 FROM users
 WHERE id = $1;
 
 -- name: GetUserByEmail :one
-SELECT id, tenant_id, name, email, phone, sector, cognito_sub, status, last_login_at, created_at, updated_at
+SELECT id, tenant_id, name, email, phone, sector, status, last_login_at, created_at, updated_at
 FROM users
 WHERE email = $1;
-
--- name: GetUserByCognitoSub :one
-SELECT id, tenant_id, name, email, phone, sector, cognito_sub, status, last_login_at, created_at, updated_at
-FROM users
-WHERE cognito_sub = $1;
 
 -- name: UpdateUserStatus :exec
 UPDATE users SET status = $2, updated_at = now()
@@ -91,7 +86,7 @@ WHERE id = $1;
 
 -- ─────────────────────────────────────────────
 -- Office user credentials (email + password for tenant_admin, route_manager,
--- finance, operations, viewer, platform_*).
+-- operations, viewer, platform_*).
 -- ─────────────────────────────────────────────
 
 -- name: CreateOfficeUserCredentials :one

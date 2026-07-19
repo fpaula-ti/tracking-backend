@@ -75,19 +75,19 @@ func DetectLowOccupancy(
 	return insights
 }
 
-func DetectLowKmPerLiter(
+func DetectExcessKm(
 	tenantID uuid.UUID,
-	metrics []RouteFuelMetrics,
+	metrics []RouteKmMetrics,
 	th Thresholds,
 	from, until time.Time,
 	jobID string,
 ) []Insight {
-	reliable := make([]RouteFuelMetrics, 0, len(metrics))
+	reliable := make([]RouteKmMetrics, 0, len(metrics))
 	for _, m := range metrics {
 		if m.LowReliability {
 			continue
 		}
-		if m.UsefulKm <= 0 || m.KmPerLiter <= 0 {
+		if m.RealKm <= 0 {
 			continue
 		}
 		reliable = append(reliable, m)
@@ -95,35 +95,46 @@ func DetectLowKmPerLiter(
 	if len(reliable) == 0 {
 		return nil
 	}
-	mean, stdDev := fleetKmPerLiterStats(reliable)
-	if mean <= 0 {
-		return nil
+	mean, stdDev := fleetRealKmStats(reliable)
+	threshold := mean + th.ExcessKmStdDevFactor*stdDev
+	plannedRatio := th.ExcessPlannedRatio
+	if plannedRatio <= 0 {
+		plannedRatio = 1.25
 	}
-	threshold := mean - th.HighCostStdDevFactor*stdDev
 
 	var insights []Insight
 	for _, m := range reliable {
-		if m.KmPerLiter >= threshold {
+		aboveFleet := mean > 0 && m.RealKm > threshold
+		abovePlanned := m.PlannedKm > 0 && m.RealKm > m.PlannedKm*plannedRatio
+		if !aboveFleet && !abovePlanned {
 			continue
 		}
-		ratio := m.KmPerLiter / mean
-		impact := mean - m.KmPerLiter
+		ratio := 1.0
+		if m.PlannedKm > 0 {
+			ratio = m.RealKm / m.PlannedKm
+		}
+		impact := m.RealKm - m.PlannedKm
+		if impact < 0 && aboveFleet {
+			impact = m.RealKm - mean
+		}
 		metricsMap := map[string]any{
-			"km_per_liter":         m.KmPerLiter,
-			"fleet_mean_km_per_l":  mean,
+			"real_km":              m.RealKm,
+			"planned_km":           m.PlannedKm,
+			"fleet_mean_real_km":   mean,
 			"fleet_stddev":         stdDev,
-			"threshold_km_per_l":   threshold,
+			"threshold_real_km":    threshold,
+			"planned_ratio_limit":  plannedRatio,
 			"route_code":           m.RouteCode,
 		}
-		prefill := BuildSimulationPrefill("reorganization", []uuid.UUID{m.RouteID})
+		prefill := BuildSimulationPrefill("split", []uuid.UUID{m.RouteID})
 		ctx := BuildContext(metricsMap, th, prefill, nil)
-		title := fmt.Sprintf("Rota %s com baixa eficiência (km/L)", m.RouteCode)
+		title := fmt.Sprintf("Rota %s com deslocamento excessivo", m.RouteCode)
 		summary := fmt.Sprintf(
-			"Consumo de %.2f km/L abaixo da média da frota (%.2f km/L). Revise rota e abastecimentos.",
-			m.KmPerLiter, mean,
+			"Km real (%.1f) acima do esperado (planejado %.1f km; média frota %.1f km). Considere dividir ou reorganizar.",
+			m.RealKm, m.PlannedKm, mean,
 		)
 		ins, err := NewInsight(
-			tenantID, InsightLowKmPerLiter, SeverityFromKmPerLiterRatio(ratio),
+			tenantID, InsightExcessKm, SeverityFromExcessKmRatio(ratio),
 			title, summary, ctx, []uuid.UUID{m.RouteID}, from, until,
 		)
 		if err != nil {
@@ -265,13 +276,13 @@ func HaversineMeters(lat1, lng1, lat2, lng2 float64) float64 {
 	return earthRadiusM * c
 }
 
-func fleetKmPerLiterStats(metrics []RouteFuelMetrics) (mean, stdDev float64) {
+func fleetRealKmStats(metrics []RouteKmMetrics) (mean, stdDev float64) {
 	if len(metrics) == 0 {
 		return 0, 0
 	}
 	sum := 0.0
 	for _, m := range metrics {
-		sum += m.KmPerLiter
+		sum += m.RealKm
 	}
 	mean = sum / float64(len(metrics))
 	if len(metrics) == 1 {
@@ -279,7 +290,7 @@ func fleetKmPerLiterStats(metrics []RouteFuelMetrics) (mean, stdDev float64) {
 	}
 	variance := 0.0
 	for _, m := range metrics {
-		d := m.KmPerLiter - mean
+		d := m.RealKm - mean
 		variance += d * d
 	}
 	variance /= float64(len(metrics))

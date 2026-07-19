@@ -25,7 +25,7 @@ var (
 	ErrInvalidRoleCatalogScope   = errors.New("invalid role catalog scope")
 )
 
-// ConflictUserError is returned when a user with the same email/cognito_sub already exists.
+// ConflictUserError is returned when a user with the same email already exists.
 type ConflictUserError struct {
 	Field string
 }

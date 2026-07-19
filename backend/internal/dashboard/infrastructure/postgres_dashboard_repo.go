@@ -60,46 +60,47 @@ func (r *PostgresDashboardRepository) GetExecutiveSummary(
 	}
 	row := pool.QueryRow(ctx, `
 		SELECT
-			COALESCE(SUM(crr.total_cost), 0)::text,
-			COALESCE(SUM(crr.useful_km), 0)::text,
-			AVG(crr.occupancy_pct)::text,
-			(
-				SELECT cs2.id
-				FROM consolidation_snapshots cs2
-				WHERE cs2.tenant_id = $1
-				  AND cs2.period_start >= $2::date
-				  AND cs2.period_end <= $3::date
-				  AND cs2.status = 'completed'
-				ORDER BY cs2.completed_at DESC NULLS LAST
-				LIMIT 1
-			)
-		FROM consolidation_route_results crr
-		INNER JOIN consolidation_snapshots cs
-			ON cs.id = crr.snapshot_id AND cs.tenant_id = crr.tenant_id
-		WHERE crr.tenant_id = $1
-		  AND cs.period_start >= $2::date
-		  AND cs.period_end <= $3::date
-		  AND cs.status = 'completed'
-		  AND ($4::bool OR crr.low_reliability_flag = false)
+			COALESCE(SUM(regm.useful_km), 0)::text,
+			COALESCE(COUNT(DISTINCT re.route_id), 0)::bigint,
+			AVG(
+				CASE WHEN v.passenger_capacity > 0 THEN
+					(SELECT COUNT(*)::float
+					 FROM passengers p
+					 WHERE p.route_id = re.route_id
+					   AND p.tenant_id = re.tenant_id
+					   AND p.status = 'active') / v.passenger_capacity * 100
+				END
+			)::text
+		FROM route_executions re
+		INNER JOIN route_execution_gps_metrics regm
+			ON regm.route_execution_id = re.id AND regm.tenant_id = re.tenant_id
+		LEFT JOIN vehicles v
+			ON v.id = re.effective_vehicle_id AND v.tenant_id = re.tenant_id
+		WHERE re.tenant_id = $1
+		  AND re.started_at >= $2::date
+		  AND re.started_at < ($3::date + interval '1 day')
+		  AND re.status IN ('completed', 'interrupted_contingency')
+		  AND ($4::bool OR regm.quality <> 'sparse')
 	`, tenantID, from, to, includeLowReliability)
 
-	var totalCostStr, usefulKmStr, avgOccStr *string
-	var snapshotID *uuid.UUID
-	if err := row.Scan(&totalCostStr, &usefulKmStr, &avgOccStr, &snapshotID); err != nil {
+	var usefulKmStr, avgOccStr *string
+	var routeCount int64
+	if err := row.Scan(&usefulKmStr, &routeCount, &avgOccStr); err != nil {
 		return dashdomain.ExecutiveSummary{}, err
 	}
-	out.TotalCost = parseDec(totalCostStr)
 	usefulKm := parseDec(usefulKmStr)
-	if usefulKm > 0 {
-		out.AvgCostPerKm = out.TotalCost / usefulKm
+	out.TotalKm = usefulKm
+	if routeCount > 0 {
+		out.AvgKmPerRoute = usefulKm / float64(routeCount)
 	}
+	out.TotalCost = 0
+	out.AvgCostPerKm = out.AvgKmPerRoute
 	if avgOccStr != nil && *avgOccStr != "" {
 		v, e := strconv.ParseFloat(*avgOccStr, 64)
 		if e == nil {
 			out.FleetAvgOccupancyPct = &v
 		}
 	}
-	out.ConsolidationSnapshotID = snapshotID
 	return out, nil
 }
 
@@ -116,20 +117,20 @@ func (r *PostgresDashboardRepository) GetTopRoutesByCost(
 	}
 	rows, err := pool.Query(ctx, `
 		SELECT
-			crr.route_id,
+			re.route_id,
 			COALESCE(NULLIF(r.code, ''), NULLIF(r.internal_code, ''), r.name),
-			SUM(crr.total_cost)::text
-		FROM consolidation_route_results crr
-		INNER JOIN consolidation_snapshots cs
-			ON cs.id = crr.snapshot_id AND cs.tenant_id = crr.tenant_id
-		INNER JOIN routes r ON r.id = crr.route_id AND r.tenant_id = crr.tenant_id
-		WHERE crr.tenant_id = $1
-		  AND cs.period_start >= $2::date
-		  AND cs.period_end <= $3::date
-		  AND cs.status = 'completed'
-		  AND ($4::bool OR crr.low_reliability_flag = false)
-		GROUP BY crr.route_id, r.code, r.internal_code, r.name
-		ORDER BY SUM(crr.total_cost) DESC
+			COALESCE(SUM(regm.useful_km), 0)::text
+		FROM route_executions re
+		INNER JOIN route_execution_gps_metrics regm
+			ON regm.route_execution_id = re.id AND regm.tenant_id = re.tenant_id
+		INNER JOIN routes r ON r.id = re.route_id AND r.tenant_id = re.tenant_id
+		WHERE re.tenant_id = $1
+		  AND re.started_at >= $2::date
+		  AND re.started_at < ($3::date + interval '1 day')
+		  AND re.status IN ('completed', 'interrupted_contingency')
+		  AND ($4::bool OR regm.quality <> 'sparse')
+		GROUP BY re.route_id, r.code, r.internal_code, r.name
+		ORDER BY SUM(regm.useful_km) DESC
 		LIMIT $5
 	`, tenantID, from, to, includeLowReliability, limit)
 	if err != nil {
@@ -144,7 +145,8 @@ func (r *PostgresDashboardRepository) GetTopRoutesByCost(
 		if err := rows.Scan(&item.RouteID, &item.RouteName, &costStr); err != nil {
 			return nil, err
 		}
-		item.TotalCost = parseDec(&costStr)
+		item.TotalKm = parseDec(&costStr)
+		item.TotalCost = item.TotalKm
 		item.Rank = rank
 		rank++
 		out = append(out, item)
@@ -220,7 +222,7 @@ func (r *PostgresDashboardRepository) GetPotentialSavingsSources(
 	}
 
 	rows, err := pool.Query(ctx, `
-		SELECT rs.id, rs.name, rs.created_at, rsr.estimated_liters_saved::text, rsr.km_before, rsr.km_after, rs.algorithm_version
+		SELECT rs.id, rs.name, rs.created_at, rsr.delta_km::text, rsr.km_before::text, rsr.km_after::text, rs.algorithm_version
 		FROM route_simulations rs
 		INNER JOIN route_simulation_results rsr
 			ON rsr.simulation_id = rs.id AND rsr.tenant_id = rs.tenant_id
@@ -238,17 +240,15 @@ func (r *PostgresDashboardRepository) GetPotentialSavingsSources(
 	var items []dashdomain.SavingsSource
 	for rows.Next() {
 		var item dashdomain.SavingsSource
-		var litersSavedStr *string
-		var kmBeforeStr, kmAfterStr *string
+		var deltaKmStr, kmBeforeStr, kmAfterStr *string
 		var algo string
-		if err := rows.Scan(&item.SimulationID, &item.Title, &item.CreatedAt, &litersSavedStr, &kmBeforeStr, &kmAfterStr, &algo); err != nil {
+		if err := rows.Scan(&item.SimulationID, &item.Title, &item.CreatedAt, &deltaKmStr, &kmBeforeStr, &kmAfterStr, &algo); err != nil {
 			return dashdomain.SavingsSourcesPage{}, err
 		}
-		if litersSavedStr != nil && *litersSavedStr != "" {
-			v := parseDec(litersSavedStr)
-			item.EstimatedLitersSaved = &v
-		}
-		if kmBeforeStr != nil && kmAfterStr != nil {
+		if deltaKmStr != nil && *deltaKmStr != "" {
+			v := parseDec(deltaKmStr)
+			item.DeltaKm = &v
+		} else if kmBeforeStr != nil && kmAfterStr != nil {
 			delta := parseDec(kmBeforeStr) - parseDec(kmAfterStr)
 			item.DeltaKm = &delta
 		}
@@ -290,21 +290,17 @@ func (r *PostgresDashboardRepository) GetFuelEfficiency(
 	var litersStr, usefulKmStr *string
 	row := pool.QueryRow(ctx, `
 		SELECT
-			COALESCE(SUM((oce.payload->>'liters')::double precision), 0)::text,
-			COALESCE((
-				SELECT SUM(regm.useful_km)
-				FROM route_execution_gps_metrics regm
-				INNER JOIN route_executions re ON re.id = regm.route_execution_id AND re.tenant_id = regm.tenant_id
-				WHERE regm.tenant_id = $1
-				  AND re.started_at >= $2::date
-				  AND re.started_at < ($3::date + interval '1 day')
-			), 0)::text
-		FROM operational_cost_events oce
-		WHERE oce.tenant_id = $1
-		  AND oce.event_type = 'fuel_supply'
-		  AND oce.occurred_at >= $2::date
-		  AND oce.occurred_at < ($3::date + interval '1 day')
-	`, tenantID, from, to)
+			0::text,
+			COALESCE(SUM(regm.useful_km), 0)::text
+		FROM route_executions re
+		INNER JOIN route_execution_gps_metrics regm
+			ON regm.route_execution_id = re.id AND regm.tenant_id = re.tenant_id
+		WHERE re.tenant_id = $1
+		  AND re.started_at >= $2::date
+		  AND re.started_at < ($3::date + interval '1 day')
+		  AND re.status IN ('completed', 'interrupted_contingency')
+		  AND ($4::bool OR regm.quality <> 'sparse')
+	`, tenantID, from, to, includeLowReliability)
 	if err := row.Scan(&litersStr, &usefulKmStr); err != nil {
 		return dashdomain.FuelEfficiencySnapshot{}, err
 	}
@@ -318,23 +314,27 @@ func (r *PostgresDashboardRepository) GetFuelEfficiency(
 		SELECT
 			r.id,
 			COALESCE(NULLIF(r.code, ''), NULLIF(r.internal_code, ''), r.name),
-			COALESCE(SUM((oce.payload->>'liters')::double precision), 0)::text,
-			COALESCE(SUM(regm.useful_km), 0)::text
+			COALESCE(SUM(regm.useful_km), 0)::text,
+			COALESCE(SUM(r.estimated_distance_km), 0)::text
 		FROM routes r
 		LEFT JOIN route_executions re ON re.route_id = r.id AND re.tenant_id = r.tenant_id
 			AND re.started_at >= $2::date
 			AND re.started_at < ($3::date + interval '1 day')
-		LEFT JOIN route_execution_gps_metrics regm ON regm.route_execution_id = re.id AND regm.tenant_id = re.tenant_id
-		LEFT JOIN operational_cost_events oce ON oce.vehicle_id = r.vehicle_id AND oce.tenant_id = r.tenant_id
-			AND oce.event_type = 'fuel_supply'
-			AND oce.occurred_at >= $2::date
-			AND oce.occurred_at < ($3::date + interval '1 day')
+			AND re.status IN ('completed', 'interrupted_contingency')
+		LEFT JOIN route_execution_gps_metrics regm
+			ON regm.route_execution_id = re.id AND regm.tenant_id = re.tenant_id
+			AND ($4::bool OR regm.quality <> 'sparse')
 		WHERE r.tenant_id = $1
 		GROUP BY r.id, r.code, r.internal_code, r.name
-		HAVING COALESCE(SUM((oce.payload->>'liters')::double precision), 0) > 0
-		ORDER BY COALESCE(SUM(regm.useful_km), 0) / NULLIF(SUM((oce.payload->>'liters')::double precision), 0) ASC NULLS LAST
-		LIMIT $4
-	`, tenantID, from, to, limit)
+		HAVING COALESCE(SUM(regm.useful_km), 0) > 0
+		ORDER BY
+			CASE WHEN COALESCE(SUM(r.estimated_distance_km), 0) > 0
+				THEN ABS(COALESCE(SUM(regm.useful_km), 0) - COALESCE(SUM(r.estimated_distance_km), 0))
+					/ COALESCE(SUM(r.estimated_distance_km), 0)
+				ELSE COALESCE(SUM(regm.useful_km), 0)
+			END DESC
+		LIMIT $5
+	`, tenantID, from, to, includeLowReliability, limit)
 	if err != nil {
 		return dashdomain.FuelEfficiencySnapshot{}, err
 	}
@@ -342,14 +342,15 @@ func (r *PostgresDashboardRepository) GetFuelEfficiency(
 	rank := 1
 	for rows.Next() {
 		var rt dashdomain.FuelEfficiencyRouteDeviation
-		var litersRouteStr, usefulRouteStr string
-		if err := rows.Scan(&rt.RouteID, &rt.RouteName, &litersRouteStr, &usefulRouteStr); err != nil {
+		var usefulRouteStr, plannedRouteStr string
+		if err := rows.Scan(&rt.RouteID, &rt.RouteName, &usefulRouteStr, &plannedRouteStr); err != nil {
 			return dashdomain.FuelEfficiencySnapshot{}, err
 		}
-		liters := parseDec(&litersRouteStr)
 		useful := parseDec(&usefulRouteStr)
-		if liters > 0 {
-			rt.ConsumptionKmPerLiter = useful / liters
+		planned := parseDec(&plannedRouteStr)
+		if planned > 0 {
+			rt.RealVsPlannedKmPct = useful / planned * 100
+			rt.DeviationFrom100Pct = rt.RealVsPlannedKmPct - 100
 		}
 		rt.Rank = rank
 		rank++

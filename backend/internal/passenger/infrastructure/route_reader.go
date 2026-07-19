@@ -18,7 +18,7 @@ func NewRouteReader(db *pgxpool.Pool) *RouteReaderPostgres { return &RouteReader
 
 func (r *RouteReaderPostgres) GetRoutePickupAnchorContext(ctx context.Context, tenantID, routeID uuid.UUID) (*domain.RoutePickupAnchorContext, error) {
 	const q = `
-		SELECT r.vehicle_id, t.lat::float8, t.lng::float8, r.encoded_polyline
+		SELECT r.vehicle_id, t.destination_lat::float8, t.destination_lng::float8, r.encoded_polyline
 		FROM routes r
 		INNER JOIN tenants t ON t.id = r.tenant_id
 		WHERE r.tenant_id = $1 AND r.id = $2`

@@ -8,13 +8,13 @@ import (
 	"github.com/FlavioVilaca/tracking/internal/driver/domain"
 )
 
-// PatchDriverStatusOutput returns the driver and optional warnings (RN-06.1).
+// PatchDriverStatusOutput returns the driver and optional warnings (RN-06.3).
 type PatchDriverStatusOutput struct {
 	Driver   *domain.Driver
 	Warnings []string
 }
 
-// PatchDriverStatusUseCase toggles active/inactive with token revocation on deactivate (RN-06.7).
+// PatchDriverStatusUseCase toggles active/inactive with token revocation on deactivate (RN-06.3, RN-06.4).
 type PatchDriverStatusUseCase struct {
 	repo domain.DriverRepository
 }

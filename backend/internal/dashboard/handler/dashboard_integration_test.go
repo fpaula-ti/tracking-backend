@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -79,6 +80,8 @@ func mountDashboardServer(t *testing.T, pool *pgxpool.Pool, tenantID, userID uui
 
 	repo := dashinfra.NewPostgresDashboardRepository(pool)
 	h := dashhandler.New(
+		dashapp.NewGetSummaryUseCase(repo),
+		dashapp.NewGetTopRoutesUseCase(repo),
 		dashapp.NewGetRecommendationsSnapshotUseCase(repo),
 		dashapp.NewGetFuelEfficiencyUseCase(repo),
 		dashapp.NewListPotentialSavingsSourcesUseCase(repo),
@@ -126,59 +129,69 @@ func TestDashboardIntegration_operationsForbidden(t *testing.T) {
 	require.Equal(t, http.StatusForbidden, resp.StatusCode)
 }
 
-func TestDashboardIntegration_summaryAndTopRoutes(t *testing.T) {
+func TestDashboardIntegration_fuelEfficiencyAndSavings(t *testing.T) {
 	pool := requireSharedPool(t)
 	ctx := context.Background()
 	tenantID := testfixtures.SeedTenant(t, pool, "DashHTTP", testfixtures.FreshTenantCNPJ())
 	userID := testfixtures.SeedUser(t, pool, tenantID)
-	assignRole(t, pool, userID, tenantID, "finance")
+	assignRole(t, pool, userID, tenantID, "viewer")
 	vehicleID := testfixtures.SeedVehicle(t, pool, tenantID, testfixtures.FreshPlate("H"), 40, "active")
 	driverID := testfixtures.SeedDriver(t, pool, tenantID, userID, "active")
 	routeID := testfixtures.SeedPublishedRoute(t, pool, tenantID, vehicleID, driverID)
-	snapID := uuid.New()
+	started := time.Date(2026, 6, 15, 8, 0, 0, 0, time.UTC)
+	journeyID := uuid.New()
+	execID := uuid.New()
 	_, err := pool.Exec(ctx, `
-		INSERT INTO consolidation_snapshots (
-			id, tenant_id, period_start, period_end, engine_version, inputs_hash, status, created_by, completed_at
-		) VALUES ($1,$2,'2026-06-01','2026-06-30','1.0','abc','completed',$3, now())
-	`, snapID, tenantID, userID)
+		INSERT INTO driver_journeys (id, tenant_id, driver_id, operational_date, status, started_at, ended_at)
+		VALUES ($1,$2,$3,$4,'closed',$5,$6)
+	`, journeyID, tenantID, driverID, started.Format("2006-01-02"), started, started.Add(time.Hour))
 	require.NoError(t, err)
 	_, err = pool.Exec(ctx, `
-		INSERT INTO consolidation_route_results (
-			id, tenant_id, snapshot_id, route_id, useful_km, useful_km_estimated,
-			fuel_cost_allocated, maintenance_cost_allocated, driver_cost_allocated, fixed_cost_allocated,
-			total_cost, occupancy_pct, low_reliability_flag, metrics_extra
-		) VALUES ($1,$2,$3,$4,100,false, 10,10,10,10, 40, 75, false, '{}'::jsonb)
-	`, uuid.New(), tenantID, snapID, routeID)
+		INSERT INTO route_executions (
+			id, tenant_id, journey_id, route_id, operational_date, direction,
+			effective_vehicle_id, effective_driver_id, status, started_at, ended_at
+		) VALUES ($1,$2,$3,$4,$5,'outbound',$6,$7,'completed',$8,$9)
+	`, execID, tenantID, journeyID, routeID, started.Format("2006-01-02"), vehicleID, driverID, started, started.Add(time.Hour))
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `
+		INSERT INTO route_execution_gps_metrics (route_execution_id, tenant_id, useful_km, quality, algorithm_version)
+		VALUES ($1,$2,100,'good','1.0')
+	`, execID, tenantID)
 	require.NoError(t, err)
 
-	srv := mountDashboardServer(t, pool, tenantID, userID, "finance")
+	srv := mountDashboardServer(t, pool, tenantID, userID, "viewer")
 	defer srv.Close()
 
-	sumResp, err := http.Get(srv.URL + "/api/v1/dashboard/summary?period_start=2026-06-01&period_end=2026-06-30&include_low_reliability=true")
+	fuelResp, err := http.Get(srv.URL + "/api/v1/dashboard/route-km-deviation?period_start=2026-06-01&period_end=2026-06-30&include_low_reliability=true")
 	require.NoError(t, err)
-	defer sumResp.Body.Close()
-	require.Equal(t, http.StatusOK, sumResp.StatusCode)
-
-	topResp, err := http.Get(srv.URL + "/api/v1/dashboard/top-routes-by-cost?period_start=2026-06-01&period_end=2026-06-30&limit=5")
-	require.NoError(t, err)
-	defer topResp.Body.Close()
-	require.Equal(t, http.StatusOK, topResp.StatusCode)
+	defer fuelResp.Body.Close()
+	require.Equal(t, http.StatusOK, fuelResp.StatusCode)
 
 	saveResp, err := http.Get(srv.URL + "/api/v1/dashboard/potential-savings-sources?period_start=2026-06-01&period_end=2026-06-30")
 	require.NoError(t, err)
 	defer saveResp.Body.Close()
 	require.Equal(t, http.StatusOK, saveResp.StatusCode)
+
+	summaryResp, err := http.Get(srv.URL + "/api/v1/dashboard/summary?period_start=2026-06-01&period_end=2026-06-30")
+	require.NoError(t, err)
+	defer summaryResp.Body.Close()
+	require.Equal(t, http.StatusOK, summaryResp.StatusCode)
+
+	topResp, err := http.Get(srv.URL + "/api/v1/dashboard/top-routes-by-km?period_start=2026-06-01&period_end=2026-06-30")
+	require.NoError(t, err)
+	defer topResp.Body.Close()
+	require.Equal(t, http.StatusOK, topResp.StatusCode)
 }
 
-func TestDashboardIntegration_summaryInvalidPeriod(t *testing.T) {
+func TestDashboardIntegration_fuelEfficiencyInvalidPeriod(t *testing.T) {
 	pool := requireSharedPool(t)
 	tenantID := testfixtures.SeedTenant(t, pool, "DashBad", testfixtures.FreshTenantCNPJ())
 	userID := testfixtures.SeedUser(t, pool, tenantID)
-	assignRole(t, pool, userID, tenantID, "finance")
-	srv := mountDashboardServer(t, pool, tenantID, userID, "finance")
+	assignRole(t, pool, userID, tenantID, "viewer")
+	srv := mountDashboardServer(t, pool, tenantID, userID, "viewer")
 	defer srv.Close()
 
-	resp, err := http.Get(srv.URL + "/api/v1/dashboard/summary?period_start=2026-06-30&period_end=2026-06-01")
+	resp, err := http.Get(srv.URL + "/api/v1/dashboard/route-km-deviation?period_start=2026-06-30&period_end=2026-06-01")
 	require.NoError(t, err)
 	defer resp.Body.Close()
 	require.Equal(t, http.StatusUnprocessableEntity, resp.StatusCode)

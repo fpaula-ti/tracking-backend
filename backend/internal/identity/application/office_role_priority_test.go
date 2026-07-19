@@ -26,6 +26,16 @@ func TestPickPrimaryOfficeRole_Single(t *testing.T) {
 	assert.Equal(t, "tenant", scope)
 }
 
+func TestPickPrimaryOfficeRole_TenantAdminWins(t *testing.T) {
+	name, scope, ok := application.PickPrimaryOfficeRole([]domain.OfficeRoleRef{
+		{Name: "operations", Scope: "tenant"},
+		{Name: "tenant_admin", Scope: "tenant"},
+	})
+	require.True(t, ok)
+	assert.Equal(t, "tenant_admin", name)
+	assert.Equal(t, "tenant", scope)
+}
+
 func TestPickPrimaryOfficeRole_TieBreakLexicographic(t *testing.T) {
 	// Same unknown rank → stable by name
 	name, _, ok := application.PickPrimaryOfficeRole([]domain.OfficeRoleRef{

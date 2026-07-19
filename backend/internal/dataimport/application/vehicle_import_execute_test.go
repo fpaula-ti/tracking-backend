@@ -18,7 +18,11 @@ func TestVehicleImportExecute_CreatesWhenMissing(t *testing.T) {
 	tenantID := uuid.New()
 	userID := uuid.New()
 	capacity := 22
-	lookup := &fakeLookup{vehicle: nil}
+	carrierID := uuid.New()
+	lookup := &fakeLookup{
+		carrier: &dataimportdomain.CarrierLookup{ID: carrierID},
+		vehicle: nil,
+	}
 	repo := &vehicleRepoStub{}
 	createUC := vehicleapp.NewCreateVehicleUseCase(repo)
 	updateUC := vehicleapp.NewUpdateVehicleUseCase(repo)
@@ -28,6 +32,7 @@ func TestVehicleImportExecute_CreatesWhenMissing(t *testing.T) {
 		TenantID: tenantID,
 		UserID:   userID,
 		Rows: []application.VehicleImportRow{{
+			CarrierDocument:   strPtr("11.222.333/0001-81"),
 			LicensePlate:      "ABC1D23",
 			PassengerCapacity: &capacity,
 		}},
@@ -42,11 +47,13 @@ func TestVehicleImportExecute_UpdatesWhenExists(t *testing.T) {
 	userID := uuid.New()
 	existingID := uuid.New()
 	capacity := 30
-	lookup := &fakeLookup{vehicle: &dataimportdomain.VehicleLookup{
-		ID: existingID, LicensePlate: "ABC1D23", PassengerCapacity: 18,
+	lookup := &fakeLookup{
+		carrier: &dataimportdomain.CarrierLookup{ID: uuid.New()},
+		vehicle: &dataimportdomain.VehicleLookup{
+		ID: existingID, CarrierID: uuid.New(), LicensePlate: "ABC1D23", PassengerCapacity: 18,
 	}}
 	repo := &vehicleRepoStub{getVehicle: &vehicledomain.Vehicle{
-		ID: existingID, TenantID: tenantID, LicensePlate: "ABC1D23", PassengerCapacity: 18, Status: vehicledomain.VehicleStatusActive,
+		ID: existingID, TenantID: tenantID, CarrierID: uuid.New(), LicensePlate: "ABC1D23", PassengerCapacity: 18, Status: vehicledomain.VehicleStatusActive,
 	}}
 	createUC := vehicleapp.NewCreateVehicleUseCase(repo)
 	updateUC := vehicleapp.NewUpdateVehicleUseCase(repo)
@@ -56,6 +63,7 @@ func TestVehicleImportExecute_UpdatesWhenExists(t *testing.T) {
 		TenantID: tenantID,
 		UserID:   userID,
 		Rows: []application.VehicleImportRow{{
+			CarrierDocument:   strPtr("11.222.333/0001-81"),
 			LicensePlate:      "ABC1D23",
 			PassengerCapacity: &capacity,
 		}},

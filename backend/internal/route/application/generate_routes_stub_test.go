@@ -34,7 +34,7 @@ type stubContractReader struct {
 	info domain.MotorContractInfo
 }
 
-func (s stubContractReader) GetActiveContractForTenant(context.Context, uuid.UUID) (*domain.MotorContractInfo, error) {
+func (s stubContractReader) GetCarrierMotorInfo(context.Context, uuid.UUID, uuid.UUID) (*domain.MotorContractInfo, error) {
 	cp := s.info
 	return &cp, nil
 }
@@ -43,10 +43,10 @@ type stubRouteMotorReader struct {
 	count int
 }
 
-func (s stubRouteMotorReader) CountActiveRoutesByTenant(context.Context, uuid.UUID) (int, error) {
+func (s stubRouteMotorReader) CountActiveRoutesByCarrier(context.Context, uuid.UUID, uuid.UUID) (int, error) {
 	return s.count, nil
 }
-func (s stubRouteMotorReader) ListRedistributeSlots(context.Context, uuid.UUID) ([]domain.MotorExistingRoute, error) {
+func (s stubRouteMotorReader) ListRedistributeSlots(context.Context, uuid.UUID, uuid.UUID) ([]domain.MotorExistingRoute, error) {
 	return nil, nil
 }
 
@@ -71,7 +71,7 @@ func (s *stubRouteRepoGen) GetLatestRouteVehicleDriverDeadline(context.Context, 
 	}
 	return uuid.New(), uuid.New(), "08:00", nil
 }
-func (s *stubRouteRepoGen) NextInternalCodeSequence(context.Context, uuid.UUID) (int, error) {
+func (s *stubRouteRepoGen) NextInternalCodeSequence(context.Context, uuid.UUID, uuid.UUID) (int, error) {
 	s.seq++
 	return s.seq, nil
 }
@@ -82,7 +82,7 @@ func (s *stubRouteRepoGen) Create(_ context.Context, r *domain.Route) error {
 
 func TestGenerateRoutes_Create_HappyPath(t *testing.T) {
 	tenantID := uuid.New()
-		userID := uuid.New()
+	userID := uuid.New()
 	pid := uuid.New()
 	vid := uuid.New()
 	repo := &stubRouteRepoGen{stubRouteRepo: stubRouteRepo{route: &domain.Route{VehicleID: vid}}}
@@ -93,12 +93,12 @@ func TestGenerateRoutes_Create_HappyPath(t *testing.T) {
 	}}}
 	pass := &stubPassengerMotor{eligible: []domain.MotorPassenger{{ID: pid, Lat: -23.5, Lng: -46.6}}}
 	uc := application.NewGenerateRoutesUseCase(
-		repo, store, engine, pass, stubTenantDestReaderConfig{}, stubVehicleReaderConfig{},
+		repo, store, engine, pass, stubTenantDestReaderConfig{}, stubCarrierReader{}, stubVehicleReaderConfig{},
 		stubDriverReader{}, stubContractReader{info: domain.MotorContractInfo{Modality: "open", VehicleCapacity: 50, VehicleCategory: "bus"}},
 		stubRouteMotorReader{}, &recordingBinder{},
 	)
 	out, err := uc.Execute(context.Background(), application.GenerateRoutesInput{
-		TenantID: tenantID, UserID: userID, Mode: domain.GenerateModeCreate, PassengerIDs: []uuid.UUID{pid},
+		TenantID: tenantID, UserID: userID, Mode: domain.GenerateModeCreate, CarrierID: stubTestCarrierID, PassengerIDs: []uuid.UUID{pid},
 	})
 	require.NoError(t, err)
 	require.NotEmpty(t, repo.created)
@@ -107,7 +107,7 @@ func TestGenerateRoutes_Create_HappyPath(t *testing.T) {
 
 func TestGenerateRoutes_RedistributeAssignExisting(t *testing.T) {
 	tenantID := uuid.New()
-		userID := uuid.New()
+	userID := uuid.New()
 	pid := uuid.New()
 	vid := uuid.New()
 	rid := uuid.New()
@@ -119,103 +119,24 @@ func TestGenerateRoutes_RedistributeAssignExisting(t *testing.T) {
 	}}}
 	pass := &stubPassengerMotor{eligible: []domain.MotorPassenger{{ID: pid, Lat: -23.5, Lng: -46.6}}}
 	uc := application.NewGenerateRoutesUseCase(
-		repo, store, engine, pass, stubTenantDestReaderConfig{}, stubVehicleReaderConfig{},
+		repo, store, engine, pass, stubTenantDestReaderConfig{}, stubCarrierReader{}, stubVehicleReaderConfig{},
 		stubDriverReader{}, stubContractReader{info: domain.MotorContractInfo{Modality: "open", VehicleCapacity: 50, VehicleCategory: "bus"}},
-		stubRouteMotorReader{count: 2},
-		&recordingBinder{},
+		stubRouteMotorReader{count: 1}, &recordingBinder{},
 	)
 	_, err := uc.Execute(context.Background(), application.GenerateRoutesInput{
-		TenantID: tenantID, UserID: userID, Mode: domain.GenerateModeRedistribute, PassengerIDs: []uuid.UUID{pid},
+		TenantID: tenantID, UserID: userID, Mode: domain.GenerateModeRedistribute, CarrierID: stubTestCarrierID, PassengerIDs: []uuid.UUID{pid},
 	})
 	require.NoError(t, err)
 }
 
-func TestValidateRouteAssignments_DriverInactive(t *testing.T) {
+func TestCreateRoute_DriverInactive(t *testing.T) {
 	repo := &stubRouteRepoConfig{}
-	uc := application.NewCreateRouteUseCase(repo, stubVehicleReaderConfig{}, stubDriverReader{status: "inactive"}, stubTenantDestReaderConfig{})
+	uc := application.NewCreateRouteUseCase(repo, stubCarrierReader{}, stubVehicleReaderConfig{}, stubDriverReader{status: "inactive"}, stubTenantDestReaderConfig{})
 	_, err := uc.Execute(context.Background(), application.CreateRouteInput{
-		TenantID: uuid.New(), Name: "R", Code: "C", VehicleID: uuid.New(), DriverID: uuid.New(),
+		TenantID: uuid.New(), Name: "R", Code: "C1", CarrierID: stubTestCarrierID, VehicleID: uuid.New(), DriverID: uuid.New(),
 	})
 	var di *domain.DriverInactiveError
 	require.ErrorAs(t, err, &di)
-}
-
-func TestPublishRoute_DurationExceeds(t *testing.T) {
-	poly := "abc"
-	dur := 500
-	ppID := uuid.New()
-	rt := &domain.Route{
-		ID: uuid.New(), TenantID: uuid.New(), VehicleID: uuid.New(),
-		Status: domain.RouteStatusDraft, EncodedPolyline: &poly, EstimatedTravelDurationMin: &dur,
-	}
-	stops := []domain.RoutePickupStop{{ID: ppID, Lat: -23.55, Lng: -46.63}, {ID: uuid.New(), Lat: -23.551, Lng: -46.631}}
-	pass := &stubPassengerReaderPublish{paxPerPoint: map[uuid.UUID]int{ppID: 1, stops[1].ID: 0}}
-	detail := application.NewRouteDetailBuilder(stubTenantCfg{minStopM: 5000}, stubVehicleReader{}, pass, &stubPickupReader{stops: stops})
-	uc := application.NewPublishRouteUseCase(&stubRouteRepo{route: rt}, stubTenantCfg{minStopM: 5000}, stubVehicleReader{}, stubTenantDestReaderConfig{}, pass, &stubPickupReader{stops: stops}, detail, nil)
-	_, err := uc.Execute(context.Background(), rt.TenantID, rt.ID)
-	var de *domain.DurationExceedsLimitError
-	require.ErrorAs(t, err, &de)
-}
-
-func TestPublishRoute_DurationOverrideApproved(t *testing.T) {
-	poly := "abc"
-	dur := 500
-	ppID := uuid.New()
-	rt := &domain.Route{
-		ID: uuid.New(), TenantID: uuid.New(), VehicleID: uuid.New(),
-		Status: domain.RouteStatusDraft, EncodedPolyline: &poly, EstimatedTravelDurationMin: &dur,
-		DurationOverrideApproved: true,
-	}
-	stops := []domain.RoutePickupStop{{ID: ppID, Lat: -23.55, Lng: -46.63}}
-	pass := &stubPassengerReaderPublish{paxPerPoint: map[uuid.UUID]int{ppID: 2}}
-	detail := application.NewRouteDetailBuilder(stubTenantCfg{}, stubVehicleReader{}, pass, &stubPickupReader{stops: stops})
-	uc := application.NewPublishRouteUseCase(&stubRouteRepo{route: rt}, stubTenantCfg{}, stubVehicleReader{}, stubTenantDestReaderConfig{}, pass, &stubPickupReader{stops: stops}, detail, nil)
-	out, err := uc.Execute(context.Background(), rt.TenantID, rt.ID)
-	require.NoError(t, err)
-	require.Equal(t, domain.RouteStatusPublished, out.Detail.Route.Status)
-}
-
-func TestPublishRoute_CapacityExceeded(t *testing.T) {
-	poly := "abc"
-	dur := 10
-	ppID := uuid.New()
-	rt := &domain.Route{
-		ID: uuid.New(), TenantID: uuid.New(), VehicleID: uuid.New(),
-		Status: domain.RouteStatusDraft, EncodedPolyline: &poly, EstimatedTravelDurationMin: &dur,
-	}
-	stops := []domain.RoutePickupStop{{ID: ppID, Lat: -23.55, Lng: -46.63}}
-	passCount := &stubPassengerReaderPublishCount{stubPassengerReaderPublish: stubPassengerReaderPublish{paxPerPoint: map[uuid.UUID]int{ppID: 2}}, active: 50}
-	detail := application.NewRouteDetailBuilder(stubTenantCfg{}, stubVehicleReaderConfig{capacity: 1}, passCount, &stubPickupReader{stops: stops})
-	uc := application.NewPublishRouteUseCase(&stubRouteRepo{route: rt}, stubTenantCfg{}, stubVehicleReaderConfig{capacity: 1}, stubTenantDestReaderConfig{}, passCount, &stubPickupReader{stops: stops}, detail, nil)
-	_, err := uc.Execute(context.Background(), rt.TenantID, rt.ID)
-	var ce *domain.CapacityExceededError
-	require.ErrorAs(t, err, &ce)
-}
-
-type stubPassengerReaderPublishCount struct {
-	stubPassengerReaderPublish
-	active int
-}
-
-func (s *stubPassengerReaderPublishCount) CountActivePassengersForRoute(context.Context, uuid.UUID, uuid.UUID) (int, error) {
-	return s.active, nil
-}
-
-func TestPublishRoute_WithGeometry(t *testing.T) {
-	poly := "abc"
-	dur := 30
-	ppID := uuid.New()
-	rt := &domain.Route{
-		ID: uuid.New(), TenantID: uuid.New(), VehicleID: uuid.New(),
-		Status: domain.RouteStatusDraft, EncodedPolyline: &poly, EstimatedTravelDurationMin: &dur,
-	}
-	stops := []domain.RoutePickupStop{{ID: ppID, Lat: -23.55, Lng: -46.63}}
-	pass := &stubPassengerReaderPublish{paxPerPoint: map[uuid.UUID]int{ppID: 2}}
-	detail := application.NewRouteDetailBuilder(stubTenantCfg{minStopM: 200}, stubVehicleReader{}, pass, &stubPickupReader{stops: stops})
-	uc := application.NewPublishRouteUseCase(&stubRouteRepo{route: rt}, stubTenantCfg{minStopM: 200}, stubVehicleReader{}, stubTenantDestReaderConfig{}, pass, &stubPickupReader{stops: stops}, detail, nil)
-	out, err := uc.Execute(context.Background(), rt.TenantID, rt.ID)
-	require.NoError(t, err)
-	require.Equal(t, domain.RouteStatusPublished, out.Detail.Route.Status)
 }
 
 type stubPassengerReaderPublish struct {
@@ -225,4 +146,13 @@ type stubPassengerReaderPublish struct {
 
 func (s *stubPassengerReaderPublish) CountActivePassengersPerPickupPoint(context.Context, uuid.UUID, uuid.UUID) (map[uuid.UUID]int, error) {
 	return s.paxPerPoint, nil
+}
+
+type stubPassengerReaderPublishCount struct {
+	stubPassengerReader
+	active int
+}
+
+func (s *stubPassengerReaderPublishCount) CountActivePassengersForRoute(context.Context, uuid.UUID, uuid.UUID) (int, error) {
+	return s.active, nil
 }

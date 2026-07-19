@@ -135,6 +135,11 @@ function Convert-GoTestArgsForWsl {
     return $converted
 }
 
+function Test-WindowsDockerReady {
+    docker info 2>$null | Out-Null
+    return ($LASTEXITCODE -eq 0)
+}
+
 function Invoke-WslIntegrationGoTest {
     param(
         [Parameter(Mandatory = $true)]
@@ -144,11 +149,32 @@ function Invoke-WslIntegrationGoTest {
     )
 
     if (-not (Test-IsWindowsHost)) {
-        & go @GoTestArgs
-        return $LASTEXITCODE
+        Push-Location $BackendDir
+        try {
+            & go @GoTestArgs
+            return $LASTEXITCODE
+        } finally {
+            Pop-Location
+        }
     }
 
-    $distro = Assert-WslDockerReady -Distro (Get-WslDistroName)
+    # Prefer WSL+Docker when available; otherwise fall back to native Windows Docker Desktop.
+    $distro = $null
+    try {
+        $distro = Assert-WslDockerReady -Distro (Get-WslDistroName)
+    } catch {
+        if (-not (Test-WindowsDockerReady)) {
+            throw $_
+        }
+        Write-Host "[integration] WSL Docker unavailable; falling back to native Windows Docker Desktop" -ForegroundColor DarkYellow
+        Push-Location $BackendDir
+        try {
+            & go @GoTestArgs
+            return $LASTEXITCODE
+        } finally {
+            Pop-Location
+        }
+    }
 
     $backendWsl = Get-BackendWslPath -BackendDir $BackendDir
     $goPathExport = Get-WslGoPathPrefix -Distro $distro

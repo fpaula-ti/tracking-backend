@@ -13,7 +13,7 @@ type InsightType string
 
 const (
 	InsightLowOccupancy     InsightType = "low_occupancy"
-	InsightLowKmPerLiter     InsightType = "low_km_per_liter"
+	InsightExcessKm         InsightType = "excess_km"
 	InsightGeoOverlap       InsightType = "geo_overlap"
 	InsightOversizedVehicle InsightType = "oversized_vehicle"
 )
@@ -69,7 +69,7 @@ var piiPattern = regexp.MustCompile(`@|\d{11,}`)
 func ValidInsightTypes() []InsightType {
 	return []InsightType{
 		InsightLowOccupancy,
-		InsightLowKmPerLiter,
+		InsightExcessKm,
 		InsightGeoOverlap,
 		InsightOversizedVehicle,
 	}

@@ -84,19 +84,21 @@ func TestSimulationToAttrs_andResultToAttrs(t *testing.T) {
 	require.NotNil(t, attrs["scheduled_implement_on"])
 
 	km := 10.0
-	litersSaved := 1.5
-	conf := 80.0
+	deltaKm := 0.0
+	floorKm := 0.0
+	ceilingKm := 0.0
 	internalKey := "int.pdf"
 	factoryKey := "fac.pdf"
 	res := domain.SimulationResult{
-		KmBefore: &km, KmAfter: &km, EstimatedLitersSaved: &litersSaved, ConfidenceIntervalPct: &conf,
+		KmBefore: &km, KmAfter: &km, DeltaKm: &deltaKm,
+		ConfidenceFloorKm: &floorKm, ConfidenceCeilingKm: &ceilingKm,
 		ProposalPDFInternalS3Key: &internalKey, ProposalPDFFactoryS3Key: &factoryKey,
 		ProposedRoutes: domain.ProposedRoutes{Routes: []domain.ProposedRoute{{Km: 5}}},
 		Disclaimers:    []string{"est"},
 	}
 	resultAttrs := resultToAttrs(res, true)
 	require.Equal(t, true, resultAttrs["stale_data_warning"])
-	require.Equal(t, litersSaved, resultAttrs["estimated_liters_saved"])
+	require.Equal(t, deltaKm, resultAttrs["delta_km"])
 	require.Equal(t, internalKey, resultAttrs["proposal_pdf_internal_s3_key"])
 }
 

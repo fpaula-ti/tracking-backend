@@ -35,11 +35,6 @@ type Config struct {
 	// Required in all environments; loaded from JWT_SIGNING_KEYS_JSON (preferred) or JWT_SIGNING_KEY (legacy).
 	JWTSigningKeys JWTSigningKeys
 
-	// AWS Cognito (office/admin users — module 02)
-	// Leave empty in local dev; backend falls back to HMAC-only validation.
-	CognitoUserPoolID string
-	CognitoClientID   string
-
 	// AWS
 	AWSRegion      string
 	AWSEndpointURL string // optional — LocalStack (e.g. http://localhost:4566)
@@ -82,8 +77,6 @@ func Load() *Config {
 		MonitoringStaleGPSSeconds:   parseMonitoringStaleGPSSecs(),
 		MonitoringStreamIntervalSec:   parseMonitoringStreamIntervalSec(),
 		JWTSigningKeys:              mustJWTSigningKeys(env),
-		CognitoUserPoolID:           getEnv("COGNITO_USER_POOL_ID", ""),
-		CognitoClientID:             getEnv("COGNITO_CLIENT_ID", ""),
 		AWSRegion:                   getEnv("AWS_REGION", "us-east-1"),
 		AWSEndpointURL:              trimTrailingInlineComment(getEnv("AWS_ENDPOINT_URL", "")),
 		OSRMBaseURL:                 defaultOSRMBaseURL(env),
@@ -150,25 +143,6 @@ func validateJWTSigningKeys(keys JWTSigningKeys) error {
 		return fmt.Errorf("JWT previous signing key must differ from current")
 	}
 	return nil
-}
-
-// CognitoIssuer returns the expected `iss` claim for tokens issued by the
-// configured Cognito user pool, or empty when Cognito is not configured.
-func (c *Config) CognitoIssuer() string {
-	if c.CognitoUserPoolID == "" || c.AWSRegion == "" {
-		return ""
-	}
-	return fmt.Sprintf("https://cognito-idp.%s.amazonaws.com/%s", c.AWSRegion, c.CognitoUserPoolID)
-}
-
-// CognitoJWKSURL returns the JWKS endpoint for the configured Cognito user pool,
-// or empty when Cognito is not configured.
-func (c *Config) CognitoJWKSURL() string {
-	iss := c.CognitoIssuer()
-	if iss == "" {
-		return ""
-	}
-	return iss + "/.well-known/jwks.json"
 }
 
 // parseAllowedOrigins reads CORS_ALLOWED_ORIGINS as a comma-separated allowlist.

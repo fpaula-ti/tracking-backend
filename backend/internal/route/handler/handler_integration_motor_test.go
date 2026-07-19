@@ -43,33 +43,54 @@ func seedMotorPassengerAt(t *testing.T, pool *pgxpool.Pool, tenantID uuid.UUID, 
 	return id
 }
 
-func seedClosedContract(t *testing.T, pool *pgxpool.Pool, tenantID, userID uuid.UUID, routeCount int) {
+func seedCarrierContractRoutes(t *testing.T, pool *pgxpool.Pool, tenantID, vehicleID uuid.UUID, routeCount int) uuid.UUID {
 	t.Helper()
-	code := fmt.Sprintf("CC-%s", tenantID.String()[:8])
-	_, err := pool.Exec(context.Background(), `
-		INSERT INTO revenue_contracts (
-			id, tenant_id, code, modality, currency, effective_from, created_by, contracted_route_count
-		) VALUES ($1,$2,$3,'closed_contract','BRL',CURRENT_DATE,$4,$5)`,
-		uuid.New(), tenantID, code, userID, routeCount)
+	carrierID := carrierForVehicle(t, pool, tenantID, vehicleID)
+	_, err := pool.Exec(context.Background(),
+		`UPDATE carriers SET contract_routes_count = $3 WHERE tenant_id = $1 AND id = $2`,
+		tenantID, carrierID, routeCount)
 	require.NoError(t, err)
+	return carrierID
 }
 
-func seedTemplateRoute(t *testing.T, pool *pgxpool.Pool, tenantID uuid.UUID, baseURL, vid, did string) {
+func motorGenerateBody(carrierID uuid.UUID, mode string, passengerIDs ...uuid.UUID) map[string]any {
+	ids := make([]string, len(passengerIDs))
+	for i, pid := range passengerIDs {
+		ids[i] = pid.String()
+	}
+	return map[string]any{
+		"mode":          mode,
+		"carrier_id":    carrierID.String(),
+		"passenger_ids": ids,
+	}
+}
+
+func motorGenerateBodyStrings(carrierID uuid.UUID, mode string, passengerIDs []string) map[string]any {
+	return map[string]any{
+		"mode":          mode,
+		"carrier_id":    carrierID.String(),
+		"passenger_ids": passengerIDs,
+	}
+}
+
+func seedTemplateRoute(t *testing.T, pool *pgxpool.Pool, tenantID uuid.UUID, baseURL, vid, did string) uuid.UUID {
 	t.Helper()
-	cr := doJSON(t, http.MethodPost, baseURL+"/api/v1/routes", newRouteJSON("Tpl", "RT-TPL-"+vid[:8], vid, did, "08:00"))
+	vUUID, err := uuid.Parse(vid)
+	require.NoError(t, err)
+	cid := carrierForVehicle(t, pool, tenantID, vUUID).String()
+	cr := doJSON(t, http.MethodPost, baseURL+"/api/v1/routes", newRouteJSON("Tpl", "RT-TPL-"+vid[:8], cid, vid, did, "08:00"))
 	require.Equal(t, http.StatusCreated, cr.StatusCode)
 	cr.Body.Close()
+	return carrierForVehicle(t, pool, tenantID, vUUID)
 }
 
 func TestRouteGeneration_NoGeocodedPassengers(t *testing.T) {
 	baseURL, tenantID, _, pool, cleanup := setupRouteServer(t, routeServerOpts{role: "route_manager"})
 	defer cleanup()
+	vid := seedVehicle(t, pool, tenantID, "MOT8K01", 50, "active")
+	carrierID := carrierForVehicle(t, pool, tenantID, vid)
 	pid := seedMotorPassengerNoGeocode(t, pool, tenantID)
-	resp := doJSON(t, http.MethodPost, baseURL+"/api/v1/routes/generate", map[string]any{
-
-		"mode":          "create",
-		"passenger_ids": []string{pid.String()},
-	})
+	resp := doJSON(t, http.MethodPost, baseURL+"/api/v1/routes/generate", motorGenerateBody(carrierID, "create", pid))
 	defer resp.Body.Close()
 	require.Equal(t, http.StatusUnprocessableEntity, resp.StatusCode)
 	code, _ := decodeErr(t, resp)
@@ -84,12 +105,8 @@ func TestRouteGeneration_RoutingUnavailable(t *testing.T) {
 	did := seedDriver(t, pool, tenantID, uid, "active")
 	pid1 := seedMotorPassengerAt(t, pool, tenantID, -23.55, -46.63)
 	pid2 := seedMotorPassengerAt(t, pool, tenantID, -23.56, -46.64)
-	seedTemplateRoute(t, pool, tenantID, baseURL, vid.String(), did.String())
-	resp := doJSON(t, http.MethodPost, baseURL+"/api/v1/routes/generate", map[string]any{
-
-		"mode":          "create",
-		"passenger_ids": []string{pid1.String(), pid2.String()},
-	})
+	carrierID := seedTemplateRoute(t, pool, tenantID, baseURL, vid.String(), did.String())
+	resp := doJSON(t, http.MethodPost, baseURL+"/api/v1/routes/generate", motorGenerateBody(carrierID, "create", pid1, pid2))
 	defer resp.Body.Close()
 	require.Equal(t, http.StatusServiceUnavailable, resp.StatusCode)
 	code, _ := decodeErr(t, resp)
@@ -102,18 +119,14 @@ func TestRouteGeneration_Create_130Passengers_ThreeRoutes(t *testing.T) {
 	vid := seedVehicle(t, pool, tenantID, "MOT8K04", 50, "active")
 	uid := seedUser(t, pool, tenantID)
 	did := seedDriver(t, pool, tenantID, uid, "active")
-	seedTemplateRoute(t, pool, tenantID, baseURL, vid.String(), did.String())
+	carrierID := seedTemplateRoute(t, pool, tenantID, baseURL, vid.String(), did.String())
 
 	var ids []string
 	for i := 0; i < 130; i++ {
 		lat := -23.55 + float64(i)*0.001
 		ids = append(ids, seedMotorPassengerAt(t, pool, tenantID, lat, -46.63).String())
 	}
-	resp := doJSON(t, http.MethodPost, baseURL+"/api/v1/routes/generate", map[string]any{
-
-		"mode":          "create",
-		"passenger_ids": ids,
-	})
+	resp := doJSON(t, http.MethodPost, baseURL+"/api/v1/routes/generate", motorGenerateBodyStrings(carrierID, "create", ids))
 	defer resp.Body.Close()
 	require.Equal(t, http.StatusCreated, resp.StatusCode)
 
@@ -125,12 +138,12 @@ func TestRouteGeneration_Create_130Passengers_ThreeRoutes(t *testing.T) {
 }
 
 func TestRouteGeneration_Create_ClosedContract_TenRoutes(t *testing.T) {
-	baseURL, tenantID, userID, pool, cleanup := setupRouteServer(t, routeServerOpts{role: "route_manager"})
+	baseURL, tenantID, _, pool, cleanup := setupRouteServer(t, routeServerOpts{role: "route_manager"})
 	defer cleanup()
 	vid := seedVehicle(t, pool, tenantID, "MOT8K05", 44, "active")
 	uid := seedUser(t, pool, tenantID)
 	did := seedDriver(t, pool, tenantID, uid, "active")
-	seedClosedContract(t, pool, tenantID, userID, 10)
+	carrierID := seedCarrierContractRoutes(t, pool, tenantID, vid, 10)
 	seedTemplateRoute(t, pool, tenantID, baseURL, vid.String(), did.String())
 
 	var ids []string
@@ -139,11 +152,7 @@ func TestRouteGeneration_Create_ClosedContract_TenRoutes(t *testing.T) {
 		lng := -46.63 + float64(i/50)*0.001
 		ids = append(ids, seedMotorPassengerAt(t, pool, tenantID, lat, lng).String())
 	}
-	resp := doJSON(t, http.MethodPost, baseURL+"/api/v1/routes/generate", map[string]any{
-
-		"mode":          "create",
-		"passenger_ids": ids,
-	})
+	resp := doJSON(t, http.MethodPost, baseURL+"/api/v1/routes/generate", motorGenerateBodyStrings(carrierID, "create", ids))
 	defer resp.Body.Close()
 	require.Equal(t, http.StatusCreated, resp.StatusCode)
 
@@ -163,13 +172,9 @@ func TestRouteGeneration_Create_FactoryLast(t *testing.T) {
 	did := seedDriver(t, pool, tenantID, uid, "active")
 	pid1 := seedMotorPassengerAt(t, pool, tenantID, -23.55, -46.63)
 	pid2 := seedMotorPassengerAt(t, pool, tenantID, -23.56, -46.64)
-	seedTemplateRoute(t, pool, tenantID, baseURL, vid.String(), did.String())
+	carrierID := seedTemplateRoute(t, pool, tenantID, baseURL, vid.String(), did.String())
 
-	resp := doJSON(t, http.MethodPost, baseURL+"/api/v1/routes/generate", map[string]any{
-
-		"mode":          "create",
-		"passenger_ids": []string{pid1.String(), pid2.String()},
-	})
+	resp := doJSON(t, http.MethodPost, baseURL+"/api/v1/routes/generate", motorGenerateBody(carrierID, "create", pid1, pid2))
 	defer resp.Body.Close()
 	require.Equal(t, http.StatusCreated, resp.StatusCode)
 
@@ -203,16 +208,13 @@ func TestRouteGeneration_Redistribute_OnlySelected(t *testing.T) {
 	did := seedDriver(t, pool, tenantID, uid, "active")
 	pid1 := seedMotorPassengerAt(t, pool, tenantID, -23.55, -46.63)
 	pid2 := seedMotorPassengerAt(t, pool, tenantID, -23.56, -46.64)
+	carrierID := carrierForVehicle(t, pool, tenantID, vid)
 
-	cr := doJSON(t, http.MethodPost, baseURL+"/api/v1/routes", newRouteJSON("Slot", "RT-SLOT-1", vid.String(), did.String(), "08:00"))
+	cr := doJSON(t, http.MethodPost, baseURL+"/api/v1/routes", newRouteJSON("Slot", "RT-SLOT-1", carrierID.String(), vid.String(), did.String(), "08:00"))
 	require.Equal(t, http.StatusCreated, cr.StatusCode)
 	cr.Body.Close()
 
-	resp := doJSON(t, http.MethodPost, baseURL+"/api/v1/routes/generate", map[string]any{
-
-		"mode":          "redistribute",
-		"passenger_ids": []string{pid1.String()},
-	})
+	resp := doJSON(t, http.MethodPost, baseURL+"/api/v1/routes/generate", motorGenerateBody(carrierID, "redistribute", pid1))
 	defer resp.Body.Close()
 	require.Equal(t, http.StatusCreated, resp.StatusCode)
 
@@ -228,8 +230,9 @@ func TestRouteGeneration_Redistribute_CapacityExceeded(t *testing.T) {
 	vid := seedVehicle(t, pool, tenantID, "MOT8K08", 1, "active")
 	uid := seedUser(t, pool, tenantID)
 	did := seedDriver(t, pool, tenantID, uid, "active")
+	carrierID := carrierForVehicle(t, pool, tenantID, vid)
 
-	cr := doJSON(t, http.MethodPost, baseURL+"/api/v1/routes", newRouteJSON("Full", "RT-FULL-1", vid.String(), did.String(), "08:00"))
+	cr := doJSON(t, http.MethodPost, baseURL+"/api/v1/routes", newRouteJSON("Full", "RT-FULL-1", carrierID.String(), vid.String(), did.String(), "08:00"))
 	require.Equal(t, http.StatusCreated, cr.StatusCode)
 	var crEnv map[string]any
 	require.NoError(t, json.NewDecoder(cr.Body).Decode(&crEnv))
@@ -243,11 +246,7 @@ func TestRouteGeneration_Redistribute_CapacityExceeded(t *testing.T) {
 	pid1 := seedMotorPassengerAt(t, pool, tenantID, -23.55, -46.63)
 	pid2 := seedMotorPassengerAt(t, pool, tenantID, -23.56, -46.64)
 
-	resp := doJSON(t, http.MethodPost, baseURL+"/api/v1/routes/generate", map[string]any{
-
-		"mode":          "redistribute",
-		"passenger_ids": []string{pid1.String(), pid2.String()},
-	})
+	resp := doJSON(t, http.MethodPost, baseURL+"/api/v1/routes/generate", motorGenerateBody(carrierID, "redistribute", pid1, pid2))
 	defer resp.Body.Close()
 	require.Equal(t, http.StatusUnprocessableEntity, resp.StatusCode)
 	code, _ := decodeErr(t, resp)
@@ -260,7 +259,8 @@ func TestRouteGeneration_Create_DoesNotUseExistingRoutes(t *testing.T) {
 	vid := seedVehicle(t, pool, tenantID, "MOT8K09", 50, "active")
 	uid := seedUser(t, pool, tenantID)
 	did := seedDriver(t, pool, tenantID, uid, "active")
-	existing := doJSON(t, http.MethodPost, baseURL+"/api/v1/routes", newRouteJSON("Existing", "RT-EX-1", vid.String(), did.String(), "08:00"))
+	carrierID := carrierForVehicle(t, pool, tenantID, vid)
+	existing := doJSON(t, http.MethodPost, baseURL+"/api/v1/routes", newRouteJSON("Existing", "RT-EX-1", carrierID.String(), vid.String(), did.String(), "08:00"))
 	require.Equal(t, http.StatusCreated, existing.StatusCode)
 	var exEnv map[string]any
 	require.NoError(t, json.NewDecoder(existing.Body).Decode(&exEnv))
@@ -268,11 +268,7 @@ func TestRouteGeneration_Create_DoesNotUseExistingRoutes(t *testing.T) {
 	existingID := exEnv["data"].(map[string]any)["id"].(string)
 
 	pid := seedMotorPassengerAt(t, pool, tenantID, -23.55, -46.63)
-	resp := doJSON(t, http.MethodPost, baseURL+"/api/v1/routes/generate", map[string]any{
-
-		"mode":          "create",
-		"passenger_ids": []string{pid.String()},
-	})
+	resp := doJSON(t, http.MethodPost, baseURL+"/api/v1/routes/generate", motorGenerateBody(carrierID, "create", pid))
 	defer resp.Body.Close()
 	require.Equal(t, http.StatusCreated, resp.StatusCode)
 
@@ -289,11 +285,11 @@ func TestRouteGeneration_Redistribute_FiftyIntoTen(t *testing.T) {
 	vid := seedVehicle(t, pool, tenantID, "MOT8K10", 10, "active")
 	uid := seedUser(t, pool, tenantID)
 	did := seedDriver(t, pool, tenantID, uid, "active")
-	seedTemplateRoute(t, pool, tenantID, baseURL, vid.String(), did.String())
+	carrierID := seedTemplateRoute(t, pool, tenantID, baseURL, vid.String(), did.String())
 
 	for i := 0; i < 10; i++ {
 		cr := doJSON(t, http.MethodPost, baseURL+"/api/v1/routes", newRouteJSON(
-			fmt.Sprintf("R%d", i), fmt.Sprintf("RT-RD-%d", i), vid.String(), did.String(), "08:00"))
+			fmt.Sprintf("R%d", i), fmt.Sprintf("RT-RD-%d", i), carrierID.String(), vid.String(), did.String(), "08:00"))
 		require.Equal(t, http.StatusCreated, cr.StatusCode)
 		cr.Body.Close()
 	}
@@ -303,11 +299,7 @@ func TestRouteGeneration_Redistribute_FiftyIntoTen(t *testing.T) {
 		lat := -23.55 + float64(i%10)*0.001
 		ids = append(ids, seedMotorPassengerAt(t, pool, tenantID, lat, -46.63).String())
 	}
-	resp := doJSON(t, http.MethodPost, baseURL+"/api/v1/routes/generate", map[string]any{
-
-		"mode":          "redistribute",
-		"passenger_ids": ids,
-	})
+	resp := doJSON(t, http.MethodPost, baseURL+"/api/v1/routes/generate", motorGenerateBodyStrings(carrierID, "redistribute", ids))
 	defer resp.Body.Close()
 	require.Equal(t, http.StatusCreated, resp.StatusCode)
 

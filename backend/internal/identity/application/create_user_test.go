@@ -2,9 +2,11 @@ package application_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/FlavioVilaca/tracking/internal/identity/application"
@@ -36,11 +38,6 @@ func (f *fakeUserRepo) GetByID(ctx context.Context, id uuid.UUID) (*domain.User,
 func (f *fakeUserRepo) GetByEmail(ctx context.Context, email string) (*domain.User, error) {
 	return nil, domain.ErrUserNotFound
 }
-
-func (f *fakeUserRepo) GetByCognitoSub(ctx context.Context, sub string) (*domain.User, error) {
-	return nil, domain.ErrUserNotFound
-}
-
 func (f *fakeUserRepo) CountUsersWithEmailInTenant(ctx context.Context, tenantID uuid.UUID, email string) (int, error) {
 	return f.countN, f.countErr
 }
@@ -138,7 +135,7 @@ func TestCreateUser_PlatformAdminCreatesTenantAdmin(t *testing.T) {
 	require.NotEqual(t, uuid.Nil, out.UserID)
 }
 
-func TestCreateUser_TenantAdminCreatesFinance(t *testing.T) {
+func TestCreateUser_TenantAdminCreatesOperations(t *testing.T) {
 	uc := application.NewCreateUserUseCase(&fakeUserRepo{
 		countN:    0,
 		roleScope: "tenant",
@@ -148,20 +145,7 @@ func TestCreateUser_TenantAdminCreatesFinance(t *testing.T) {
 		TargetTenantID: tid(),
 		Name:           "Fin",
 		Email:          "fin@test.com",
-		RoleName:       "finance",
-	})
-	require.NoError(t, err)
-	require.NotEqual(t, uuid.Nil, out.UserID)
-}
-
-func TestCreateUser_PlatformAdminCreatesFinance(t *testing.T) {
-	uc := application.NewCreateUserUseCase(&fakeUserRepo{roleScope: "tenant"}, nil, noopTx{})
-	out, err := uc.Execute(context.Background(), application.CreateUserInput{
-		CallerRole:     "platform_admin",
-		TargetTenantID: tid(),
-		Name:           "Fin",
-		Email:          "fin2@test.com",
-		RoleName:       "finance",
+		RoleName:       "operations",
 	})
 	require.NoError(t, err)
 	require.NotEqual(t, uuid.Nil, out.UserID)
@@ -182,4 +166,52 @@ func TestCreateUser_DuplicateEmailInTenant(t *testing.T) {
 	require.Error(t, err)
 	var ce *domain.ConflictUserError
 	require.ErrorAs(t, err, &ce)
+}
+
+func TestCreateUser_InvalidTargetRole(t *testing.T) {
+	uc := application.NewCreateUserUseCase(&fakeUserRepo{roleScope: "tenant"}, nil, noopTx{})
+	_, err := uc.Execute(context.Background(), application.CreateUserInput{
+		CallerRole:     "tenant_admin",
+		TargetTenantID: tid(),
+		Name:           "Bad",
+		Email:          "bad@test.com",
+		RoleName:       "driver",
+	})
+	require.Error(t, err)
+	var ire *domain.InvalidTargetRoleError
+	require.ErrorAs(t, err, &ire)
+}
+
+func TestCreateUser_PasswordRequiresCredentialsRepo(t *testing.T) {
+	uc := application.NewCreateUserUseCase(&fakeUserRepo{roleScope: "tenant"}, nil, noopTx{})
+	pw := "StrongPass1"
+	_, err := uc.Execute(context.Background(), application.CreateUserInput{
+		CallerRole:     "tenant_admin",
+		TargetTenantID: tid(),
+		Name:           "NoCreds",
+		Email:          "nocreds@test.com",
+		RoleName:       "viewer",
+		Password:       &pw,
+	})
+	require.Error(t, err)
+	var ve *domain.ValidationError
+	require.ErrorAs(t, err, &ve)
+	assert.Equal(t, "password", ve.Field)
+}
+
+func TestCreateUser_SectorTooLong(t *testing.T) {
+	uc := application.NewCreateUserUseCase(&fakeUserRepo{roleScope: "tenant"}, nil, noopTx{})
+	sector := strings.Repeat("x", 121)
+	_, err := uc.Execute(context.Background(), application.CreateUserInput{
+		CallerRole:     "tenant_admin",
+		TargetTenantID: tid(),
+		Name:           "Long Sector",
+		Email:          "sector@test.com",
+		RoleName:       "viewer",
+		Sector:         &sector,
+	})
+	require.Error(t, err)
+	var ve *domain.ValidationError
+	require.ErrorAs(t, err, &ve)
+	assert.Equal(t, "sector", ve.Field)
 }
