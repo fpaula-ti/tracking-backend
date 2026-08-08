@@ -276,9 +276,6 @@ func (h *VehicleHandler) getTimeline(w http.ResponseWriter, r *http.Request) {
 			"description": it.Description,
 			"metadata":    it.Metadata,
 		}
-		if it.Amount != nil {
-			m["amount"] = *it.Amount
-		}
 		if it.Km != nil {
 			m["km"] = *it.Km
 		}
@@ -289,11 +286,7 @@ func (h *VehicleHandler) getTimeline(w http.ResponseWriter, r *http.Request) {
 		"data":       pageResult.Data,
 		"pagination": pageResult.Pagination,
 		"summary": map[string]any{
-			"total_fuel":        out.Summary.TotalFuel,
-			"total_maintenance": out.Summary.TotalMaintenance,
-			"total_cost":        out.Summary.TotalCost,
-			"total_km":          out.Summary.TotalKm,
-			"cost_per_km":       out.Summary.CostPerKm,
+			"total_km": out.Summary.TotalKm,
 		},
 	})
 }

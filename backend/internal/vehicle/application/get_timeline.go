@@ -21,17 +21,12 @@ type TimelineItem struct {
 	OccurredAt  time.Time
 	Title       string
 	Description string
-	Amount      *float64
 	Km          *float64
 	Metadata    map[string]any
 }
 
 type TimelineSummary struct {
-	TotalFuel        float64
-	TotalMaintenance float64
-	TotalCost        float64
-	TotalKm          float64
-	CostPerKm        float64
+	TotalKm float64
 }
 
 type TimelineOutput struct {

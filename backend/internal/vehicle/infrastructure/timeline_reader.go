@@ -28,7 +28,6 @@ WITH timeline AS (
 		COALESCE(re.ended_at, re.started_at, re.created_at) AS occurred_at,
 		'Execução de rota' AS title,
 		re.status AS description,
-		NULL::double precision AS amount,
 		regm.useful_km::double precision AS km,
 		jsonb_build_object('route_id', re.route_id::text, 'status', re.status, 'direction', re.direction) AS metadata
 	FROM route_executions re
@@ -44,14 +43,13 @@ WITH timeline AS (
 		o.reported_at AS occurred_at,
 		'Central de ocorrência' AS title,
 		o.title AS description,
-		NULL::double precision AS amount,
 		NULL::double precision AS km,
 		jsonb_build_object('code', o.code, 'status', o.status, 'severity', o.severity, 'occurrence_id', o.id::text) AS metadata
 	FROM occurrences o
 	WHERE o.tenant_id = $1
 	  AND o.vehicle_id = $2
 )
-SELECT id, event_type, occurred_at, title, description, amount, km, metadata
+SELECT id, event_type, occurred_at, title, description, km, metadata
 FROM timeline
 WHERE ($3::timestamptz IS NULL OR occurred_at >= $3)
   AND ($4::timestamptz IS NULL OR occurred_at <= $4)
@@ -68,7 +66,7 @@ LIMIT $6 OFFSET $7
 	for rows.Next() {
 		var it application.TimelineItem
 		var raw []byte
-		if err := rows.Scan(&it.ID, &it.EventType, &it.OccurredAt, &it.Title, &it.Description, &it.Amount, &it.Km, &raw); err != nil {
+		if err := rows.Scan(&it.ID, &it.EventType, &it.OccurredAt, &it.Title, &it.Description, &it.Km, &raw); err != nil {
 			return nil, 0, err
 		}
 		_ = json.Unmarshal(raw, &it.Metadata)
