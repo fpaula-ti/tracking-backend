@@ -18,7 +18,7 @@ func NewGetRouteGenerationExecutionUseCase(store domain.RouteGenerationStore, re
 	return &GetRouteGenerationExecutionUseCase{store: store, repo: repo}
 }
 
-// HeadExecution returns the execution row without links (for regenerate).
+// HeadExecution returns the execution row without links.
 func (uc *GetRouteGenerationExecutionUseCase) HeadExecution(ctx context.Context, tenantID, executionID uuid.UUID) (*domain.RouteGenerationExecution, error) {
 	return uc.store.GetExecution(ctx, tenantID, executionID)
 }

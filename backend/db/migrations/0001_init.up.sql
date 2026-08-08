@@ -770,7 +770,10 @@ CREATE TABLE public.tenants (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     ibge_municipio_id integer NOT NULL,
-    CONSTRAINT tenants_status_check CHECK (((status)::text = ANY ((ARRAY['active'::character varying, 'suspended'::character varying])::text[])))
+    CONSTRAINT tenants_status_check CHECK (((status)::text = ANY ((ARRAY['active'::character varying, 'suspended'::character varying])::text[]))),
+    CONSTRAINT tenants_destination_address_not_blank_check CHECK ((char_length(btrim(destination_address)) >= 2)),
+    CONSTRAINT tenants_destination_lat_range_check CHECK ((destination_lat >= (-90)::numeric AND destination_lat <= 90::numeric)),
+    CONSTRAINT tenants_destination_lng_range_check CHECK ((destination_lng >= (-180)::numeric AND destination_lng <= 180::numeric))
 );
 
 

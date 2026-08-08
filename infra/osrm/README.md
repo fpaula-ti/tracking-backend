@@ -26,7 +26,7 @@ Gera os ficheiros `infra/osrm/data/amazonas.osrm*` a partir do PBF do estado do 
 docker compose up -d osrm
 ```
 
-Health: `http://localhost:5000/health`
+Verificação local: `http://localhost:5000/nearest/v1/driving/-60.021,-3.119?number=1`
 
 Exemplo de rota (coordenadas em Manaus):
 

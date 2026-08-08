@@ -279,7 +279,6 @@ func main() {
 	)
 	listExecUC := routeapp.NewListRouteGenerationExecutionsUseCase(routeGenStore)
 	getExecUC := routeapp.NewGetRouteGenerationExecutionUseCase(routeGenStore, routeRepo)
-	regenerateRouteGenUC := routeapp.NewRegenerateRouteGenerationUseCase(generateRoutesUC)
 	approveProposalUC := routeapp.NewApproveRouteProposalUseCase(routeRepo, routeGenStore)
 	rejectProposalUC := routeapp.NewRejectRouteProposalUseCase(routeRepo, routeGenStore)
 	bulkProposalsUC := routeapp.NewBulkRouteProposalsUseCase(approveProposalUC, rejectProposalUC)
@@ -299,7 +298,6 @@ func main() {
 		assignPassengersUC,
 		listExecUC,
 		getExecUC,
-		regenerateRouteGenUC,
 		approveProposalUC,
 		rejectProposalUC,
 		bulkProposalsUC,

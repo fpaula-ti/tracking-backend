@@ -14,7 +14,7 @@ import (
 	auditdomain "github.com/FlavioVilaca/tracking/internal/audit/domain"
 )
 
-// Repository implements auditdomain.Repository with pgx (SQL mirrors db/queries/audit.sql).
+// Repository implements auditdomain.Repository with pgx.
 type Repository struct {
 	pool *pgxpool.Pool
 }

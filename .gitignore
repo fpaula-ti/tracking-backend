@@ -55,3 +55,6 @@ Thumbs.db
 # Smoke HTTP local (gerado por scripts/smoke-routes-api.ps1)
 scripts/smoke-routes-api-last-run.log
 scripts/smoke-passengers-api-last-run.log
+
+# Artefatos pesados da suíte E2E local de otimização de rotas
+/artifacts/route-optimization/

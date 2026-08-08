@@ -1,7 +1,6 @@
 .PHONY: help setup dev-login wait-postgres seed-dev \
         docker-up docker-down \
         migrate-up migrate-down migrate-create \
-        sqlc \
         test test-integration test-web \
         lint fmt \
 
@@ -21,7 +20,6 @@ help:
 	@echo "  migrate-up          Apply all pending migrations"
 	@echo "  migrate-down        Reverse all migrations"
 	@echo "  migrate-create NAME Create a new migration file pair"
-	@echo "  sqlc                Regenerate sqlc Go code from queries"
 	@echo "  test                Run backend unit tests"
 	@echo "  test-integration    Run backend integration tests (needs DB)"
 	@echo "  test-web            Run web frontend tests"
@@ -79,9 +77,7 @@ migrate-create:
 	touch backend/db/migrations/$${NEXT}_$(NAME).down.sql; \
 	echo "Created: backend/db/migrations/$${NEXT}_$(NAME).{up,down}.sql"
 
-# ── Code generation ───────────────────────────────────────────
-sqlc:
-	cd backend && sqlc generate
+
 
 # ── Tests ─────────────────────────────────────────────────────
 test:

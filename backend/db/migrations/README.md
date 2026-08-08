@@ -1,12 +1,12 @@
 # Migrações SQL (golang-migrate) — fork
 
-Schema day-one do produto **rotas + telemetria**. Uma única migration inicial; sem histórico.
+Schema day-one do produto **rotas + telemetria**, iniciado em base limpa; sem caminho de upgrade do produto legado.
 
 ## Ficheiros
 
 | Ficheiro | Conteúdo |
 |----------|----------|
-| `0001_init.up.sql` | Schema completo + seed RBAC (sem permissões financeiras) + IBGE |
+| `0001_init.up.sql` | Schema completo + seed RBAC (sem permissões financeiras) + IBGE; exige destino de tenant com endereço e coordenadas válidas |
 | `0001_init.down.sql` | Drop das tabelas da aplicação |
 
 ## Comandos
@@ -29,7 +29,7 @@ cd backend
 go run ./cmd/migrate up
 ```
 
-Não há caminho de upgrade a partir do monorepo `tracking-passenger`. Use volume Docker novo.
+Não há caminho de upgrade a partir do monorepo `tracking-passenger` nem do schema legado. Use volume Docker novo.
 
 ## Escopo do schema
 

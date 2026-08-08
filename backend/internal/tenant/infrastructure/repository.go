@@ -1,6 +1,4 @@
 // Package infrastructure provides the PostgreSQL implementation of domain.TenantRepository.
-// Queries mirror db/queries/tenant.sql exactly, so migration to sqlc-generated code
-// is a drop-in replacement when sqlc is available.
 package infrastructure
 
 import (

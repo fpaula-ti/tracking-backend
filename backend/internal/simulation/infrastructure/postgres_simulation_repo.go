@@ -14,7 +14,7 @@ import (
 	"github.com/FlavioVilaca/tracking/internal/simulation/domain"
 )
 
-// SimulationRepositoryPostgres persists route simulations via pgx (SQL mirrors db/queries/simulation.sql).
+// SimulationRepositoryPostgres persists route simulations via pgx.
 type SimulationRepositoryPostgres struct {
 	pool *pgxpool.Pool
 }

@@ -22,7 +22,6 @@ func (h *RouteHandler) ExecutionRoutes() http.Handler {
 	pGen := middleware.RequirePermission("route.generate", h.permCache)
 	r.With(pGen).Get("/", h.listRouteGenerationExecutions)
 	r.With(pGen).Get("/{executionId}", h.getRouteGenerationExecution)
-	r.With(pGen).Post("/{executionId}/regenerate", h.regenerateRouteGenerationExecution)
 	return r
 }
 
@@ -188,16 +187,6 @@ func (h *RouteHandler) getRouteGenerationExecution(w http.ResponseWriter, r *htt
 	apierror.JSONData(w, http.StatusOK, m)
 }
 
-func (h *RouteHandler) regenerateRouteGenerationExecution(w http.ResponseWriter, r *http.Request) {
-	_ = r
-	apierror.JSON(w, http.StatusGone, map[string]any{
-		"error": map[string]any{
-			"code":    "ENDPOINT_DEPRECATED",
-			"message": "Use POST /api/v1/routes/generate with mode and passenger_ids (RN-08.35)",
-		},
-	})
-}
-
 func (h *RouteHandler) approveRouteProposal(w http.ResponseWriter, r *http.Request) {
 	tenantID := middleware.TenantIDFromContext(r.Context())
 	rid, ok := parseUUID(w, chi.URLParam(r, "id"))
@@ -259,10 +248,8 @@ func (h *RouteHandler) bulkProposals(w http.ResponseWriter, r *http.Request, app
 		return
 	}
 	apierror.JSONData(w, http.StatusOK, map[string]any{
-		"data": map[string]any{
-			"processed": out.Processed,
-			"failed":    out.Failed,
-		},
+		"processed": out.Processed,
+		"failed":    out.Failed,
 	})
 }
 

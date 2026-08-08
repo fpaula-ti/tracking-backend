@@ -29,15 +29,14 @@ type RouteHandler struct {
 	approveDurationUC *application.ApproveDurationOverrideUseCase
 	publishUC         *application.PublishRouteUseCase
 
-	generateRoutesUC    *application.GenerateRoutesUseCase
-	assignPassengersUC  *application.AssignPassengersUseCase
-	listExecUC          *application.ListRouteGenerationExecutionsUseCase
-	getExecUC         *application.GetRouteGenerationExecutionUseCase
-	regenerateUC      *application.RegenerateRouteGenerationUseCase
-	approveProposalUC *application.ApproveRouteProposalUseCase
-	rejectProposalUC  *application.RejectRouteProposalUseCase
-	bulkProposalsUC   *application.BulkRouteProposalsUseCase
-	reorderStopsUC    *application.ReorderRouteStopsUseCase
+	generateRoutesUC   *application.GenerateRoutesUseCase
+	assignPassengersUC *application.AssignPassengersUseCase
+	listExecUC         *application.ListRouteGenerationExecutionsUseCase
+	getExecUC          *application.GetRouteGenerationExecutionUseCase
+	approveProposalUC  *application.ApproveRouteProposalUseCase
+	rejectProposalUC   *application.RejectRouteProposalUseCase
+	bulkProposalsUC    *application.BulkRouteProposalsUseCase
+	reorderStopsUC     *application.ReorderRouteStopsUseCase
 
 	permCache middleware.PermissionCache
 }
@@ -56,7 +55,6 @@ func New(
 	assignPassengersUC *application.AssignPassengersUseCase,
 	listExecUC *application.ListRouteGenerationExecutionsUseCase,
 	getExecUC *application.GetRouteGenerationExecutionUseCase,
-	regenerateUC *application.RegenerateRouteGenerationUseCase,
 	approveProposalUC *application.ApproveRouteProposalUseCase,
 	rejectProposalUC *application.RejectRouteProposalUseCase,
 	bulkProposalsUC *application.BulkRouteProposalsUseCase,
@@ -76,12 +74,11 @@ func New(
 		generateRoutesUC:   generateRoutesUC,
 		assignPassengersUC: assignPassengersUC,
 		listExecUC:         listExecUC,
-		getExecUC:         getExecUC,
-		regenerateUC:      regenerateUC,
-		approveProposalUC: approveProposalUC,
-		rejectProposalUC:  rejectProposalUC,
-		bulkProposalsUC:   bulkProposalsUC,
-		reorderStopsUC:    reorderStopsUC,
+		getExecUC:          getExecUC,
+		approveProposalUC:  approveProposalUC,
+		rejectProposalUC:   rejectProposalUC,
+		bulkProposalsUC:    bulkProposalsUC,
+		reorderStopsUC:     reorderStopsUC,
 
 		permCache: permCache,
 	}

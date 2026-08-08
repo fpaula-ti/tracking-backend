@@ -13,7 +13,7 @@ import (
 	"github.com/FlavioVilaca/tracking/internal/recommendation/domain"
 )
 
-// InsightRepositoryPostgres persists recommendation insights (SQL mirrors db/queries/recommendation.sql).
+// InsightRepositoryPostgres persists recommendation insights with pgx.
 type InsightRepositoryPostgres struct {
 	pool *pgxpool.Pool
 }
