@@ -38,9 +38,9 @@ func authCtx(tenantID, userID uuid.UUID, role string) func(http.Handler) http.Ha
 }
 
 type httpRouteRepo struct {
-	route      *domain.Route
-	err        error
-	createErr  error
+	route     *domain.Route
+	err       error
+	createErr error
 }
 
 func (s *httpRouteRepo) clone() *domain.Route {
@@ -105,7 +105,9 @@ func (s *httpRouteRepo) UpdateGeometry(context.Context, uuid.UUID, uuid.UUID, st
 func (s *httpRouteRepo) ApproveDurationOverride(context.Context, uuid.UUID, uuid.UUID, uuid.UUID) error {
 	return nil
 }
-func (s *httpRouteRepo) Publish(context.Context, uuid.UUID, uuid.UUID, json.RawMessage) error { return nil }
+func (s *httpRouteRepo) Publish(context.Context, uuid.UUID, uuid.UUID, json.RawMessage) error {
+	return nil
+}
 func (s *httpRouteRepo) SetOperationalStatus(context.Context, uuid.UUID, uuid.UUID, domain.OperationalStatus) error {
 	return nil
 }
@@ -121,7 +123,9 @@ func (s *httpRouteRepo) SetApprovalStatus(_ context.Context, _, _ uuid.UUID, st 
 	}
 	return nil
 }
-func (s *httpRouteRepo) HardDeleteProposalRoute(context.Context, uuid.UUID, uuid.UUID) error { return nil }
+func (s *httpRouteRepo) HardDeleteProposalRoute(context.Context, uuid.UUID, uuid.UUID) error {
+	return nil
+}
 func (s *httpRouteRepo) GetLatestRouteVehicleDriverDeadline(context.Context, uuid.UUID) (uuid.UUID, uuid.UUID, string, error) {
 	return uuid.Nil, uuid.Nil, "", nil
 }
@@ -151,8 +155,10 @@ type httpGenStore struct {
 	exec domain.RouteGenerationExecution
 }
 
-func (s *httpGenStore) InsertExecution(context.Context, *domain.RouteGenerationExecution) error { return nil }
-func (s *httpGenStore) InsertLink(context.Context, uuid.UUID, uuid.UUID, uuid.UUID) error      { return nil }
+func (s *httpGenStore) InsertExecution(context.Context, *domain.RouteGenerationExecution) error {
+	return nil
+}
+func (s *httpGenStore) InsertLink(context.Context, uuid.UUID, uuid.UUID, uuid.UUID) error { return nil }
 func (s *httpGenStore) ListExecutions(context.Context, uuid.UUID, *domain.RouteGenerationExecutionStatus, int, int) ([]domain.RouteGenerationExecution, int, error) {
 	return []domain.RouteGenerationExecution{s.exec}, 1, nil
 }
@@ -567,18 +573,18 @@ func TestHTTP_Publish_NoGeometry(t *testing.T) {
 	require.Equal(t, http.StatusUnprocessableEntity, resp.StatusCode)
 }
 
-func TestHTTP_GenerateRoutes_InvalidMode(t *testing.T) {
+func TestHTTP_GenerateRoutes_IsRemoved(t *testing.T) {
 	srv, _ := mountHandler(t, &httpRouteRepo{}, &httpGenStore{})
 	defer srv.Close()
 	body, _ := json.Marshal(map[string]any{
- "mode": "bad", "passenger_ids": []string{uuid.New().String()},
+		"mode": "bad", "passenger_ids": []string{uuid.New().String()},
 	})
 	req, _ := http.NewRequest(http.MethodPost, srv.URL+"/api/v1/routes/generate", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := http.DefaultClient.Do(req)
 	require.NoError(t, err)
 	resp.Body.Close()
-	require.Equal(t, http.StatusBadRequest, resp.StatusCode)
+	require.Equal(t, http.StatusMethodNotAllowed, resp.StatusCode)
 }
 
 func TestHTTP_RejectProposal(t *testing.T) {
@@ -646,7 +652,7 @@ func TestHTTP_PatchRoute_VehicleDriver(t *testing.T) {
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 }
 
-func TestHTTP_GenerateRoutes_InvalidVehicleID(t *testing.T) {
+func TestHTTP_GenerateRoutes_InvalidVehicleID_IsRemoved(t *testing.T) {
 	srv, _ := mountHandler(t, &httpRouteRepo{}, &httpGenStore{})
 	defer srv.Close()
 	body, _ := json.Marshal(map[string]any{
@@ -658,7 +664,7 @@ func TestHTTP_GenerateRoutes_InvalidVehicleID(t *testing.T) {
 	resp, err := http.DefaultClient.Do(req)
 	require.NoError(t, err)
 	resp.Body.Close()
-	require.Equal(t, http.StatusBadRequest, resp.StatusCode)
+	require.Equal(t, http.StatusMethodNotAllowed, resp.StatusCode)
 }
 
 func TestHTTP_BulkProposals_InvalidRouteID(t *testing.T) {

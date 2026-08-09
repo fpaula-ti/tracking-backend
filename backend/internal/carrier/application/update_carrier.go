@@ -25,6 +25,9 @@ type UpdateCarrierInput struct {
 	ContractClosedValue string
 	Currency            string
 	Notes               *string
+	BaseAddress         string
+	BaseLat             float64
+	BaseLng             float64
 }
 
 // UpdateCarrierOutput returns the updated carrier.
@@ -45,6 +48,10 @@ func NewUpdateCarrierUseCase(repo domain.Repository) *UpdateCarrierUseCase {
 // Execute validates and persists carrier updates.
 func (uc *UpdateCarrierUseCase) Execute(ctx context.Context, in UpdateCarrierInput) (UpdateCarrierOutput, error) {
 	cur, err := uc.repo.GetByID(ctx, in.TenantID, in.ID)
+	if err != nil {
+		return UpdateCarrierOutput{}, err
+	}
+	baseAddress, baseLat, baseLng, err := domain.ValidateBaseLocation(in.BaseAddress, in.BaseLat, in.BaseLng)
 	if err != nil {
 		return UpdateCarrierOutput{}, err
 	}
@@ -70,6 +77,9 @@ func (uc *UpdateCarrierUseCase) Execute(ctx context.Context, in UpdateCarrierInp
 	cur.ContractClosedValue = value
 	cur.Currency = currency
 	cur.Notes = trimPtr(in.Notes)
+	cur.BaseAddress = baseAddress
+	cur.BaseLat = baseLat
+	cur.BaseLng = baseLng
 
 	if err := uc.repo.Update(ctx, cur); err != nil {
 		return UpdateCarrierOutput{}, err

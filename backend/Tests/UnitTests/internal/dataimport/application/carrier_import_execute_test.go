@@ -21,6 +21,7 @@ func validCarrierRow() application.CarrierImportRow {
 		ContactName: "Contato", Phone: "5511999999999",
 		ContractedVehicles: &cv, SeatsPerVehicle: &sv, ContractRoutesCount: &cr,
 		ContractClosedValue: "150000",
+		BaseAddress:         "Av. das Torres, Manaus - AM", BaseLat: floatPtr(-3.073), BaseLng: floatPtr(-60.025),
 	}
 }
 

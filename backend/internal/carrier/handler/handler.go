@@ -61,6 +61,9 @@ func (h *CarrierHandler) create(w http.ResponseWriter, r *http.Request) {
 		ContractClosedValue: contractValueString(req.ContractClosedValue),
 		Currency:            req.Currency,
 		Notes:               req.Notes,
+		BaseAddress:         req.BaseAddress,
+		BaseLat:             req.BaseLat,
+		BaseLng:             req.BaseLng,
 	})
 	if err != nil {
 		h.handleError(w, err)
@@ -143,6 +146,9 @@ func (h *CarrierHandler) update(w http.ResponseWriter, r *http.Request) {
 		ContractClosedValue: contractValueString(req.ContractClosedValue),
 		Currency:            req.Currency,
 		Notes:               req.Notes,
+		BaseAddress:         req.BaseAddress,
+		BaseLat:             req.BaseLat,
+		BaseLng:             req.BaseLng,
 	})
 	if err != nil {
 		h.handleError(w, err)

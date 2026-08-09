@@ -3,6 +3,7 @@
 
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 CREATE EXTENSION IF NOT EXISTS pg_trgm;
+CREATE EXTENSION IF NOT EXISTS postgis;
 SET search_path TO public;
 
 --
@@ -75,6 +76,10 @@ CREATE TABLE public.carriers (
     contact_name character varying(200) NOT NULL,
     phone character varying(20) NOT NULL,
     email character varying(255),
+    base_address text NOT NULL,
+    base_lat numeric(10,7) NOT NULL,
+    base_lng numeric(10,7) NOT NULL,
+    base_location geography(Point,4326) GENERATED ALWAYS AS (ST_SetSRID(ST_MakePoint(base_lng, base_lat), 4326)::geography) STORED,
     contracted_vehicles integer NOT NULL,
     seats_per_vehicle integer NOT NULL,
     contract_routes_count integer NOT NULL,
@@ -85,6 +90,9 @@ CREATE TABLE public.carriers (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT carriers_contract_closed_value_check CHECK ((contract_closed_value >= (0)::numeric)),
+    CONSTRAINT carriers_base_address_not_blank_check CHECK ((char_length(btrim(base_address)) >= 2)),
+    CONSTRAINT carriers_base_lat_range_check CHECK ((base_lat >= (-90)::numeric AND base_lat <= 90::numeric)),
+    CONSTRAINT carriers_base_lng_range_check CHECK ((base_lng >= (-180)::numeric AND base_lng <= 180::numeric)),
     CONSTRAINT carriers_contract_routes_count_check CHECK ((contract_routes_count >= 1)),
     CONSTRAINT carriers_contracted_vehicles_check CHECK ((contracted_vehicles >= 1)),
     CONSTRAINT carriers_seats_per_vehicle_check CHECK ((seats_per_vehicle >= 1)),
@@ -355,6 +363,7 @@ CREATE TABLE public.passengers (
     residential_zip character varying(8),
     residential_lat numeric(10,7),
     residential_lng numeric(10,7),
+    residential_location geography(Point,4326) GENERATED ALWAYS AS (CASE WHEN residential_lat IS NULL OR residential_lng IS NULL THEN NULL ELSE ST_SetSRID(ST_MakePoint(residential_lng, residential_lat), 4326)::geography END) STORED,
     geocode_quality character varying(20) DEFAULT 'none'::character varying NOT NULL,
     photo_url character varying(500),
     status character varying(20) DEFAULT 'active'::character varying NOT NULL,
@@ -399,6 +408,7 @@ CREATE TABLE public.pickup_points (
     address_description character varying(500),
     lat numeric(10,7) NOT NULL,
     lng numeric(10,7) NOT NULL,
+    location geography(Point,4326) GENERATED ALWAYS AS (ST_SetSRID(ST_MakePoint(lng, lat), 4326)::geography) STORED,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT pickup_points_sequence_order_check CHECK ((sequence_order >= 1))
@@ -764,6 +774,7 @@ CREATE TABLE public.tenants (
     destination_address text NOT NULL,
     destination_lat numeric(10,7) NOT NULL,
     destination_lng numeric(10,7) NOT NULL,
+    destination_location geography(Point,4326) GENERATED ALWAYS AS (ST_SetSRID(ST_MakePoint(destination_lng, destination_lat), 4326)::geography) STORED,
     notes text,
     status character varying(20) DEFAULT 'active'::character varying NOT NULL,
     timezone character varying(50) DEFAULT 'America/Sao_Paulo'::character varying NOT NULL,
@@ -8418,5 +8429,140 @@ INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('ed04f5
 --
 -- PostgreSQL database dump complete
 --
+
+-- Route optimization engine baseline (PostGIS + VROOM).
+-- This schema intentionally replaces the former in-process M08/M14 heuristic flows.
+CREATE TABLE public.tenant_optimization_profiles (
+    tenant_id uuid PRIMARY KEY REFERENCES public.tenants(id) ON DELETE CASCADE,
+    max_walking_meters integer NOT NULL DEFAULT 400,
+    stop_service_seconds integer NOT NULL DEFAULT 60,
+    max_route_seconds integer NOT NULL DEFAULT 10800,
+    updated_by uuid REFERENCES public.users(id),
+    updated_at timestamp with time zone NOT NULL DEFAULT now(),
+    CONSTRAINT tenant_optimization_profiles_walking_check CHECK (max_walking_meters BETWEEN 50 AND 2000),
+    CONSTRAINT tenant_optimization_profiles_service_check CHECK (stop_service_seconds BETWEEN 0 AND 1800),
+    CONSTRAINT tenant_optimization_profiles_duration_check CHECK (max_route_seconds BETWEEN 900 AND 28800)
+);
+
+CREATE TABLE public.route_optimization_studies (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+    requested_by uuid NOT NULL REFERENCES public.users(id),
+    approved_by uuid REFERENCES public.users(id),
+    name character varying(200) NOT NULL,
+    arrival_deadline time without time zone NOT NULL,
+    status character varying(20) NOT NULL DEFAULT 'queued',
+    profile_snapshot jsonb NOT NULL,
+    input_snapshot jsonb NOT NULL,
+    baseline_metrics jsonb NOT NULL DEFAULT '{}'::jsonb,
+    result_metrics jsonb,
+    osrm_dataset_version character varying(100),
+    solver_version character varying(100),
+    completed_at timestamp with time zone,
+    approved_at timestamp with time zone,
+    created_at timestamp with time zone NOT NULL DEFAULT now(),
+    updated_at timestamp with time zone NOT NULL DEFAULT now(),
+    CONSTRAINT route_optimization_studies_name_check CHECK (char_length(btrim(name)) >= 2),
+    CONSTRAINT route_optimization_studies_status_check CHECK (status IN ('queued', 'running', 'completed', 'partial', 'failed', 'cancelled', 'approved'))
+);
+
+CREATE TABLE public.route_optimization_input_snapshots (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    study_id uuid NOT NULL REFERENCES public.route_optimization_studies(id) ON DELETE CASCADE,
+    entity_type character varying(30) NOT NULL,
+    entity_id uuid NOT NULL,
+    payload jsonb NOT NULL,
+    created_at timestamp with time zone NOT NULL DEFAULT now(),
+    CONSTRAINT route_optimization_input_snapshots_type_check CHECK (entity_type IN ('tenant', 'profile', 'carrier', 'vehicle', 'passenger', 'route', 'pickup_point')),
+    CONSTRAINT route_optimization_input_snapshots_unique UNIQUE (study_id, entity_type, entity_id)
+);
+
+CREATE TABLE public.route_optimization_jobs (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    study_id uuid NOT NULL UNIQUE REFERENCES public.route_optimization_studies(id) ON DELETE CASCADE,
+    status character varying(20) NOT NULL DEFAULT 'queued',
+    attempts integer NOT NULL DEFAULT 0,
+    max_attempts integer NOT NULL DEFAULT 3,
+    available_at timestamp with time zone NOT NULL DEFAULT now(),
+    locked_at timestamp with time zone,
+    locked_by character varying(120),
+    last_error text,
+    created_at timestamp with time zone NOT NULL DEFAULT now(),
+    updated_at timestamp with time zone NOT NULL DEFAULT now(),
+    CONSTRAINT route_optimization_jobs_status_check CHECK (status IN ('queued', 'running', 'completed', 'partial', 'failed', 'cancelled')),
+    CONSTRAINT route_optimization_jobs_attempts_check CHECK (attempts >= 0 AND max_attempts BETWEEN 1 AND 10)
+);
+
+CREATE TABLE public.route_optimization_results (
+    study_id uuid PRIMARY KEY REFERENCES public.route_optimization_studies(id) ON DELETE CASCADE,
+    solver_response jsonb NOT NULL,
+    proposed_vehicle_count integer NOT NULL,
+    proposed_distance_meters bigint NOT NULL,
+    proposed_duration_seconds bigint NOT NULL,
+    created_at timestamp with time zone NOT NULL DEFAULT now(),
+    CONSTRAINT route_optimization_results_metrics_check CHECK (proposed_vehicle_count >= 0 AND proposed_distance_meters >= 0 AND proposed_duration_seconds >= 0)
+);
+
+CREATE TABLE public.route_optimization_proposed_routes (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    study_id uuid NOT NULL REFERENCES public.route_optimization_studies(id) ON DELETE CASCADE,
+    vehicle_id uuid NOT NULL REFERENCES public.vehicles(id),
+    carrier_id uuid NOT NULL REFERENCES public.carriers(id),
+    route_order integer NOT NULL,
+    distance_meters bigint NOT NULL,
+    duration_seconds bigint NOT NULL,
+    passenger_count integer NOT NULL,
+    encoded_polyline text,
+    route_geometry geometry(LineString,4326),
+    CONSTRAINT route_optimization_proposed_routes_order_unique UNIQUE (study_id, route_order),
+    CONSTRAINT route_optimization_proposed_routes_metrics_check CHECK (route_order >= 1 AND distance_meters >= 0 AND duration_seconds >= 0 AND passenger_count > 0)
+);
+
+CREATE TABLE public.route_optimization_proposed_stops (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    proposed_route_id uuid NOT NULL REFERENCES public.route_optimization_proposed_routes(id) ON DELETE CASCADE,
+    sequence_order integer NOT NULL,
+    lat numeric(10,7) NOT NULL,
+    lng numeric(10,7) NOT NULL,
+    location geography(Point,4326) GENERATED ALWAYS AS (ST_SetSRID(ST_MakePoint(lng, lat), 4326)::geography) STORED,
+    passenger_count integer NOT NULL,
+    CONSTRAINT route_optimization_proposed_stops_order_unique UNIQUE (proposed_route_id, sequence_order),
+    CONSTRAINT route_optimization_proposed_stops_sequence_check CHECK (sequence_order >= 1 AND passenger_count > 0)
+);
+
+CREATE TABLE public.route_optimization_stop_passengers (
+    proposed_stop_id uuid NOT NULL REFERENCES public.route_optimization_proposed_stops(id) ON DELETE CASCADE,
+    passenger_id uuid NOT NULL REFERENCES public.passengers(id),
+    PRIMARY KEY (proposed_stop_id, passenger_id)
+);
+
+CREATE TABLE public.route_optimization_unassigned_passengers (
+    study_id uuid NOT NULL REFERENCES public.route_optimization_studies(id) ON DELETE CASCADE,
+    passenger_id uuid NOT NULL REFERENCES public.passengers(id),
+    reason_code character varying(40) NOT NULL,
+    detail text,
+    PRIMARY KEY (study_id, passenger_id),
+    CONSTRAINT route_optimization_unassigned_reason_check CHECK (reason_code IN ('address_unconfirmed', 'outside_osrm_coverage', 'no_viable_stop', 'insufficient_fleet', 'time_or_capacity_violation'))
+);
+
+CREATE INDEX idx_carriers_base_location ON public.carriers USING gist (base_location);
+CREATE INDEX idx_tenants_destination_location ON public.tenants USING gist (destination_location);
+CREATE INDEX idx_passengers_residential_location ON public.passengers USING gist (residential_location) WHERE residential_location IS NOT NULL;
+CREATE INDEX idx_pickup_points_location ON public.pickup_points USING gist (location);
+CREATE INDEX idx_route_optimization_studies_tenant_created ON public.route_optimization_studies (tenant_id, created_at DESC);
+CREATE INDEX idx_route_optimization_jobs_claim ON public.route_optimization_jobs (available_at, created_at) WHERE status = 'queued';
+CREATE INDEX idx_route_optimization_proposed_stops_location ON public.route_optimization_proposed_stops USING gist (location);
+
+INSERT INTO public.permissions (id, code, description) VALUES
+    ('b71a0001-0000-4000-8000-000000000001', 'route.optimization.request', 'Solicitar estudo de otimização de rotas'),
+    ('b71a0002-0000-4000-8000-000000000002', 'route.optimization.read', 'Consultar estudos de otimização de rotas'),
+    ('b71a0003-0000-4000-8000-000000000003', 'route.optimization.approve', 'Aprovar estudo de otimização completo');
+INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES
+    ('b72a0001-0000-4000-8000-000000000001', 'd46d125b-d39e-4d6a-a796-d08780be86d3', 'b71a0001-0000-4000-8000-000000000001'),
+    ('b72a0002-0000-4000-8000-000000000002', 'd46d125b-d39e-4d6a-a796-d08780be86d3', 'b71a0002-0000-4000-8000-000000000002'),
+    ('b72a0003-0000-4000-8000-000000000003', 'd46d125b-d39e-4d6a-a796-d08780be86d3', 'b71a0003-0000-4000-8000-000000000003'),
+    ('b72a0004-0000-4000-8000-000000000004', '47b45781-7815-4a1a-9ed6-f69dd5a958b7', 'b71a0001-0000-4000-8000-000000000001'),
+    ('b72a0005-0000-4000-8000-000000000005', '47b45781-7815-4a1a-9ed6-f69dd5a958b7', 'b71a0002-0000-4000-8000-000000000002'),
+    ('b72a0006-0000-4000-8000-000000000006', '47b45781-7815-4a1a-9ed6-f69dd5a958b7', 'b71a0003-0000-4000-8000-000000000003');
 
 

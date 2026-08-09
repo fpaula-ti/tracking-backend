@@ -1,4 +1,13 @@
 -- Drop fork schema (public app tables). Extensions left installed.
+DROP TABLE IF EXISTS route_optimization_stop_passengers CASCADE;
+DROP TABLE IF EXISTS route_optimization_unassigned_passengers CASCADE;
+DROP TABLE IF EXISTS route_optimization_proposed_stops CASCADE;
+DROP TABLE IF EXISTS route_optimization_proposed_routes CASCADE;
+DROP TABLE IF EXISTS route_optimization_results CASCADE;
+DROP TABLE IF EXISTS route_optimization_jobs CASCADE;
+DROP TABLE IF EXISTS route_optimization_input_snapshots CASCADE;
+DROP TABLE IF EXISTS route_optimization_studies CASCADE;
+DROP TABLE IF EXISTS tenant_optimization_profiles CASCADE;
 DROP TABLE IF EXISTS occurrence_status_changes CASCADE;
 DROP TABLE IF EXISTS occurrence_evidences CASCADE;
 DROP TABLE IF EXISTS occurrences CASCADE;

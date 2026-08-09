@@ -26,6 +26,9 @@ func toCarrierResponse(c *domain.Carrier) map[string]any {
 		"contract_closed_value": c.ContractClosedValue,
 		"currency":              c.Currency,
 		"notes":                 c.Notes,
+		"base_address":          c.BaseAddress,
+		"base_lat":              c.BaseLat,
+		"base_lng":              c.BaseLng,
 		"status":                string(c.Status),
 		"created_at":            c.CreatedAt.UTC().Format(time.RFC3339Nano),
 		"updated_at":            c.UpdatedAt.UTC().Format(time.RFC3339Nano),
@@ -33,33 +36,39 @@ func toCarrierResponse(c *domain.Carrier) map[string]any {
 }
 
 type createCarrierRequest struct {
-	Name                string  `json:"name"`
-	LegalName           string  `json:"legal_name"`
-	Document            string  `json:"document"`
-	ContactName         string  `json:"contact_name"`
-	Phone               string  `json:"phone"`
-	Email               string  `json:"email"`
-	ContractedVehicles  int     `json:"contracted_vehicles"`
-	SeatsPerVehicle     int     `json:"seats_per_vehicle"`
-	ContractRoutesCount int     `json:"contract_routes_count"`
+	Name                string      `json:"name"`
+	LegalName           string      `json:"legal_name"`
+	Document            string      `json:"document"`
+	ContactName         string      `json:"contact_name"`
+	Phone               string      `json:"phone"`
+	Email               string      `json:"email"`
+	ContractedVehicles  int         `json:"contracted_vehicles"`
+	SeatsPerVehicle     int         `json:"seats_per_vehicle"`
+	ContractRoutesCount int         `json:"contract_routes_count"`
 	ContractClosedValue json.Number `json:"contract_closed_value"`
-	Currency            string  `json:"currency"`
-	Notes               *string `json:"notes"`
+	Currency            string      `json:"currency"`
+	Notes               *string     `json:"notes"`
+	BaseAddress         string      `json:"base_address"`
+	BaseLat             float64     `json:"base_lat"`
+	BaseLng             float64     `json:"base_lng"`
 }
 
 type updateCarrierRequest struct {
-	Name                string  `json:"name"`
-	LegalName           string  `json:"legal_name"`
-	Document            string  `json:"document"`
-	ContactName         string  `json:"contact_name"`
-	Phone               string  `json:"phone"`
-	Email               string  `json:"email"`
-	ContractedVehicles  int     `json:"contracted_vehicles"`
-	SeatsPerVehicle     int     `json:"seats_per_vehicle"`
-	ContractRoutesCount int     `json:"contract_routes_count"`
+	Name                string      `json:"name"`
+	LegalName           string      `json:"legal_name"`
+	Document            string      `json:"document"`
+	ContactName         string      `json:"contact_name"`
+	Phone               string      `json:"phone"`
+	Email               string      `json:"email"`
+	ContractedVehicles  int         `json:"contracted_vehicles"`
+	SeatsPerVehicle     int         `json:"seats_per_vehicle"`
+	ContractRoutesCount int         `json:"contract_routes_count"`
 	ContractClosedValue json.Number `json:"contract_closed_value"`
-	Currency            string  `json:"currency"`
-	Notes               *string `json:"notes"`
+	Currency            string      `json:"currency"`
+	Notes               *string     `json:"notes"`
+	BaseAddress         string      `json:"base_address"`
+	BaseLat             float64     `json:"base_lat"`
+	BaseLng             float64     `json:"base_lng"`
 }
 
 type patchCarrierStatusRequest struct {

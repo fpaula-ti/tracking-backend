@@ -40,6 +40,9 @@ type Carrier struct {
 	ContractClosedValue string
 	Currency            string
 	Notes               *string
+	BaseAddress         string
+	BaseLat             float64
+	BaseLng             float64
 	Status              CarrierStatus
 	CreatedAt           time.Time
 	UpdatedAt           time.Time

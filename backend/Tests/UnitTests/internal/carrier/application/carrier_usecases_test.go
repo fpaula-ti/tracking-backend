@@ -29,6 +29,9 @@ func TestCreateCarrierUseCase_Success(t *testing.T) {
 		SeatsPerVehicle:     44,
 		ContractRoutesCount: 10,
 		ContractClosedValue: "150000",
+		BaseAddress:         "Av. das Torres, Manaus - AM",
+		BaseLat:             -3.073,
+		BaseLng:             -60.025,
 	})
 	require.NoError(t, err)
 	assert.Equal(t, tid, out.Carrier.TenantID)
@@ -50,6 +53,9 @@ func TestCreateCarrierUseCase_InvalidDocument(t *testing.T) {
 		SeatsPerVehicle:     44,
 		ContractRoutesCount: 1,
 		ContractClosedValue: "100",
+		BaseAddress:         "Av. das Torres, Manaus - AM",
+		BaseLat:             -3.073,
+		BaseLng:             -60.025,
 	})
 	require.Error(t, err)
 }
@@ -68,6 +74,9 @@ func TestCreateCarrierUseCase_DuplicateDocument(t *testing.T) {
 		SeatsPerVehicle:     44,
 		ContractRoutesCount: 1,
 		ContractClosedValue: "100",
+		BaseAddress:         "Av. das Torres, Manaus - AM",
+		BaseLat:             -3.073,
+		BaseLng:             -60.025,
 	})
 	require.Error(t, err)
 	var dup *domain.DuplicateCarrierDocumentError
@@ -125,6 +134,9 @@ func TestUpdateCarrierUseCase_Success(t *testing.T) {
 		SeatsPerVehicle:     40,
 		ContractRoutesCount: 5,
 		ContractClosedValue: "200000",
+		BaseAddress:         "Av. das Torres, Manaus - AM",
+		BaseLat:             -3.073,
+		BaseLng:             -60.025,
 	})
 	require.NoError(t, err)
 	assert.Equal(t, "Updated", out.Carrier.Name)

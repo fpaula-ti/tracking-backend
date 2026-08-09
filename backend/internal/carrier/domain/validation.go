@@ -150,6 +150,23 @@ func ValidateCreateFields(
 	return normalizedDoc, normalizedPhone, formattedValue, normalizedCurrency, normalizedEmail, nil
 }
 
+// ValidateBaseLocation enforces the operational origin required by the
+// optimization engine. Coordinates are confirmed by the administrator, not
+// inferred by the solver.
+func ValidateBaseLocation(address string, lat, lng float64) (string, float64, float64, error) {
+	address = strings.TrimSpace(address)
+	if address == "" {
+		return "", 0, 0, &ValidationError{Field: "base_address", Rule: "required", Message: "base_address is required"}
+	}
+	if lat < -90 || lat > 90 {
+		return "", 0, 0, &ValidationError{Field: "base_lat", Rule: "range", Message: "base_lat must be between -90 and 90"}
+	}
+	if lng < -180 || lng > 180 {
+		return "", 0, 0, &ValidationError{Field: "base_lng", Rule: "range", Message: "base_lng must be between -180 and 180"}
+	}
+	return address, lat, lng, nil
+}
+
 func mapTenantValidation(err error) error {
 	var ve *tenantdomain.ValidationError
 	if errors.As(err, &ve) {

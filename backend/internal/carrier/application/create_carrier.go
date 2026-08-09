@@ -24,6 +24,9 @@ type CreateCarrierInput struct {
 	ContractClosedValue string
 	Currency            string
 	Notes               *string
+	BaseAddress         string
+	BaseLat             float64
+	BaseLng             float64
 }
 
 // CreateCarrierOutput is returned after successful creation.
@@ -51,6 +54,10 @@ func (uc *CreateCarrierUseCase) Execute(ctx context.Context, in CreateCarrierInp
 	if err != nil {
 		return CreateCarrierOutput{}, err
 	}
+	baseAddress, baseLat, baseLng, err := domain.ValidateBaseLocation(in.BaseAddress, in.BaseLat, in.BaseLng)
+	if err != nil {
+		return CreateCarrierOutput{}, err
+	}
 
 	c := &domain.Carrier{
 		ID:                  uuid.New(),
@@ -67,6 +74,9 @@ func (uc *CreateCarrierUseCase) Execute(ctx context.Context, in CreateCarrierInp
 		ContractClosedValue: value,
 		Currency:            currency,
 		Notes:               trimPtr(in.Notes),
+		BaseAddress:         baseAddress,
+		BaseLat:             baseLat,
+		BaseLng:             baseLng,
 		Status:              domain.CarrierStatusActive,
 	}
 

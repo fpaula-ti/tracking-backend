@@ -69,6 +69,10 @@ func (uc *CarrierImportUseCase) Preview(ctx context.Context, in CarrierImportInp
 			item.Blocking = true
 			item.Errors = append(item.Errors, "contract_closed_value is required")
 		}
+		if strings.TrimSpace(row.BaseAddress) == "" || row.BaseLat == nil || row.BaseLng == nil {
+			item.Blocking = true
+			item.Errors = append(item.Errors, "base_address, base_lat and base_lng are required")
+		}
 
 		key := duplicateKeyFromString(row.Document)
 		if key != "" {
@@ -136,6 +140,9 @@ func (uc *CarrierImportUseCase) Execute(ctx context.Context, in CarrierImportInp
 				ContractClosedValue: strings.TrimSpace(row.ContractClosedValue),
 				Currency:            currency,
 				Notes:               trimPtr(row.Notes),
+				BaseAddress:         strings.TrimSpace(row.BaseAddress),
+				BaseLat:             *row.BaseLat,
+				BaseLng:             *row.BaseLng,
 			})
 			if err != nil {
 				return nil, err
@@ -159,6 +166,9 @@ func (uc *CarrierImportUseCase) Execute(ctx context.Context, in CarrierImportInp
 			ContractClosedValue: strings.TrimSpace(row.ContractClosedValue),
 			Currency:            currency,
 			Notes:               trimPtr(row.Notes),
+			BaseAddress:         strings.TrimSpace(row.BaseAddress),
+			BaseLat:             *row.BaseLat,
+			BaseLng:             *row.BaseLng,
 		})
 		if err != nil {
 			return nil, err

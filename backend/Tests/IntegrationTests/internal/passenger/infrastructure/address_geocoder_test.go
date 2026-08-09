@@ -9,29 +9,22 @@ import (
 	"github.com/FlavioVilaca/tracking/internal/platform/config"
 )
 
-func TestNewAddressGeocoder_DevelopmentWithoutGoogleKey_UsesNominatim(t *testing.T) {
+func TestNewAddressGeocoder_UsesPrivatePhotonInDevelopment(t *testing.T) {
 	t.Parallel()
-	cfg := &config.Config{Environment: "development", GoogleMapsAPIKey: ""}
+	cfg := &config.Config{Environment: "development", PhotonBaseURL: "http://photon:2322"}
 	g := infrastructure.NewAddressGeocoder(cfg)
-	assert.IsType(t, &infrastructure.NominatimAddressGeocoder{}, g)
+	assert.IsType(t, &infrastructure.PhotonAddressGeocoder{}, g)
 }
 
-func TestNewAddressGeocoder_WithGoogleKey_UsesGoogle(t *testing.T) {
+func TestNewAddressGeocoder_UsesPrivatePhotonInProduction(t *testing.T) {
 	t.Parallel()
-	cfg := &config.Config{Environment: "development", GoogleMapsAPIKey: "test-key"}
+	cfg := &config.Config{Environment: "production", PhotonBaseURL: "http://photon:2322"}
 	g := infrastructure.NewAddressGeocoder(cfg)
-	assert.IsType(t, &infrastructure.GoogleAddressGeocoder{}, g)
+	assert.IsType(t, &infrastructure.PhotonAddressGeocoder{}, g)
 }
 
-func TestNewAddressGeocoder_NilConfig_UsesGoogleStub(t *testing.T) {
+func TestNewAddressGeocoder_NilConfig_ReturnsPhotonAdapter(t *testing.T) {
 	t.Parallel()
 	g := infrastructure.NewAddressGeocoder(nil)
-	assert.IsType(t, &infrastructure.GoogleAddressGeocoder{}, g)
-}
-
-func TestNewAddressGeocoder_ProductionWithoutKey_UsesGoogleStub(t *testing.T) {
-	t.Parallel()
-	cfg := &config.Config{Environment: "production", GoogleMapsAPIKey: ""}
-	g := infrastructure.NewAddressGeocoder(cfg)
-	assert.IsType(t, &infrastructure.GoogleAddressGeocoder{}, g)
+	assert.IsType(t, &infrastructure.PhotonAddressGeocoder{}, g)
 }

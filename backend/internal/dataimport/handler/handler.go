@@ -72,18 +72,21 @@ type vehicleImportBody struct {
 
 type carrierImportBody struct {
 	Rows []struct {
-		Name                string  `json:"name"`
-		LegalName           string  `json:"legal_name"`
-		Document            string  `json:"document"`
-		ContactName         string  `json:"contact_name"`
-		Phone               string  `json:"phone"`
-		Email               *string `json:"email"`
-		ContractedVehicles  *int    `json:"contracted_vehicles"`
-		SeatsPerVehicle     *int    `json:"seats_per_vehicle"`
-		ContractRoutesCount *int    `json:"contract_routes_count"`
-		ContractClosedValue string  `json:"contract_closed_value"`
-		Currency            *string `json:"currency"`
-		Notes               *string `json:"notes"`
+		Name                string   `json:"name"`
+		LegalName           string   `json:"legal_name"`
+		Document            string   `json:"document"`
+		ContactName         string   `json:"contact_name"`
+		Phone               string   `json:"phone"`
+		Email               *string  `json:"email"`
+		ContractedVehicles  *int     `json:"contracted_vehicles"`
+		SeatsPerVehicle     *int     `json:"seats_per_vehicle"`
+		ContractRoutesCount *int     `json:"contract_routes_count"`
+		ContractClosedValue string   `json:"contract_closed_value"`
+		Currency            *string  `json:"currency"`
+		Notes               *string  `json:"notes"`
+		BaseAddress         string   `json:"base_address"`
+		BaseLat             *float64 `json:"base_lat"`
+		BaseLng             *float64 `json:"base_lng"`
 	} `json:"rows"`
 }
 
@@ -101,7 +104,7 @@ func (h *Handler) previewCarriers(w http.ResponseWriter, r *http.Request) {
 			ContactName: row.ContactName, Phone: row.Phone, Email: row.Email,
 			ContractedVehicles: row.ContractedVehicles, SeatsPerVehicle: row.SeatsPerVehicle,
 			ContractRoutesCount: row.ContractRoutesCount, ContractClosedValue: row.ContractClosedValue,
-			Currency: row.Currency, Notes: row.Notes,
+			Currency: row.Currency, Notes: row.Notes, BaseAddress: row.BaseAddress, BaseLat: row.BaseLat, BaseLng: row.BaseLng,
 		})
 	}
 	out, err := h.carrierUC.Preview(r.Context(), application.CarrierImportInput{TenantID: tenantID, Rows: rows})
@@ -126,7 +129,7 @@ func (h *Handler) executeCarriers(w http.ResponseWriter, r *http.Request) {
 			ContactName: row.ContactName, Phone: row.Phone, Email: row.Email,
 			ContractedVehicles: row.ContractedVehicles, SeatsPerVehicle: row.SeatsPerVehicle,
 			ContractRoutesCount: row.ContractRoutesCount, ContractClosedValue: row.ContractClosedValue,
-			Currency: row.Currency, Notes: row.Notes,
+			Currency: row.Currency, Notes: row.Notes, BaseAddress: row.BaseAddress, BaseLat: row.BaseLat, BaseLng: row.BaseLng,
 		})
 	}
 	out, err := h.carrierUC.Execute(r.Context(), application.CarrierImportInput{TenantID: tenantID, Rows: rows})
@@ -144,7 +147,6 @@ func (h *Handler) executeCarriers(w http.ResponseWriter, r *http.Request) {
 		"updated_carrier_ids": uuidStrings(out.UpdatedCarrierIDs),
 	})
 }
-
 
 func (h *Handler) previewVehicles(w http.ResponseWriter, r *http.Request) {
 	tenantID := middleware.TenantIDFromContext(r.Context())
@@ -273,7 +275,7 @@ func (h *Handler) executeDrivers(w http.ResponseWriter, r *http.Request) {
 }
 
 type passengerImportBody struct {
-	Rows     []struct {
+	Rows []struct {
 		Name                    string  `json:"name"`
 		Document                *string `json:"document"`
 		EmployeeNumber          *string `json:"employee_number"`
@@ -323,7 +325,7 @@ func (h *Handler) executePassengers(w http.ResponseWriter, r *http.Request) {
 }
 
 type routeImportBody struct {
-	Rows     []struct {
+	Rows []struct {
 		RouteCode               string  `json:"route_code"`
 		RouteName               string  `json:"route_name"`
 		CarrierDocument         *string `json:"carrier_document"`

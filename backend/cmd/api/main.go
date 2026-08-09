@@ -18,6 +18,9 @@ import (
 	auditapp "github.com/FlavioVilaca/tracking/internal/audit/application"
 	audithandler "github.com/FlavioVilaca/tracking/internal/audit/handler"
 	auditinfra "github.com/FlavioVilaca/tracking/internal/audit/infrastructure"
+	carrierapp "github.com/FlavioVilaca/tracking/internal/carrier/application"
+	carrierhandler "github.com/FlavioVilaca/tracking/internal/carrier/handler"
+	carrierinfra "github.com/FlavioVilaca/tracking/internal/carrier/infrastructure"
 	dashapp "github.com/FlavioVilaca/tracking/internal/dashboard/application"
 	dashhandler "github.com/FlavioVilaca/tracking/internal/dashboard/handler"
 	dashinfra "github.com/FlavioVilaca/tracking/internal/dashboard/infrastructure"
@@ -57,6 +60,7 @@ import (
 	rexecapp "github.com/FlavioVilaca/tracking/internal/routeexecution/application"
 	rexechandler "github.com/FlavioVilaca/tracking/internal/routeexecution/handler"
 	rexecinfra "github.com/FlavioVilaca/tracking/internal/routeexecution/infrastructure"
+	optimization "github.com/FlavioVilaca/tracking/internal/routeoptimization"
 	simapp "github.com/FlavioVilaca/tracking/internal/simulation/application"
 	simhandler "github.com/FlavioVilaca/tracking/internal/simulation/handler"
 	siminfra "github.com/FlavioVilaca/tracking/internal/simulation/infrastructure"
@@ -68,9 +72,6 @@ import (
 	vehicleapp "github.com/FlavioVilaca/tracking/internal/vehicle/application"
 	vehiclehandler "github.com/FlavioVilaca/tracking/internal/vehicle/handler"
 	vehicleinfra "github.com/FlavioVilaca/tracking/internal/vehicle/infrastructure"
-	carrierapp "github.com/FlavioVilaca/tracking/internal/carrier/application"
-	carrierhandler "github.com/FlavioVilaca/tracking/internal/carrier/handler"
-	carrierinfra "github.com/FlavioVilaca/tracking/internal/carrier/infrastructure"
 )
 
 func main() {
@@ -504,6 +505,11 @@ func main() {
 	simImplementTicker := simapp.NewImplementationTicker(simImplementUC, 24*time.Hour)
 	simImplementTicker.Start(workerCtx)
 	simulationH := simhandler.New(simCreateUC, simGetUC, simListUC, simPatchUC, simPDFUC, simImplementUC, permCache)
+	// The former simulation handler is intentionally no longer mounted. Its removal
+	// from the codebase follows the contract migration, while the new engine owns API traffic.
+	_ = simulationH
+	optimizationH := optimization.NewHandler(optimization.NewRepository(pool), permCache)
+	geocodingH := optimization.NewGeocodingHandler(optimization.NewPhotonClient(cfg.PhotonBaseURL), permCache)
 
 	recRepo := recinfra.NewInsightRepository(pool)
 	recClock := recinfra.NewClock()
@@ -632,10 +638,6 @@ func main() {
 		// Routes (module 08) + pickup points (module 07)
 		r.With(platformmw.RequireTenantScope).Mount("/api/v1/routes", routesAPI)
 
-		routeGenAPI := chi.NewRouter()
-		routeGenAPI.Mount("/", routeH.ExecutionRoutes())
-		r.With(platformmw.RequireTenantScope).Mount("/api/v1/route-generation-executions", routeGenAPI)
-
 		// Passengers (module 07)
 		r.With(platformmw.RequireTenantScope).Mount("/api/v1/passengers", passengerH.PassengerRoutes())
 		r.With(platformmw.RequireTenantScope).Mount("/api/v1/pickup-points", passengerH.PickupPointSnapRoutes())
@@ -655,12 +657,8 @@ func main() {
 		r.With(platformmw.RequireTenantScope, platformmw.RequirePermission("dashboard.read", permCache)).
 			Mount("/api/v1/dashboard", dashboardH.Routes())
 
-		simulationsAPI := chi.NewRouter()
-		simulationsAPI.Mount("/", simulationH.Routes())
-		internalSimulationsAPI := chi.NewRouter()
-		internalSimulationsAPI.Mount("/", simulationH.InternalRoutes())
-		r.With(platformmw.RequireTenantScope).Mount("/api/v1/simulations", simulationsAPI)
-		r.With(platformmw.RequireTenantScope).Mount("/api/v1/internal/simulations", internalSimulationsAPI)
+		r.With(platformmw.RequireTenantScope).Mount("/api/v1/route-optimization-studies", optimizationH.Routes())
+		r.With(platformmw.RequireTenantScope).Mount("/api/v1/geocoding", geocodingH.Routes())
 
 		recommendationsAPI := chi.NewRouter()
 		recommendationsAPI.Mount("/", recommendationH.Routes())

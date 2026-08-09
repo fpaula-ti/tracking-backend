@@ -20,7 +20,7 @@ const pgUniqueViolation = "23505"
 const carrierSelectColumns = `
 	id, tenant_id, name, legal_name, document, contact_name, phone, email,
 	contracted_vehicles, seats_per_vehicle, contract_routes_count, contract_closed_value,
-	currency, notes, status, created_at, updated_at`
+	currency, notes, base_address, base_lat, base_lng, status, created_at, updated_at`
 
 // RepositoryPostgres implements domain.Repository.
 type RepositoryPostgres struct {
@@ -43,15 +43,15 @@ func (r *RepositoryPostgres) Create(ctx context.Context, c *domain.Carrier) erro
 		INSERT INTO carriers (
 			id, tenant_id, name, legal_name, document, contact_name, phone, email,
 			contracted_vehicles, seats_per_vehicle, contract_routes_count,
-			contract_closed_value, currency, notes, status
+			contract_closed_value, currency, notes, base_address, base_lat, base_lng, status
 		) VALUES (
-			$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15
+			$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18
 		)
 		RETURNING created_at, updated_at`
 	err := r.db.QueryRow(ctx, q,
 		c.ID, c.TenantID, c.Name, c.LegalName, c.Document, c.ContactName, c.Phone, c.Email,
 		c.ContractedVehicles, c.SeatsPerVehicle, c.ContractRoutesCount,
-		c.ContractClosedValue, c.Currency, c.Notes, string(c.Status),
+		c.ContractClosedValue, c.Currency, c.Notes, c.BaseAddress, c.BaseLat, c.BaseLng, string(c.Status),
 	).Scan(&c.CreatedAt, &c.UpdatedAt)
 	if err != nil {
 		if isUniqueViolation(err) {
@@ -147,13 +147,16 @@ func (r *RepositoryPostgres) Update(ctx context.Context, c *domain.Carrier) erro
 			contract_closed_value = $12,
 			currency = $13,
 			notes = $14,
+			base_address = $15,
+			base_lat = $16,
+			base_lng = $17,
 			updated_at = now()
 		WHERE tenant_id = $1 AND id = $2
 		RETURNING updated_at`
 	err := r.db.QueryRow(ctx, q,
 		c.TenantID, c.ID, c.Name, c.LegalName, c.Document, c.ContactName, c.Phone, c.Email,
 		c.ContractedVehicles, c.SeatsPerVehicle, c.ContractRoutesCount,
-		c.ContractClosedValue, c.Currency, c.Notes,
+		c.ContractClosedValue, c.Currency, c.Notes, c.BaseAddress, c.BaseLat, c.BaseLng,
 	).Scan(&c.UpdatedAt)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -190,7 +193,7 @@ func scanCarrierRow(row rowScanner) (*domain.Carrier, error) {
 	if err := row.Scan(
 		&c.ID, &c.TenantID, &c.Name, &c.LegalName, &c.Document, &c.ContactName, &c.Phone, &c.Email,
 		&c.ContractedVehicles, &c.SeatsPerVehicle, &c.ContractRoutesCount, &c.ContractClosedValue,
-		&c.Currency, &c.Notes, &status, &c.CreatedAt, &c.UpdatedAt,
+		&c.Currency, &c.Notes, &c.BaseAddress, &c.BaseLat, &c.BaseLng, &status, &c.CreatedAt, &c.UpdatedAt,
 	); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, &domain.CarrierNotFoundError{}

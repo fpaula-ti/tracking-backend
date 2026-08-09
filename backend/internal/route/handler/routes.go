@@ -25,7 +25,6 @@ func (h *RouteHandler) Routes() http.Handler {
 	r.With(pRead).Get("/", h.list)
 	r.With(pCreate).Post("/", h.create)
 
-	r.With(pGenerate).Post("/generate", h.generateRoutes)
 	r.With(pGenerate).Post("/{id}/assign-passengers", h.assignPassengers)
 	r.With(pApproveProposal).Post("/bulk-approve-proposals", h.bulkApproveRouteProposals)
 	r.With(pRejectProposal).Post("/bulk-reject-proposals", h.bulkRejectRouteProposals)

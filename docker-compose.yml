@@ -65,6 +65,40 @@ services:
       retries: 12
       start_period: 15s
 
+  # VROOM é um solver privado: utiliza somente o OSRM da rede Docker.
+  # A porta é limitada a loopback para permitir API Go executada no host em desenvolvimento.
+  vroom:
+    build:
+      context: ./infra/vroom
+    ports: ["127.0.0.1:3001:3000"]
+    depends_on:
+      osrm:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl --fail --silent http://localhost:3000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  # Photon precisa de JAR e índice privados em infra/photon (ambos ignorados pelo Git).
+  # O profile evita baixar/manter um índice grande durante o desenvolvimento normal.
+  photon:
+    profiles: [geocoding]
+    image: eclipse-temurin:21-jre
+    working_dir: /opt/photon
+    command: ["java", "-jar", "/opt/photon/runtime/photon.jar", "serve", "-data-dir", "/opt/photon/data"]
+    ports: ["127.0.0.1:2322:2322"]
+    volumes:
+      - ./infra/photon/runtime:/opt/photon/runtime:ro
+      - ./infra/photon/data:/opt/photon/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- 'http://127.0.0.1:2322/api?q=Manaus&limit=1' >/dev/null 2>&1"]
+      interval: 15s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
   # Observabilidade local (profile opcional): docker compose --profile observability up -d
   loki:
     profiles: [observability]

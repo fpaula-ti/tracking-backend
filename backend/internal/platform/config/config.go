@@ -40,10 +40,12 @@ type Config struct {
 	AWSEndpointURL string // optional — LocalStack (e.g. http://localhost:4566)
 
 	// External services
-	OSRMBaseURL       string // routing engine (module 08)
-	OSRMTimeoutSec    int
-	OSRMMaxRetries    int
-	GoogleMapsAPIKey  string // Geocoding API (module 07 pickup address)
+	OSRMBaseURL      string // routing engine (module 08)
+	OSRMTimeoutSec   int
+	OSRMMaxRetries   int
+	GoogleMapsAPIKey string // Geocoding API (module 07 pickup address)
+	VROOMBaseURL     string // private VROOM HTTP wrapper (route optimization)
+	PhotonBaseURL    string // private Photon geocoder
 
 	// HTTP security — docs/10-seguranca.md §8.3
 	// AllowedOrigins is an explicit allowlist for CORS; never "*" in production.
@@ -55,8 +57,8 @@ type Config struct {
 
 	// OpenTelemetry traces (optional — empty endpoint disables export)
 	OTELExporterOTLPEndpoint string
-	OTELServiceName            string
-	OTELTracesSamplerArg       float64
+	OTELServiceName          string
+	OTELTracesSamplerArg     float64
 }
 
 type JWTSigningKeys struct {
@@ -75,7 +77,7 @@ func Load() *Config {
 		TelemetryMinPointIntervalMs: parseTelemetryMinPointIntervalMs(),
 		TelemetryRetentionMonths:    parseTelemetryRetentionMonths(),
 		MonitoringStaleGPSSeconds:   parseMonitoringStaleGPSSecs(),
-		MonitoringStreamIntervalSec:   parseMonitoringStreamIntervalSec(),
+		MonitoringStreamIntervalSec: parseMonitoringStreamIntervalSec(),
 		JWTSigningKeys:              mustJWTSigningKeys(env),
 		AWSRegion:                   getEnv("AWS_REGION", "us-east-1"),
 		AWSEndpointURL:              trimTrailingInlineComment(getEnv("AWS_ENDPOINT_URL", "")),
@@ -83,6 +85,8 @@ func Load() *Config {
 		OSRMTimeoutSec:              parseOSRMTimeoutSec(),
 		OSRMMaxRetries:              parseOSRMMaxRetries(),
 		GoogleMapsAPIKey:            getEnv("GOOGLE_MAPS_API_KEY", ""),
+		VROOMBaseURL:                defaultPrivateServiceURL(env, "VROOM_BASE_URL", "http://localhost:3001"),
+		PhotonBaseURL:               defaultPrivateServiceURL(env, "PHOTON_BASE_URL", "http://localhost:2322"),
 		AllowedOrigins:              parseAllowedOrigins(env),
 		LogLevel:                    getEnv("LOG_LEVEL", "info"),
 		LogSampleRate:               parseLogSampleRate(),
@@ -213,6 +217,16 @@ func defaultOSRMBaseURL(env string) string {
 	return "http://router.project-osrm.org"
 }
 
+func defaultPrivateServiceURL(env, key, developmentDefault string) string {
+	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+		return strings.TrimRight(v, "/")
+	}
+	if strings.EqualFold(env, "development") {
+		return developmentDefault
+	}
+	return ""
+}
+
 func parseOSRMTimeoutSec() int {
 	raw := strings.TrimSpace(getEnv("OSRM_TIMEOUT_SEC", "30"))
 	v, err := strconv.Atoi(raw)
@@ -267,7 +281,9 @@ func getEnv(key, fallback string) string {
 
 // trimTrailingInlineComment removes a trailing " # ..." suffix.
 // os.Getenv does not parse shell/.env comments; copying .env.example lines such as
-//   DYNAMODB_ENDPOINT=http://localhost:8000   # note
+//
+//	DYNAMODB_ENDPOINT=http://localhost:8000   # note
+//
 // leaves the comment inside the value and breaks AWS SDK URL parsing.
 func trimTrailingInlineComment(v string) string {
 	v = strings.TrimSpace(v)
