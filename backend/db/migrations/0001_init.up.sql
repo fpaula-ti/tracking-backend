@@ -544,35 +544,6 @@ CREATE TABLE public.route_executions (
 
 
 --
--- Name: route_generation_execution_routes; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.route_generation_execution_routes (
-    execution_id uuid NOT NULL,
-    route_id uuid NOT NULL,
-    link_status character varying(20) DEFAULT 'pending'::character varying NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT route_generation_execution_routes_link_status_check CHECK (((link_status)::text = ANY ((ARRAY['pending'::character varying, 'approved'::character varying, 'rejected'::character varying])::text[])))
-);
-
-
---
--- Name: route_generation_executions; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.route_generation_executions (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    tenant_id uuid NOT NULL,
-    created_by uuid NOT NULL,
-    status character varying(20) DEFAULT 'pending'::character varying NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT route_generation_executions_status_check CHECK (((status)::text = ANY ((ARRAY['pending'::character varying, 'closed'::character varying])::text[])))
-);
-
-
---
 -- Name: route_internal_code_counters; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -590,74 +561,6 @@ CREATE TABLE public.route_internal_code_counters (
 --
 
 COMMENT ON TABLE public.route_internal_code_counters IS 'Contador sequencial de internal_code por (tenant_id, carrier_id). Serviço GenerateInternalCode faz UPSERT ... RETURNING next_seq e incrementa.';
-
-
---
--- Name: route_simulation_input_snapshots; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.route_simulation_input_snapshots (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    tenant_id uuid NOT NULL,
-    simulation_id uuid NOT NULL,
-    entity_type character varying(40) NOT NULL,
-    entity_id uuid NOT NULL,
-    captured_entity_updated_at timestamp with time zone NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT route_simulation_input_snapshots_entity_type_check CHECK (((entity_type)::text = ANY ((ARRAY['route'::character varying, 'passenger'::character varying, 'vehicle'::character varying, 'pickup_point'::character varying])::text[])))
-);
-
-
---
--- Name: route_simulation_results; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.route_simulation_results (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    tenant_id uuid NOT NULL,
-    simulation_id uuid NOT NULL,
-    km_before numeric(12,3),
-    km_after numeric(12,3),
-    delta_km numeric(12,3),
-    confidence_floor_km numeric(12,3),
-    confidence_ceiling_km numeric(12,3),
-    proposed_routes jsonb NOT NULL,
-    map_comparative_data jsonb,
-    disclaimers jsonb DEFAULT '[]'::jsonb NOT NULL,
-    proposal_pdf_internal_s3_key character varying(500),
-    proposal_pdf_factory_s3_key character varying(500),
-    created_at timestamp with time zone DEFAULT now() NOT NULL
-);
-
-
---
--- Name: route_simulations; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.route_simulations (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    tenant_id uuid NOT NULL,
-    name character varying(200) NOT NULL,
-    description text,
-    simulation_type character varying(30) NOT NULL,
-    input_route_ids uuid[] NOT NULL,
-    parameters jsonb DEFAULT '{}'::jsonb NOT NULL,
-    status character varying(40) DEFAULT 'generated'::character varying NOT NULL,
-    algorithm_version character varying(30) NOT NULL,
-    created_by uuid NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    scheduled_implement_on date,
-    implemented_at timestamp with time zone,
-    implemented_by uuid,
-    notifications_sent_at timestamp with time zone,
-    rejection_reason text,
-    discard_reason text,
-    factory_approval_notes text,
-    CONSTRAINT ck_route_simulations_input_routes_non_empty CHECK ((cardinality(input_route_ids) >= 1)),
-    CONSTRAINT route_simulations_simulation_type_check CHECK (((simulation_type)::text = ANY ((ARRAY['reorganization'::character varying, 'merge'::character varying, 'split'::character varying, 'vehicle_change'::character varying])::text[]))),
-    CONSTRAINT route_simulations_status_check CHECK (((status)::text = ANY ((ARRAY['generated'::character varying, 'proposed'::character varying, 'pending_factory_approval'::character varying, 'approved'::character varying, 'scheduled'::character varying, 'implemented'::character varying, 'rejected'::character varying, 'discarded'::character varying])::text[])))
-);
 
 
 --
@@ -1109,51 +1012,11 @@ ALTER TABLE ONLY public.route_executions
 
 
 --
--- Name: route_generation_execution_routes route_generation_execution_routes_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.route_generation_execution_routes
-    ADD CONSTRAINT route_generation_execution_routes_pkey PRIMARY KEY (execution_id, route_id);
-
-
---
--- Name: route_generation_executions route_generation_executions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.route_generation_executions
-    ADD CONSTRAINT route_generation_executions_pkey PRIMARY KEY (id);
-
-
---
 -- Name: route_internal_code_counters route_internal_code_counters_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.route_internal_code_counters
     ADD CONSTRAINT route_internal_code_counters_pkey PRIMARY KEY (tenant_id, carrier_id);
-
-
---
--- Name: route_simulation_input_snapshots route_simulation_input_snapshots_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.route_simulation_input_snapshots
-    ADD CONSTRAINT route_simulation_input_snapshots_pkey PRIMARY KEY (id);
-
-
---
--- Name: route_simulation_results route_simulation_results_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.route_simulation_results
-    ADD CONSTRAINT route_simulation_results_pkey PRIMARY KEY (id);
-
-
---
--- Name: route_simulations route_simulations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.route_simulations
-    ADD CONSTRAINT route_simulations_pkey PRIMARY KEY (id);
 
 
 --
@@ -1346,22 +1209,6 @@ ALTER TABLE ONLY public.role_permissions
 
 ALTER TABLE ONLY public.roles
     ADD CONSTRAINT uq_roles_name UNIQUE (name);
-
-
---
--- Name: route_simulation_input_snapshots uq_route_simulation_input_snapshots_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.route_simulation_input_snapshots
-    ADD CONSTRAINT uq_route_simulation_input_snapshots_key UNIQUE (simulation_id, entity_type, entity_id);
-
-
---
--- Name: route_simulation_results uq_route_simulation_results_simulation; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.route_simulation_results
-    ADD CONSTRAINT uq_route_simulation_results_simulation UNIQUE (simulation_id);
 
 
 --
@@ -1795,48 +1642,6 @@ CREATE INDEX idx_route_executions_status ON public.route_executions USING btree 
 --
 
 CREATE INDEX idx_route_executions_tenant_date ON public.route_executions USING btree (tenant_id, operational_date);
-
-
---
--- Name: idx_route_gen_exec_routes_route; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_route_gen_exec_routes_route ON public.route_generation_execution_routes USING btree (route_id);
-
-
---
--- Name: idx_route_gen_exec_tenant_created; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_route_gen_exec_tenant_created ON public.route_generation_executions USING btree (tenant_id, created_at DESC);
-
-
---
--- Name: idx_route_gen_exec_tenant_status; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_route_gen_exec_tenant_status ON public.route_generation_executions USING btree (tenant_id, status);
-
-
---
--- Name: idx_route_simulation_input_snapshots_simulation; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_route_simulation_input_snapshots_simulation ON public.route_simulation_input_snapshots USING btree (simulation_id);
-
-
---
--- Name: idx_route_simulation_results_tenant; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_route_simulation_results_tenant ON public.route_simulation_results USING btree (tenant_id);
-
-
---
--- Name: idx_route_simulations_tenant_status; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_route_simulations_tenant_status ON public.route_simulations USING btree (tenant_id, status, scheduled_implement_on);
 
 
 CREATE INDEX idx_routes_tenant_carrier ON public.routes USING btree (tenant_id, carrier_id);
@@ -2425,38 +2230,6 @@ ALTER TABLE ONLY public.route_executions
 
 
 --
--- Name: route_generation_execution_routes route_generation_execution_routes_execution_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.route_generation_execution_routes
-    ADD CONSTRAINT route_generation_execution_routes_execution_id_fkey FOREIGN KEY (execution_id) REFERENCES public.route_generation_executions(id) ON DELETE CASCADE;
-
-
---
--- Name: route_generation_execution_routes route_generation_execution_routes_route_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.route_generation_execution_routes
-    ADD CONSTRAINT route_generation_execution_routes_route_id_fkey FOREIGN KEY (route_id) REFERENCES public.routes(id) ON DELETE CASCADE;
-
-
---
--- Name: route_generation_executions route_generation_executions_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.route_generation_executions
-    ADD CONSTRAINT route_generation_executions_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
-
-
---
--- Name: route_generation_executions route_generation_executions_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.route_generation_executions
-    ADD CONSTRAINT route_generation_executions_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
-
-
---
 -- Name: route_internal_code_counters route_internal_code_counters_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2469,62 +2242,6 @@ ALTER TABLE ONLY public.route_internal_code_counters
 
 ALTER TABLE ONLY public.route_internal_code_counters
     ADD CONSTRAINT route_internal_code_counters_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
-
-
---
--- Name: route_simulation_input_snapshots route_simulation_input_snapshots_simulation_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.route_simulation_input_snapshots
-    ADD CONSTRAINT route_simulation_input_snapshots_simulation_id_fkey FOREIGN KEY (simulation_id) REFERENCES public.route_simulations(id) ON DELETE CASCADE;
-
-
---
--- Name: route_simulation_input_snapshots route_simulation_input_snapshots_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.route_simulation_input_snapshots
-    ADD CONSTRAINT route_simulation_input_snapshots_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
-
-
---
--- Name: route_simulation_results route_simulation_results_simulation_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.route_simulation_results
-    ADD CONSTRAINT route_simulation_results_simulation_id_fkey FOREIGN KEY (simulation_id) REFERENCES public.route_simulations(id) ON DELETE CASCADE;
-
-
---
--- Name: route_simulation_results route_simulation_results_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.route_simulation_results
-    ADD CONSTRAINT route_simulation_results_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
-
-
---
--- Name: route_simulations route_simulations_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.route_simulations
-    ADD CONSTRAINT route_simulations_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
-
-
---
--- Name: route_simulations route_simulations_implemented_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.route_simulations
-    ADD CONSTRAINT route_simulations_implemented_by_fkey FOREIGN KEY (implemented_by) REFERENCES public.users(id);
-
-
---
--- Name: route_simulations route_simulations_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.route_simulations
-    ADD CONSTRAINT route_simulations_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id);
 
 
 ALTER TABLE ONLY public.routes
@@ -8265,7 +7982,6 @@ INSERT INTO public.permissions (id, code, description) VALUES ('57e9abb0-2690-40
 INSERT INTO public.permissions (id, code, description) VALUES ('dd5e959b-76e9-4643-99f5-8319250c74de', 'route.read', 'Ver rotas');
 INSERT INTO public.permissions (id, code, description) VALUES ('0031518c-5da9-4614-8a62-75d5e4a8c273', 'route.update', 'Editar rotas');
 INSERT INTO public.permissions (id, code, description) VALUES ('cac181fe-68ba-4826-88d3-7c9f72ba6cc9', 'route.deactivate', 'Desativar rotas');
-INSERT INTO public.permissions (id, code, description) VALUES ('9752d1af-48c1-4a20-97df-beb0ea7e5035', 'simulation.request', 'Solicitar simulação');
 INSERT INTO public.permissions (id, code, description) VALUES ('e8be1dd0-e481-4623-ae03-32a61788e65e', 'recommendation.read', 'Ver recomendações/insights');
 INSERT INTO public.permissions (id, code, description) VALUES ('b43dfeac-1985-4a6c-a80d-7b341ce3fdc0', 'monitoring.read', 'Ver monitoramento');
 INSERT INTO public.permissions (id, code, description) VALUES ('49bef491-d174-4e3e-9d3f-f44031695248', 'dashboard.read', 'Ver dashboard');
@@ -8280,9 +7996,6 @@ INSERT INTO public.permissions (id, code, description) VALUES ('c87ff371-9d24-47
 INSERT INTO public.permissions (id, code, description) VALUES ('3f90e072-b362-4a32-968e-fef0ef56cbcf', 'passenger.manage', 'Gerir ativação, reordenar pontos e estado de pontos de coleta');
 INSERT INTO public.permissions (id, code, description) VALUES ('267379c7-50e2-492d-b97a-357e26302245', 'tenant.create', 'Criar tenant (apenas plataforma)');
 INSERT INTO public.permissions (id, code, description) VALUES ('d5bfe441-612f-434d-b465-77f96fb93d24', 'tenant.manage', 'Editar tenant e configurações');
-INSERT INTO public.permissions (id, code, description) VALUES ('7c1d5fac-7cff-46eb-badb-95ae9276789a', 'route.generate', 'Disparar motor de geração/encaixe de rotas e regenerar propostas');
-INSERT INTO public.permissions (id, code, description) VALUES ('e0ff6bc6-e9fb-41c6-a806-b6e9bf3a37a4', 'route.approve_proposal', 'Aprovar rota em estado de proposta (Proposta de Rota → operacional)');
-INSERT INTO public.permissions (id, code, description) VALUES ('1f6e30f0-4675-4f9a-91d5-222e5697c1d1', 'route.reject_proposal', 'Rejeitar rota em estado de proposta (sem persistência de motivo)');
 INSERT INTO public.permissions (id, code, description) VALUES ('5ae5c841-a842-4909-9f21-bae630949dc4', 'route.reorder_stops', 'Reordenar paradas na rota (motor 6.2)');
 INSERT INTO public.permissions (id, code, description) VALUES ('4023f8ea-3161-4412-9ae0-661f5d489dfe', 'passenger.bag.read', 'Listar e filtrar colaboradores sem rota (bolsa)');
 INSERT INTO public.permissions (id, code, description) VALUES ('a42278be-2352-4956-b4f8-7ef1ca231830', 'passenger.move_route', 'Mover colaborador entre rotas / da bolsa para rota');
@@ -8333,7 +8046,6 @@ INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('fc9217
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('0ff4d946-faa3-453c-99fe-21ec0f114b11', 'd46d125b-d39e-4d6a-a796-d08780be86d3', 'dd5e959b-76e9-4643-99f5-8319250c74de');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('d348bdd2-6366-4aa2-a0dd-087092e2ecb4', 'd46d125b-d39e-4d6a-a796-d08780be86d3', '0031518c-5da9-4614-8a62-75d5e4a8c273');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('51724827-1789-41fe-9649-5ae5ecff9d42', 'd46d125b-d39e-4d6a-a796-d08780be86d3', 'cac181fe-68ba-4826-88d3-7c9f72ba6cc9');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('1e7d5adb-a5b7-401f-b2e7-38e8c48483f1', 'd46d125b-d39e-4d6a-a796-d08780be86d3', '9752d1af-48c1-4a20-97df-beb0ea7e5035');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('2e3ea82b-be0b-40a6-8e87-89b84a6ca1bb', 'd46d125b-d39e-4d6a-a796-d08780be86d3', 'e8be1dd0-e481-4623-ae03-32a61788e65e');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('f2944280-efaa-4fc9-99b2-4233c7257cad', 'd46d125b-d39e-4d6a-a796-d08780be86d3', 'b43dfeac-1985-4a6c-a80d-7b341ce3fdc0');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('34885575-2c8c-4be4-8db1-5e449f6e36dd', 'd46d125b-d39e-4d6a-a796-d08780be86d3', '49bef491-d174-4e3e-9d3f-f44031695248');
@@ -8353,7 +8065,6 @@ INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('b52bc3
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('e688bbab-0fea-49e7-a790-b3e4c39a7f7a', '47b45781-7815-4a1a-9ed6-f69dd5a958b7', 'dd5e959b-76e9-4643-99f5-8319250c74de');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('dc63a01a-93bc-4217-a82f-2c10c888c4ca', '47b45781-7815-4a1a-9ed6-f69dd5a958b7', '0031518c-5da9-4614-8a62-75d5e4a8c273');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('124c8fd3-3c53-454e-a5a1-7b2bab1efb0b', '47b45781-7815-4a1a-9ed6-f69dd5a958b7', 'cac181fe-68ba-4826-88d3-7c9f72ba6cc9');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('043fc5e1-4b8e-4a0a-b517-912211cf8663', '47b45781-7815-4a1a-9ed6-f69dd5a958b7', '9752d1af-48c1-4a20-97df-beb0ea7e5035');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('2abcaf7a-fc3b-45df-b30a-d1234acba481', '47b45781-7815-4a1a-9ed6-f69dd5a958b7', 'e8be1dd0-e481-4623-ae03-32a61788e65e');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('265c4017-cece-4b7e-88cf-257e8272ad5d', '47b45781-7815-4a1a-9ed6-f69dd5a958b7', 'b43dfeac-1985-4a6c-a80d-7b341ce3fdc0');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('a8cd5bce-f697-41aa-b524-852a4db26b06', '47b45781-7815-4a1a-9ed6-f69dd5a958b7', '49bef491-d174-4e3e-9d3f-f44031695248');
@@ -8397,15 +8108,9 @@ INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('5cb2cb
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('5a36b291-82b3-422f-adc5-30b5799110d0', '2fa5d3b6-d36b-4d76-97bd-318dfabc9b3e', '267379c7-50e2-492d-b97a-357e26302245');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('548741ec-598e-4f05-bbf7-9e0f16d5a3f7', '2fa5d3b6-d36b-4d76-97bd-318dfabc9b3e', 'd5bfe441-612f-434d-b465-77f96fb93d24');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('ae5b2066-4bf5-4d54-b7b4-05ac437f9af8', 'd46d125b-d39e-4d6a-a796-d08780be86d3', 'd5bfe441-612f-434d-b465-77f96fb93d24');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('69149994-ad63-4cd8-b483-b760cf46bd69', '47b45781-7815-4a1a-9ed6-f69dd5a958b7', '7c1d5fac-7cff-46eb-badb-95ae9276789a');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('050f88e0-765a-4e35-9646-e62071e72a62', '47b45781-7815-4a1a-9ed6-f69dd5a958b7', 'e0ff6bc6-e9fb-41c6-a806-b6e9bf3a37a4');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('1a465bfb-d0cc-4e86-a09f-6f25f1373115', '47b45781-7815-4a1a-9ed6-f69dd5a958b7', '1f6e30f0-4675-4f9a-91d5-222e5697c1d1');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('3bf6d28a-ae5e-4d67-a162-13c2440afcdd', '47b45781-7815-4a1a-9ed6-f69dd5a958b7', '5ae5c841-a842-4909-9f21-bae630949dc4');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('3a2b4aa2-67a8-4937-995f-eea31e72f95d', '47b45781-7815-4a1a-9ed6-f69dd5a958b7', '4023f8ea-3161-4412-9ae0-661f5d489dfe');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('da6e1c5f-19c9-4a20-be0b-71e00f173d88', '47b45781-7815-4a1a-9ed6-f69dd5a958b7', 'a42278be-2352-4956-b4f8-7ef1ca231830');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('49b944e6-2222-4e59-b0ba-690ac6d4e5ee', 'd46d125b-d39e-4d6a-a796-d08780be86d3', '7c1d5fac-7cff-46eb-badb-95ae9276789a');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('d3bf0eec-2140-4357-85a9-8b2619333c14', 'd46d125b-d39e-4d6a-a796-d08780be86d3', 'e0ff6bc6-e9fb-41c6-a806-b6e9bf3a37a4');
-INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('faa57a15-e75c-4ebd-90cd-2d0f6cd4d58b', 'd46d125b-d39e-4d6a-a796-d08780be86d3', '1f6e30f0-4675-4f9a-91d5-222e5697c1d1');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('e40df9d7-b346-45b8-9f18-a076c4b9ef1a', 'd46d125b-d39e-4d6a-a796-d08780be86d3', '5ae5c841-a842-4909-9f21-bae630949dc4');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('da25eb1d-3c2c-43e6-84f6-d25acf87f08d', 'd46d125b-d39e-4d6a-a796-d08780be86d3', '4023f8ea-3161-4412-9ae0-661f5d489dfe');
 INSERT INTO public.role_permissions (id, role_id, permission_id) VALUES ('e2733698-8440-47f4-a5d7-123cf5958309', 'd46d125b-d39e-4d6a-a796-d08780be86d3', 'a42278be-2352-4956-b4f8-7ef1ca231830');

@@ -61,9 +61,6 @@ import (
 	rexechandler "github.com/FlavioVilaca/tracking/internal/routeexecution/handler"
 	rexecinfra "github.com/FlavioVilaca/tracking/internal/routeexecution/infrastructure"
 	optimization "github.com/FlavioVilaca/tracking/internal/routeoptimization"
-	simapp "github.com/FlavioVilaca/tracking/internal/simulation/application"
-	simhandler "github.com/FlavioVilaca/tracking/internal/simulation/handler"
-	siminfra "github.com/FlavioVilaca/tracking/internal/simulation/infrastructure"
 	telemetryapp "github.com/FlavioVilaca/tracking/internal/telemetry/application"
 	telemetryhandler "github.com/FlavioVilaca/tracking/internal/telemetry/handler"
 	telemetryinfra "github.com/FlavioVilaca/tracking/internal/telemetry/infrastructure"
@@ -265,24 +262,6 @@ func main() {
 	addressGeocoder := passengerinfra.NewAddressGeocoder(cfg)
 	geocodePickupUC := passengerapp.NewGeocodePickupAddressUseCase(addressGeocoder)
 
-	routeGenStore := routeinfra.NewRouteGenerationStore(pool)
-	osrmTable := routeinfra.NewOSRMTableClient(cfg.OSRMBaseURL, osrmHTTP)
-	routeGenEngine := routeinfra.NewRouteMotorEngine(osrmTable)
-	routeContractMotor := routeinfra.NewContractMotorReader(pool)
-	routeMotorReader := routeinfra.NewRouteMotorReader(pool)
-	routePropBinder := routeinfra.NewProposalPassengerBinder(pool)
-	generateRoutesUC := routeapp.NewGenerateRoutesUseCase(
-		routeRepo, routeGenStore, routeGenEngine, routePassengerReader, routeTenantDestReader,
-		routeCarrierReader, routeVehicleReader, routeDriverReader, routeContractMotor, routeMotorReader, routePropBinder,
-	)
-	assignPassengersUC := routeapp.NewAssignPassengersUseCase(
-		routeRepo, routePassengerReader, routeVehicleReader, routePropBinder,
-	)
-	listExecUC := routeapp.NewListRouteGenerationExecutionsUseCase(routeGenStore)
-	getExecUC := routeapp.NewGetRouteGenerationExecutionUseCase(routeGenStore, routeRepo)
-	approveProposalUC := routeapp.NewApproveRouteProposalUseCase(routeRepo, routeGenStore)
-	rejectProposalUC := routeapp.NewRejectRouteProposalUseCase(routeRepo, routeGenStore)
-	bulkProposalsUC := routeapp.NewBulkRouteProposalsUseCase(approveProposalUC, rejectProposalUC)
 	pickupReorderBridge := &routeadapter.PickupReorderBridge{Inner: reorderPickupsUC}
 	reorderRouteStopsUC := routeapp.NewReorderRouteStopsUseCase(routeRepo, pickupReorderBridge)
 
@@ -295,13 +274,6 @@ func main() {
 		calcGeomUC,
 		approveDurUC,
 		publishRouteUC,
-		generateRoutesUC,
-		assignPassengersUC,
-		listExecUC,
-		getExecUC,
-		approveProposalUC,
-		rejectProposalUC,
-		bulkProposalsUC,
 		reorderRouteStopsUC,
 		permCache,
 	)
@@ -484,30 +456,6 @@ func main() {
 		dashapp.NewListPotentialSavingsSourcesUseCase(dashRepo),
 	)
 
-	simRepo := siminfra.NewSimulationRepository(pool)
-	simRouteReader := siminfra.NewRouteReader(pool)
-	simPassengerReader := siminfra.NewPassengerReader(pool)
-	simVehicleReader := siminfra.NewVehicleReader(pool)
-	simStaleDetector := siminfra.NewStaleDataDetector(pool)
-	simRouting := siminfra.NewRoutingEngineAdapter(routingEngine)
-	simPDFRenderer := siminfra.NewProposalPDFRenderer()
-	simObjectStorage := siminfra.NewMemoryObjectStorage()
-	simGenerateUC := simapp.NewGenerateSimulationUseCase(simRepo, simRouteReader, simPassengerReader, simRouting)
-	simGenRunner := simapp.NewInProcessGenerationRunner(simGenerateUC)
-	simJobPublisher := siminfra.NewJobPublisherAdapter(simGenRunner)
-	simCreateUC := simapp.NewCreateSimulationUseCase(simRepo, simRouteReader, simPassengerReader, simVehicleReader, simJobPublisher, auditSvc)
-	simGetUC := simapp.NewGetSimulationUseCase(simRepo, simStaleDetector)
-	simListUC := simapp.NewListSimulationsUseCase(simRepo)
-	simPatchUC := simapp.NewPatchSimulationUseCase(simRepo, auditSvc)
-	simPDFUC := simapp.NewGenerateProposalPDFUseCase(simRepo, simPDFRenderer, simObjectStorage)
-	simPushAdapter := siminfra.NewPushDispatcherAdapter(pool, pushDispatcher)
-	simImplementUC := simapp.NewImplementDueSimulationsUseCase(simRepo, siminfra.ProductionApplierStub{}, simPushAdapter, auditSvc)
-	simImplementTicker := simapp.NewImplementationTicker(simImplementUC, 24*time.Hour)
-	simImplementTicker.Start(workerCtx)
-	simulationH := simhandler.New(simCreateUC, simGetUC, simListUC, simPatchUC, simPDFUC, simImplementUC, permCache)
-	// The former simulation handler is intentionally no longer mounted. Its removal
-	// from the codebase follows the contract migration, while the new engine owns API traffic.
-	_ = simulationH
 	optimizationH := optimization.NewHandler(optimization.NewRepository(pool), permCache)
 	geocodingH := optimization.NewGeocodingHandler(optimization.NewPhotonClient(cfg.PhotonBaseURL), permCache)
 
@@ -658,7 +606,7 @@ func main() {
 			Mount("/api/v1/dashboard", dashboardH.Routes())
 
 		r.With(platformmw.RequireTenantScope).Mount("/api/v1/route-optimization-studies", optimizationH.Routes())
-		r.With(platformmw.RequireTenantScope).Mount("/api/v1/geocoding", geocodingH.Routes())
+		r.With(platformmw.RequireTenantScope).Mount("/api/v1/geocoding", geocodingH.GeocodingRoutes())
 
 		recommendationsAPI := chi.NewRouter()
 		recommendationsAPI.Mount("/", recommendationH.Routes())

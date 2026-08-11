@@ -150,23 +150,6 @@ func TestRepository_HasActiveExecutions(t *testing.T) {
 	require.True(t, ok)
 }
 
-func TestRepository_GetLatestRouteVehicleDriverDeadline(t *testing.T) {
-	ctx := context.Background()
-	repo := newRepo(t)
-	tenantID := testfixtures.SeedTenant(t, sharedPool, "Latest", testfixtures.FreshTenantCNPJ())
-
-	_, _, _, err := repo.GetLatestRouteVehicleDriverDeadline(ctx, tenantID)
-	var ntr *domain.NoTemplateRouteError
-	require.ErrorAs(t, err, &ntr)
-
-	rt := seedRoute(t, repo, tenantID)
-	vid, did, deadline, err := repo.GetLatestRouteVehicleDriverDeadline(ctx, tenantID)
-	require.NoError(t, err)
-	require.Equal(t, rt.VehicleID, vid)
-	require.Equal(t, rt.DriverID, did)
-	require.Equal(t, "08:30", deadline)
-}
-
 func TestRepository_SetOperationalStatus_NotFound(t *testing.T) {
 	ctx := context.Background()
 	repo := newRepo(t)
@@ -192,47 +175,6 @@ func TestRepository_NextInternalCodeSequence_PerCarrier(t *testing.T) {
 	require.Equal(t, 1, s1)
 	require.Equal(t, 2, s2)
 	require.Equal(t, 1, s3)
-}
-
-func TestContractMotorReader_GetCarrierMotorInfo(t *testing.T) {
-	ctx := context.Background()
-	reader := infrastructure.NewContractMotorReader(sharedPool)
-	tenantID := testfixtures.SeedTenant(t, sharedPool, "MotorC", testfixtures.FreshTenantCNPJ())
-	carrierID := testfixtures.SeedCarrier(t, sharedPool, tenantID, "Motor Carrier", "")
-
-	info, err := reader.GetCarrierMotorInfo(ctx, tenantID, carrierID)
-	require.NoError(t, err)
-	require.Equal(t, "closed_contract", info.Modality)
-	require.Equal(t, 10, info.ContractedRouteCount)
-
-	_, err = reader.GetCarrierMotorInfo(ctx, tenantID, uuid.New())
-	var cnf *domain.CarrierNotFoundError
-	require.ErrorAs(t, err, &cnf)
-
-	_, err = sharedPool.Exec(ctx, `UPDATE carriers SET status = 'inactive' WHERE id = $1`, carrierID)
-	require.NoError(t, err)
-	_, err = reader.GetCarrierMotorInfo(ctx, tenantID, carrierID)
-	var cie *domain.CarrierInactiveError
-	require.ErrorAs(t, err, &cie)
-}
-
-func TestRouteMotorReader_CountAndRedistributeSlots(t *testing.T) {
-	ctx := context.Background()
-	reader := infrastructure.NewRouteMotorReader(sharedPool)
-	repo := newRepo(t)
-	tenantID := testfixtures.SeedTenant(t, sharedPool, "MotorR", testfixtures.FreshTenantCNPJ())
-	rt := seedRoute(t, repo, tenantID)
-
-	count, err := reader.CountActiveRoutesByCarrier(ctx, tenantID, rt.CarrierID)
-	require.NoError(t, err)
-	require.Equal(t, 1, count)
-
-	slots, err := reader.ListRedistributeSlots(ctx, tenantID, rt.CarrierID)
-	require.NoError(t, err)
-	require.Len(t, slots, 1)
-	require.Equal(t, rt.ID, slots[0].RouteID)
-	require.Equal(t, rt.VehicleID, slots[0].VehicleID)
-	require.Equal(t, 0, slots[0].Occupied)
 }
 
 func TestRouteExecutionReader_HasInProgress(t *testing.T) {

@@ -175,27 +175,3 @@ func (e *RouteNotOperableError) Error() string {
 	}
 	return "route not operable"
 }
-
-// BagEmptyError when automatic generation requires at least one bag passenger (RN-08.20).
-type BagEmptyError struct{}
-
-func (e *BagEmptyError) Error() string { return "no active passengers in bag for this client" }
-
-// NoTemplateRouteError when tenant has no prior route for client to copy vehicle/driver/deadline from.
-type NoTemplateRouteError struct{}
-
-func (e *NoTemplateRouteError) Error() string {
-	return "create at least one manual route for this client before using automatic generation"
-}
-
-// RouteGenerationExecutionNotFoundError is returned when execution id is unknown for tenant.
-type RouteGenerationExecutionNotFoundError struct{}
-
-func (e *RouteGenerationExecutionNotFoundError) Error() string {
-	return "route generation execution not found"
-}
-
-// RouteProposalStateError when approve/reject is not applicable to current route state.
-type RouteProposalStateError struct{}
-
-func (e *RouteProposalStateError) Error() string { return "route is not in a pending proposal state" }

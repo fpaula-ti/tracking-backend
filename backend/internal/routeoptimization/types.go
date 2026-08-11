@@ -38,6 +38,24 @@ type ResultSummary struct {
 	DurationSeconds int64 `json:"duration_seconds"`
 }
 
+// BaselineSummary is the immutable operational state captured when the study is requested.
+// It intentionally contains route data only, never passenger identity or address data.
+type BaselineSummary struct {
+	Metrics ResultSummary          `json:"metrics"`
+	Routes  []BaselineRouteSummary `json:"routes"`
+}
+
+type BaselineRouteSummary struct {
+	RouteID         uuid.UUID `json:"route_id"`
+	Code            string    `json:"code"`
+	Name            string    `json:"name"`
+	VehicleID       uuid.UUID `json:"vehicle_id"`
+	PassengerCount  int       `json:"passenger_count"`
+	DistanceMeters  int64     `json:"distance_meters"`
+	DurationSeconds int64     `json:"duration_seconds"`
+	EncodedPolyline *string   `json:"encoded_polyline,omitempty"`
+}
+
 type ProposedRouteSummary struct {
 	ID              uuid.UUID `json:"id"`
 	VehicleID       uuid.UUID `json:"vehicle_id"`
@@ -57,6 +75,7 @@ type UnassignedPassenger struct {
 
 type StudyDetail struct {
 	Study
+	Baseline   BaselineSummary        `json:"baseline"`
 	Result     *ResultSummary         `json:"result,omitempty"`
 	Routes     []ProposedRouteSummary `json:"routes"`
 	Unassigned []UnassignedPassenger  `json:"unassigned"`

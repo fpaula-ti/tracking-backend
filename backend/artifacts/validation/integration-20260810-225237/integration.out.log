@@ -1,0 +1,149 @@
+?   	github.com/FlavioVilaca/tracking/Tests/E2ETests/routeoptimization	[no test files]
+ok  	github.com/FlavioVilaca/tracking/Tests/IntegrationTests/internal/audit/handler	10.617s
+ok  	github.com/FlavioVilaca/tracking/Tests/IntegrationTests/internal/audit/infrastructure	10.621s
+ok  	github.com/FlavioVilaca/tracking/Tests/IntegrationTests/internal/carrier/handler	10.669s
+ok  	github.com/FlavioVilaca/tracking/Tests/IntegrationTests/internal/carrier/infrastructure	8.635s
+ok  	github.com/FlavioVilaca/tracking/Tests/IntegrationTests/internal/dashboard/handler	9.640s
+ok  	github.com/FlavioVilaca/tracking/Tests/IntegrationTests/internal/dataimport/handler	11.529s
+ok  	github.com/FlavioVilaca/tracking/Tests/IntegrationTests/internal/dataimport/infrastructure	13.947s
+ok  	github.com/FlavioVilaca/tracking/Tests/IntegrationTests/internal/driver/handler	21.606s
+ok  	github.com/FlavioVilaca/tracking/Tests/IntegrationTests/internal/identity/handler	40.318s
+--- FAIL: TestInMemoryPermissionCache_Reload_seesNewRoleFromDB (24.16s)
+    permission_cache_integration_test.go:45: 
+        	Error Trace:	C:/Dados/Flavio/Projetos/tracking/tracking-backend/backend/Tests/IntegrationTests/internal/identity/infrastructure/permission_cache_integration_test.go:45
+        	Error:      	Received unexpected error:
+        	            	failed to connect to `user=tracking database=tracking_test`:
+        	            		[::1]:32965 (localhost): failed to receive message: unexpected EOF
+        	            		127.0.0.1:32965 (localhost): failed to receive message: unexpected EOF
+        	Test:       	TestInMemoryPermissionCache_Reload_seesNewRoleFromDB
+        	Messages:   	could not connect to test postgres after retries
+FAIL
+FAIL	github.com/FlavioVilaca/tracking/Tests/IntegrationTests/internal/identity/infrastructure	41.690s
+ok  	github.com/FlavioVilaca/tracking/Tests/IntegrationTests/internal/monitoring/handler	19.858s
+ok  	github.com/FlavioVilaca/tracking/Tests/IntegrationTests/internal/occurrence/handler	36.976s
+ok  	github.com/FlavioVilaca/tracking/Tests/IntegrationTests/internal/occurrence/infrastructure	20.200s
+ok  	github.com/FlavioVilaca/tracking/Tests/IntegrationTests/internal/passenger/application	20.465s
+ok  	github.com/FlavioVilaca/tracking/Tests/IntegrationTests/internal/passenger/handler	34.504s
+ok  	github.com/FlavioVilaca/tracking/Tests/IntegrationTests/internal/passenger/infrastructure	20.280s
+ok  	github.com/FlavioVilaca/tracking/Tests/IntegrationTests/internal/platform/notification/infrastructure	18.605s
+ok  	github.com/FlavioVilaca/tracking/Tests/IntegrationTests/internal/recommendation/application	19.677s
+ok  	github.com/FlavioVilaca/tracking/Tests/IntegrationTests/internal/recommendation/handler	18.772s
+ok  	github.com/FlavioVilaca/tracking/Tests/IntegrationTests/internal/recommendation/infrastructure	16.776s
+ok  	github.com/FlavioVilaca/tracking/Tests/IntegrationTests/internal/route/infrastructure	25.706s
+ok  	github.com/FlavioVilaca/tracking/Tests/IntegrationTests/internal/routeexecution/handler	27.107s
+ok  	github.com/FlavioVilaca/tracking/Tests/IntegrationTests/internal/telemetry/handler	27.681s
+ok  	github.com/FlavioVilaca/tracking/Tests/IntegrationTests/internal/tenant/handler	24.969s
+ok  	github.com/FlavioVilaca/tracking/Tests/IntegrationTests/internal/vehicle/handler	27.172s
+ok  	github.com/FlavioVilaca/tracking/Tests/IntegrationTests/internal/vehicle/infrastructure	21.455s
+ok  	github.com/FlavioVilaca/tracking/Tests/UnitTests/internal/audit/domain	8.967s
+ok  	github.com/FlavioVilaca/tracking/Tests/UnitTests/internal/carrier/application	4.128s
+ok  	github.com/FlavioVilaca/tracking/Tests/UnitTests/internal/carrier/domain	2.807s
+ok  	github.com/FlavioVilaca/tracking/Tests/UnitTests/internal/dashboard/application	2.268s
+ok  	github.com/FlavioVilaca/tracking/Tests/UnitTests/internal/dashboard/domain	2.181s
+ok  	github.com/FlavioVilaca/tracking/Tests/UnitTests/internal/dataimport/application	0.984s
+ok  	github.com/FlavioVilaca/tracking/Tests/UnitTests/internal/dataimport/domain	0.760s
+ok  	github.com/FlavioVilaca/tracking/Tests/UnitTests/internal/driver/application	1.971s
+ok  	github.com/FlavioVilaca/tracking/Tests/UnitTests/internal/driver/domain	0.853s
+ok  	github.com/FlavioVilaca/tracking/Tests/UnitTests/internal/identity/application	9.262s
+ok  	github.com/FlavioVilaca/tracking/Tests/UnitTests/internal/identity/domain	0.810s
+ok  	github.com/FlavioVilaca/tracking/Tests/UnitTests/internal/monitoring/domain	0.860s
+ok  	github.com/FlavioVilaca/tracking/Tests/UnitTests/internal/occurrence/application	4.933s
+ok  	github.com/FlavioVilaca/tracking/Tests/UnitTests/internal/occurrence/domain	5.158s
+ok  	github.com/FlavioVilaca/tracking/Tests/UnitTests/internal/passenger/domain	0.889s
+ok  	github.com/FlavioVilaca/tracking/Tests/UnitTests/internal/platform/apierror	0.868s
+ok  	github.com/FlavioVilaca/tracking/Tests/UnitTests/internal/platform/clientlogs	1.158s
+ok  	github.com/FlavioVilaca/tracking/Tests/UnitTests/internal/platform/middleware	1.289s
+ok  	github.com/FlavioVilaca/tracking/Tests/UnitTests/internal/recommendation/domain	1.099s
+ok  	github.com/FlavioVilaca/tracking/Tests/UnitTests/internal/route/application	5.396s
+ok  	github.com/FlavioVilaca/tracking/Tests/UnitTests/internal/routeexecution/domain	2.941s
+ok  	github.com/FlavioVilaca/tracking/Tests/UnitTests/internal/routeoptimization	1.320s
+ok  	github.com/FlavioVilaca/tracking/Tests/UnitTests/internal/telemetry/domain	0.980s
+ok  	github.com/FlavioVilaca/tracking/Tests/UnitTests/internal/telemetryarchive/domain	5.173s
+ok  	github.com/FlavioVilaca/tracking/Tests/UnitTests/internal/tenant/domain	7.087s
+ok  	github.com/FlavioVilaca/tracking/Tests/UnitTests/internal/vehicle/application	0.914s
+ok  	github.com/FlavioVilaca/tracking/Tests/UnitTests/internal/vehicle/domain	5.106s
+?   	github.com/FlavioVilaca/tracking/cmd/api	[no test files]
+?   	github.com/FlavioVilaca/tracking/cmd/devprintpw	[no test files]
+?   	github.com/FlavioVilaca/tracking/cmd/migrate	[no test files]
+?   	github.com/FlavioVilaca/tracking/cmd/route-optimization-worker	[no test files]
+?   	github.com/FlavioVilaca/tracking/cmd/seed	[no test files]
+?   	github.com/FlavioVilaca/tracking/cmd/telemetry-archiver	[no test files]
+ok  	github.com/FlavioVilaca/tracking/internal/audit/application	1.215s
+?   	github.com/FlavioVilaca/tracking/internal/audit/domain	[no test files]
+?   	github.com/FlavioVilaca/tracking/internal/audit/handler	[no test files]
+?   	github.com/FlavioVilaca/tracking/internal/audit/infrastructure	[no test files]
+?   	github.com/FlavioVilaca/tracking/internal/carrier/application	[no test files]
+?   	github.com/FlavioVilaca/tracking/internal/carrier/domain	[no test files]
+?   	github.com/FlavioVilaca/tracking/internal/carrier/handler	[no test files]
+?   	github.com/FlavioVilaca/tracking/internal/carrier/infrastructure	[no test files]
+?   	github.com/FlavioVilaca/tracking/internal/dashboard/application	[no test files]
+?   	github.com/FlavioVilaca/tracking/internal/dashboard/domain	[no test files]
+?   	github.com/FlavioVilaca/tracking/internal/dashboard/handler	[no test files]
+ok  	github.com/FlavioVilaca/tracking/internal/dashboard/infrastructure	13.303s
+ok  	github.com/FlavioVilaca/tracking/internal/dataimport/application	1.089s
+?   	github.com/FlavioVilaca/tracking/internal/dataimport/domain	[no test files]
+ok  	github.com/FlavioVilaca/tracking/internal/dataimport/handler	7.156s
+?   	github.com/FlavioVilaca/tracking/internal/dataimport/infrastructure	[no test files]
+ok  	github.com/FlavioVilaca/tracking/internal/driver/application	0.991s
+?   	github.com/FlavioVilaca/tracking/internal/driver/domain	[no test files]
+?   	github.com/FlavioVilaca/tracking/internal/driver/handler	[no test files]
+?   	github.com/FlavioVilaca/tracking/internal/driver/infrastructure	[no test files]
+?   	github.com/FlavioVilaca/tracking/internal/identity/application	[no test files]
+?   	github.com/FlavioVilaca/tracking/internal/identity/domain	[no test files]
+?   	github.com/FlavioVilaca/tracking/internal/identity/handler	[no test files]
+ok  	github.com/FlavioVilaca/tracking/internal/identity/infrastructure	1.191s
+ok  	github.com/FlavioVilaca/tracking/internal/monitoring/application	6.046s
+?   	github.com/FlavioVilaca/tracking/internal/monitoring/domain	[no test files]
+?   	github.com/FlavioVilaca/tracking/internal/monitoring/handler	[no test files]
+ok  	github.com/FlavioVilaca/tracking/internal/monitoring/infrastructure	10.753s
+?   	github.com/FlavioVilaca/tracking/internal/occurrence/application	[no test files]
+?   	github.com/FlavioVilaca/tracking/internal/occurrence/domain	[no test files]
+?   	github.com/FlavioVilaca/tracking/internal/occurrence/handler	[no test files]
+?   	github.com/FlavioVilaca/tracking/internal/occurrence/infrastructure	[no test files]
+ok  	github.com/FlavioVilaca/tracking/internal/passenger/application	1.550s
+?   	github.com/FlavioVilaca/tracking/internal/passenger/domain	[no test files]
+?   	github.com/FlavioVilaca/tracking/internal/passenger/handler	[no test files]
+?   	github.com/FlavioVilaca/tracking/internal/passenger/infrastructure	[no test files]
+?   	github.com/FlavioVilaca/tracking/internal/platform/apierror	[no test files]
+?   	github.com/FlavioVilaca/tracking/internal/platform/clientlogs	[no test files]
+ok  	github.com/FlavioVilaca/tracking/internal/platform/config	1.549s
+ok  	github.com/FlavioVilaca/tracking/internal/platform/database	1.516s
+?   	github.com/FlavioVilaca/tracking/internal/platform/integrationtest	[no test files]
+ok  	github.com/FlavioVilaca/tracking/internal/platform/middleware	1.312s
+ok  	github.com/FlavioVilaca/tracking/internal/platform/notification/application	3.670s
+ok  	github.com/FlavioVilaca/tracking/internal/platform/notification/domain	3.562s
+ok  	github.com/FlavioVilaca/tracking/internal/platform/notification/infrastructure	2.948s
+ok  	github.com/FlavioVilaca/tracking/internal/platform/observability	1.520s
+?   	github.com/FlavioVilaca/tracking/internal/platform/pagination	[no test files]
+ok  	github.com/FlavioVilaca/tracking/internal/platform/storage/s3	1.626s
+?   	github.com/FlavioVilaca/tracking/internal/recommendation/application	[no test files]
+?   	github.com/FlavioVilaca/tracking/internal/recommendation/domain	[no test files]
+ok  	github.com/FlavioVilaca/tracking/internal/recommendation/handler	1.387s
+?   	github.com/FlavioVilaca/tracking/internal/recommendation/infrastructure	[no test files]
+?   	github.com/FlavioVilaca/tracking/internal/route/adapter	[no test files]
+?   	github.com/FlavioVilaca/tracking/internal/route/application	[no test files]
+ok  	github.com/FlavioVilaca/tracking/internal/route/domain	1.251s
+?   	github.com/FlavioVilaca/tracking/internal/route/handler	[no test files]
+?   	github.com/FlavioVilaca/tracking/internal/route/infrastructure	[no test files]
+ok  	github.com/FlavioVilaca/tracking/internal/routeexecution/application	5.736s
+?   	github.com/FlavioVilaca/tracking/internal/routeexecution/domain	[no test files]
+ok  	github.com/FlavioVilaca/tracking/internal/routeexecution/handler	1.179s
+ok  	github.com/FlavioVilaca/tracking/internal/routeexecution/infrastructure	7.445s
+?   	github.com/FlavioVilaca/tracking/internal/routeexecution/testfixtures	[no test files]
+?   	github.com/FlavioVilaca/tracking/internal/routeoptimization	[no test files]
+ok  	github.com/FlavioVilaca/tracking/internal/telemetry/application	1.117s
+?   	github.com/FlavioVilaca/tracking/internal/telemetry/domain	[no test files]
+ok  	github.com/FlavioVilaca/tracking/internal/telemetry/handler	1.326s
+ok  	github.com/FlavioVilaca/tracking/internal/telemetry/infrastructure	6.914s
+ok  	github.com/FlavioVilaca/tracking/internal/telemetryarchive/application	2.225s
+?   	github.com/FlavioVilaca/tracking/internal/telemetryarchive/domain	[no test files]
+ok  	github.com/FlavioVilaca/tracking/internal/telemetryarchive/infrastructure	6.822s
+ok  	github.com/FlavioVilaca/tracking/internal/tenant/application	1.560s
+?   	github.com/FlavioVilaca/tracking/internal/tenant/domain	[no test files]
+?   	github.com/FlavioVilaca/tracking/internal/tenant/handler	[no test files]
+?   	github.com/FlavioVilaca/tracking/internal/tenant/infrastructure	[no test files]
+?   	github.com/FlavioVilaca/tracking/internal/vehicle/application	[no test files]
+?   	github.com/FlavioVilaca/tracking/internal/vehicle/domain	[no test files]
+?   	github.com/FlavioVilaca/tracking/internal/vehicle/handler	[no test files]
+?   	github.com/FlavioVilaca/tracking/internal/vehicle/infrastructure	[no test files]
+FAIL

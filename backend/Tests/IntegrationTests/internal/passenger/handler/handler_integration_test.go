@@ -27,12 +27,12 @@ import (
 	passengerdomain "github.com/FlavioVilaca/tracking/internal/passenger/domain"
 	passengerhandler "github.com/FlavioVilaca/tracking/internal/passenger/handler"
 	passengerinfra "github.com/FlavioVilaca/tracking/internal/passenger/infrastructure"
+	platformintegrationtest "github.com/FlavioVilaca/tracking/internal/platform/integrationtest"
 	platformmw "github.com/FlavioVilaca/tracking/internal/platform/middleware"
 	routeadapter "github.com/FlavioVilaca/tracking/internal/route/adapter"
 	routeapp "github.com/FlavioVilaca/tracking/internal/route/application"
 	routehandler "github.com/FlavioVilaca/tracking/internal/route/handler"
 	routeinfra "github.com/FlavioVilaca/tracking/internal/route/infrastructure"
-	platformintegrationtest "github.com/FlavioVilaca/tracking/internal/platform/integrationtest"
 	"github.com/FlavioVilaca/tracking/internal/routeexecution/testfixtures"
 )
 
@@ -143,7 +143,6 @@ func seedUser(t *testing.T, pool *pgxpool.Pool, tenantID uuid.UUID) uuid.UUID {
 	return id
 }
 
-
 func seedVehicle(t *testing.T, pool *pgxpool.Pool, tenantID uuid.UUID, plate string, cap int) uuid.UUID {
 	t.Helper()
 	return testfixtures.SeedVehicle(t, pool, tenantID, plate, cap, "active")
@@ -169,21 +168,6 @@ func wirePassengerAndRouteHandlers(t *testing.T, pool *pgxpool.Pool, permCache p
 	pas := routeinfra.NewPassengerReader(pool)
 	detail := routeapp.NewRouteDetailBuilder(tenantCfg, vr, pas, pr)
 
-	routeGenStore := routeinfra.NewRouteGenerationStore(pool)
-	routeGenEngine := routeinfra.StubRouteGenerationEngine{}
-	routeContractMotor := routeinfra.NewContractMotorReader(pool)
-	routeMotorReader := routeinfra.NewRouteMotorReader(pool)
-	routePropBinder := routeinfra.NewProposalPassengerBinder(pool)
-	generateRoutesUC := routeapp.NewGenerateRoutesUseCase(
-		repo, routeGenStore, routeGenEngine, pas, cr, carrierR, vr, dr, routeContractMotor, routeMotorReader, routePropBinder,
-	)
-	assignPassengersUC := routeapp.NewAssignPassengersUseCase(repo, pas, vr, routePropBinder)
-	listExecUC := routeapp.NewListRouteGenerationExecutionsUseCase(routeGenStore)
-	getExecUC := routeapp.NewGetRouteGenerationExecutionUseCase(routeGenStore, repo)
-	approveProposalUC := routeapp.NewApproveRouteProposalUseCase(repo, routeGenStore)
-	rejectProposalUC := routeapp.NewRejectRouteProposalUseCase(repo, routeGenStore)
-	bulkProposalsUC := routeapp.NewBulkRouteProposalsUseCase(approveProposalUC, rejectProposalUC)
-
 	passengerRepo := passengerinfra.NewPassengerRepository(pool)
 	pickupRepo := passengerinfra.NewPickupPointRepository(pool)
 	passRR := passengerinfra.NewRouteReader(pool)
@@ -201,13 +185,6 @@ func wirePassengerAndRouteHandlers(t *testing.T, pool *pgxpool.Pool, permCache p
 		routeapp.NewCalculateGeometryUseCase(repo, pr, cr, tenantCfg, routeinfra.HaversineRoutingEngine{}, detail),
 		routeapp.NewApproveDurationOverrideUseCase(repo, cr, tenantCfg, detail),
 		routeapp.NewPublishRouteUseCase(repo, tenantCfg, vr, cr, pas, pr, detail, nil),
-		generateRoutesUC,
-		assignPassengersUC,
-		listExecUC,
-		getExecUC,
-		approveProposalUC,
-		rejectProposalUC,
-		bulkProposalsUC,
 		reorderRouteStopsUC,
 		permCache,
 	)
@@ -409,6 +386,88 @@ func createRouteWithPickupForTenant(t *testing.T, pool *pgxpool.Pool, tenantID u
 
 func createRouteWithPickup(t *testing.T, ts testServer) (routeID, pickupID uuid.UUID) {
 	return createRouteWithPickupForTenant(t, ts.Pool, ts.TenantID)
+}
+
+// TestOperationalRouteCRUD keeps the route lifecycle covered by the integration
+// harness shared with passenger/pickup-point flows. It deliberately exercises
+// only manual operational routes; optimization studies own all automatic route
+// proposals.
+func TestOperationalRouteCRUD(t *testing.T) {
+	ts := setupPassengerTestServer(t, "tenant_admin")
+	defer ts.Cleanup()
+
+	userID := seedUser(t, ts.Pool, ts.TenantID)
+	vehicleID := seedVehicle(t, ts.Pool, ts.TenantID, freshPlate(), 12)
+	driverID := seedDriver(t, ts.Pool, ts.TenantID, userID)
+	carrierID := testfixtures.VehicleCarrierID(t, ts.Pool, ts.TenantID, vehicleID)
+	body := map[string]any{
+		"name":             "Rota operacional",
+		"code":             "RT-CRUD-" + uuid.NewString()[:8],
+		"carrier_id":       carrierID.String(),
+		"vehicle_id":       vehicleID.String(),
+		"driver_id":        driverID.String(),
+		"arrival_deadline": "08:00",
+	}
+	raw, err := json.Marshal(body)
+	require.NoError(t, err)
+	req, err := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/routes", bytes.NewReader(raw))
+	require.NoError(t, err)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusCreated, resp.StatusCode)
+	var created map[string]any
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&created))
+	resp.Body.Close()
+	routeID, err := uuid.Parse(created["data"].(map[string]any)["id"].(string))
+	require.NoError(t, err)
+
+	for _, path := range []string{"/api/v1/routes", "/api/v1/routes/" + routeID.String()} {
+		resp, err = http.Get(ts.URL + path)
+		require.NoError(t, err)
+		require.Equal(t, http.StatusOK, resp.StatusCode, path)
+		resp.Body.Close()
+	}
+
+	body["name"] = "Rota operacional atualizada"
+	body["code"] = "RT-UPD-" + uuid.NewString()[:8]
+	raw, err = json.Marshal(body)
+	require.NoError(t, err)
+	req, err = http.NewRequest(http.MethodPut, ts.URL+"/api/v1/routes/"+routeID.String(), bytes.NewReader(raw))
+	require.NoError(t, err)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err = http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	resp.Body.Close()
+
+	pickups := []uuid.UUID{uuid.New(), uuid.New()}
+	for i, pickupID := range pickups {
+		_, err = ts.Pool.Exec(context.Background(), `
+			INSERT INTO pickup_points (id, tenant_id, route_id, sequence_order, reference_name, lat, lng)
+			VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+			pickupID, ts.TenantID, routeID, i+1, fmt.Sprintf("P%d", i+1), -23.55-float64(i)/250, -46.63-float64(i)/250)
+		require.NoError(t, err)
+	}
+
+	raw, err = json.Marshal(map[string]any{"pickup_point_ids": []string{pickups[1].String(), pickups[0].String()}})
+	require.NoError(t, err)
+	req, err = http.NewRequest(http.MethodPost, ts.URL+"/api/v1/routes/"+routeID.String()+"/reorder-stops", bytes.NewReader(raw))
+	require.NoError(t, err)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err = http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	resp.Body.Close()
+
+	for _, action := range []string{"calculate-geometry", "publish"} {
+		req, err = http.NewRequest(http.MethodPost, ts.URL+"/api/v1/routes/"+routeID.String()+"/"+action, nil)
+		require.NoError(t, err)
+		resp, err = http.DefaultClient.Do(req)
+		require.NoError(t, err)
+		require.Equal(t, http.StatusOK, resp.StatusCode, action)
+		resp.Body.Close()
+	}
 }
 
 func TestCreatePassenger_HappyPath(t *testing.T) {
@@ -793,7 +852,7 @@ type rbacPassengerSeed struct {
 	PassengerID uuid.UUID
 	RouteID     uuid.UUID
 	PickupID    uuid.UUID
-	}
+}
 
 func seedPassengerViaAdminBranch(t *testing.T, adminBase string, pool *pgxpool.Pool, tenantID uuid.UUID) rbacPassengerSeed {
 	t.Helper()
@@ -1077,7 +1136,7 @@ func TestCreatePassenger_Bag_NoPickupPoint(t *testing.T) {
 	createRouteWithPickup(t, ts)
 
 	reqBody := map[string]any{
-		"name": "Na bolsa",
+		"name":               "Na bolsa",
 		"residential_street": "Rua A", "residential_city": "City", "residential_state": "SP",
 		"residential_lat": -23.51, "residential_lng": -46.61,
 	}

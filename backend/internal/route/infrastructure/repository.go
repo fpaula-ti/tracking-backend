@@ -410,67 +410,6 @@ func (r *RepositoryPostgres) SetApprovalStatus(ctx context.Context, tenantID, ro
 	return nil
 }
 
-// HardDeleteProposalRoute removes a draft route awaiting approval and its pickup points, clearing passenger links.
-func (r *RepositoryPostgres) HardDeleteProposalRoute(ctx context.Context, tenantID, routeID uuid.UUID) error {
-	tx, err := r.db.Begin(ctx)
-	if err != nil {
-		return err
-	}
-	var committed bool
-	defer func() {
-		if !committed {
-			_ = tx.Rollback(ctx)
-		}
-	}()
-
-	const unassign = `
-		UPDATE passengers
-		SET route_id = NULL, pickup_point_id = NULL, updated_at = now()
-		WHERE tenant_id = $1 AND route_id = $2`
-	if _, err := tx.Exec(ctx, unassign, tenantID, routeID); err != nil {
-		return err
-	}
-	const delPP = `DELETE FROM pickup_points WHERE tenant_id = $1 AND route_id = $2`
-	if _, err := tx.Exec(ctx, delPP, tenantID, routeID); err != nil {
-		return err
-	}
-	const delR = `
-		DELETE FROM routes
-		WHERE tenant_id = $1 AND id = $2 AND status = 'draft' AND approval_status = 'awaiting_approval'`
-	cmd, err := tx.Exec(ctx, delR, tenantID, routeID)
-	if err != nil {
-		return err
-	}
-	if cmd.RowsAffected() == 0 {
-		return &domain.RouteProposalStateError{}
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return err
-	}
-	committed = true
-	return nil
-}
-
-// GetLatestRouteVehicleDriverDeadline returns vehicle, driver and arrival_deadline from the latest non-archived route for the tenant.
-func (r *RepositoryPostgres) GetLatestRouteVehicleDriverDeadline(ctx context.Context, tenantID uuid.UUID) (uuid.UUID, uuid.UUID, string, error) {
-	const q = `
-		SELECT vehicle_id, driver_id, arrival_deadline
-		FROM routes
-		WHERE tenant_id = $1 AND status <> 'archived'
-		ORDER BY updated_at DESC, id DESC
-		LIMIT 1`
-	var vid, did uuid.UUID
-	var ad time.Time
-	err := r.db.QueryRow(ctx, q, tenantID).Scan(&vid, &did, &ad)
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return uuid.Nil, uuid.Nil, "", &domain.NoTemplateRouteError{}
-		}
-		return uuid.Nil, uuid.Nil, "", err
-	}
-	return vid, did, fmt.Sprintf("%02d:%02d", ad.Hour(), ad.Minute()), nil
-}
-
 // NextInternalCodeSequence atomically allocates the next per-carrier sequence for internal_code.
 func (r *RepositoryPostgres) NextInternalCodeSequence(ctx context.Context, tenantID, carrierID uuid.UUID) (int, error) {
 	const q = `

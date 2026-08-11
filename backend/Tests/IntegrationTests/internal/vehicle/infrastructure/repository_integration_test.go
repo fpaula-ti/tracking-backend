@@ -97,7 +97,7 @@ func TestRepository_TimelineReader_Empty(t *testing.T) {
 
 	summary, err := reader.GetVehicleTimelineSummary(context.Background(), tenantID, vehicleID, application.TimelineFilter{})
 	require.NoError(t, err)
-	assert.Equal(t, 0.0, summary.TotalCost)
+	assert.Equal(t, 0.0, summary.TotalKm)
 }
 
 func TestRepository_UpdateStatusAndCarrierLookup(t *testing.T) {

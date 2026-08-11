@@ -35,37 +35,6 @@ func TestOperationalStatus_ValidAll(t *testing.T) {
 	}
 }
 
-func TestGenerateMode_Valid(t *testing.T) {
-	if !GenerateModeCreate.Valid() || !GenerateModeRedistribute.Valid() {
-		t.Fatal("expected valid generate modes")
-	}
-	if GenerateMode("x").Valid() {
-		t.Fatal("invalid mode should fail")
-	}
-}
-
-func TestRouteGenerationExecutionStatus_Valid(t *testing.T) {
-	if !RouteGenerationExecutionPending.Valid() || !RouteGenerationExecutionClosed.Valid() {
-		t.Fatal("expected valid execution statuses")
-	}
-	if RouteGenerationExecutionStatus("x").Valid() {
-		t.Fatal("invalid execution status should fail")
-	}
-}
-
-func TestRouteGenerationLinkStatus_Valid(t *testing.T) {
-	for _, s := range []RouteGenerationLinkStatus{
-		RouteGenerationLinkPending, RouteGenerationLinkApproved, RouteGenerationLinkRejected,
-	} {
-		if !s.Valid() {
-			t.Fatalf("%s should be valid", s)
-		}
-	}
-	if RouteGenerationLinkStatus("x").Valid() {
-		t.Fatal("invalid link status should fail")
-	}
-}
-
 func TestRoute_RequireOperableForExecutionStart_allReasons(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -116,18 +85,6 @@ func TestDomainErrors_ErrorMessages(t *testing.T) {
 		{&NoActivePickupPointsError{}, "pickup point"},
 		{&RouteNotOperableError{Reason: "awaiting_approval"}, "awaiting_approval"},
 		{&RouteNotOperableError{}, "route not operable"},
-		{&BagEmptyError{}, "no active passengers in bag"},
-		{&NoTemplateRouteError{}, "manual route"},
-		{&RouteGenerationExecutionNotFoundError{}, "execution not found"},
-		{&RouteProposalStateError{}, "pending proposal"},
-		{&NoPassengersSelectedError{}, "no passengers selected"},
-		{&NoGeocodedPassengersError{}, "no geocoded passengers"},
-		{&RoutingUnavailableError{Cause: cause}, "timeout"},
-		{&RoutingUnavailableError{}, "routing unavailable"},
-		{&CreateDisabledContractFullError{}, "contracted route count"},
-		{&RedistributeNoRoutesError{}, "no existing routes"},
-		{&CapacityExceededClosedContractError{Requested: 50, Available: 40}, "insufficient capacity"},
-		{&VehicleTypeNotAllowedError{Category: "van"}, "vehicle category"},
 	}
 	for _, c := range checks {
 		if c.err.Error() == "" {

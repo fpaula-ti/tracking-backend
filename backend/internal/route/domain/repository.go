@@ -25,87 +25,6 @@ type RouteRepository interface {
 	NextInternalCodeSequence(ctx context.Context, tenantID, carrierID uuid.UUID) (int, error)
 
 	SetApprovalStatus(ctx context.Context, tenantID, routeID uuid.UUID, status ApprovalStatus) error
-	HardDeleteProposalRoute(ctx context.Context, tenantID, routeID uuid.UUID) error
-	GetLatestRouteVehicleDriverDeadline(ctx context.Context, tenantID uuid.UUID) (vehicleID, driverID uuid.UUID, arrivalDeadline string, err error)
-}
-
-// RouteGenerationStore persists motor executions and route links (module 08).
-type RouteGenerationStore interface {
-	InsertExecution(ctx context.Context, e *RouteGenerationExecution) error
-	InsertLink(ctx context.Context, tenantID, executionID, routeID uuid.UUID) error
-	ListExecutions(ctx context.Context, tenantID uuid.UUID, status *RouteGenerationExecutionStatus, page, limit int) ([]RouteGenerationExecution, int, error)
-	GetExecution(ctx context.Context, tenantID, executionID uuid.UUID) (*RouteGenerationExecution, error)
-	ListLinksByExecution(ctx context.Context, tenantID, executionID uuid.UUID) ([]RouteGenerationRouteLink, error)
-	UpdateLinkStatus(ctx context.Context, tenantID, executionID, routeID uuid.UUID, status RouteGenerationLinkStatus) error
-	SetExecutionStatus(ctx context.Context, tenantID, executionID uuid.UUID, status RouteGenerationExecutionStatus) error
-	CountPendingLinks(ctx context.Context, tenantID, executionID uuid.UUID) (int, error)
-	PendingExecutionForRoute(ctx context.Context, tenantID, routeID uuid.UUID) (uuid.UUID, error)
-}
-
-// RouteGenerationEngine builds proposed route payloads for persistence (stub or real solver).
-type RouteGenerationEngine interface {
-	BuildProposals(ctx context.Context, in RouteGenerationEngineInput) ([]ProposedRoute, error)
-}
-
-// RouteGenerationEngineInput is resolved by the application before calling the engine.
-type RouteGenerationEngineInput struct {
-	Mode            GenerateMode
-	TenantID        uuid.UUID
-	VehicleID       uuid.UUID
-	DriverID        uuid.UUID
-	ArrivalDeadline string
-	FactoryLat      float64
-	FactoryLng      float64
-	Passengers      []MotorPassenger
-	Contract        MotorContractInfo
-	ExistingRoutes  []MotorExistingRoute
-}
-
-// MotorPassenger is a selected bag passenger eligible for the motor.
-type MotorPassenger struct {
-	ID  uuid.UUID
-	Lat float64
-	Lng float64
-}
-
-// MotorContractInfo carries M03 closed-contract constraints.
-type MotorContractInfo struct {
-	Modality                 string
-	ContractedRouteCount     int
-	AllowedVehicleCategories []string
-	ExistingRouteCount       int
-	VehicleCapacity          int
-	VehicleCategory          string
-}
-
-// MotorExistingRoute is an active route slot for redistribute mode.
-type MotorExistingRoute struct {
-	RouteID         uuid.UUID
-	VehicleID       uuid.UUID
-	Capacity        int
-	Occupied        int
-	VehicleCategory string
-}
-
-// ProposedPickupStop is one pickup sequence on a proposed route.
-type ProposedPickupStop struct {
-	Seq          int
-	Lat          float64
-	Lng          float64
-	PassengerIDs []uuid.UUID
-}
-
-// ProposedRoute is one generated route proposal (persisted as routes + pickup + passenger moves).
-type ProposedRoute struct {
-	Name            string
-	VehicleID       uuid.UUID
-	DriverID        uuid.UUID
-	ArrivalDeadline string
-	PickupStops     []ProposedPickupStop
-	FactoryLat      float64
-	FactoryLng      float64
-	// ExistingRouteID set in redistribute mode (assign to existing route).
-	ExistingRouteID *uuid.UUID
 }
 
 // TenantConfigReader reads tenant_configs (module 01).
@@ -123,7 +42,6 @@ type VehicleReader interface {
 // CarrierReader reads carrier status and motor constraints (module 03).
 type CarrierReader interface {
 	GetCarrierNameAndStatus(ctx context.Context, tenantID, carrierID uuid.UUID) (name, status string, err error)
-	GetCarrierContractRoutesCount(ctx context.Context, tenantID, carrierID uuid.UUID) (int, error)
 }
 
 // DriverReader reads driver status (module 06).
@@ -149,28 +67,6 @@ type PassengerReader interface {
 	// CountActivePassengersForRoutes returns active passenger counts per route_id (missing keys → 0).
 	CountActivePassengersForRoutes(ctx context.Context, tenantID uuid.UUID, routeIDs []uuid.UUID) (map[uuid.UUID]int, error)
 	CountActivePassengersPerPickupPoint(ctx context.Context, tenantID, routeID uuid.UUID) (map[uuid.UUID]int, error)
-	CountActiveBagPassengersByTenant(ctx context.Context, tenantID uuid.UUID) (int, error)
-	ListActiveBagPassengerIDsByTenant(ctx context.Context, tenantID uuid.UUID) ([]uuid.UUID, error)
-	ListMotorEligiblePassengers(ctx context.Context, tenantID uuid.UUID, passengerIDs []uuid.UUID) ([]MotorPassenger, error)
-}
-
-// ContractMotorReader reads motor constraints for a carrier (module 03).
-type ContractMotorReader interface {
-	GetCarrierMotorInfo(ctx context.Context, tenantID, carrierID uuid.UUID) (*MotorContractInfo, error)
-}
-
-// RouteMotorReader lists carrier routes for redistribute mode.
-type RouteMotorReader interface {
-	CountActiveRoutesByCarrier(ctx context.Context, tenantID, carrierID uuid.UUID) (int, error)
-	ListRedistributeSlots(ctx context.Context, tenantID, carrierID uuid.UUID) ([]MotorExistingRoute, error)
-}
-
-// ProposalPassengerBinder assigns bag passengers to a pickup point inside a transaction (module 08 MVP).
-type ProposalPassengerBinder interface {
-	CreatePickupAndAssignBagPassengers(ctx context.Context, tenantID, routeID uuid.UUID, seq int, lat, lng float64, passengerIDs []uuid.UUID) (pickupID uuid.UUID, err error)
-	CreateFactoryStop(ctx context.Context, tenantID, routeID uuid.UUID, seq int, lat, lng float64) error
-	AssignPassengersToRoute(ctx context.Context, tenantID, routeID uuid.UUID, groups []ProposedPickupStop) error
-	UnassignPassengersForRoute(ctx context.Context, tenantID, routeID uuid.UUID) error
 }
 
 // PickupSequenceReorderer delegates stop reordering to module 07 (ReorderPickupPointsUseCase).

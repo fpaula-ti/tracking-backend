@@ -47,15 +47,14 @@ func DetectLowOccupancy(
 		}
 		impact := estimateOccupancyImpact(o, pct)
 		metrics := map[string]any{
-			"active_passengers":  o.ActivePassengers,
-			"vehicle_capacity":   o.VehicleCapacity,
-			"occupancy_pct":      pct,
-			"threshold_pct":      th.LowOccupancyPct,
-			"window_days":        th.WindowDays,
-			"route_code":         o.RouteCode,
+			"active_passengers": o.ActivePassengers,
+			"vehicle_capacity":  o.VehicleCapacity,
+			"occupancy_pct":     pct,
+			"threshold_pct":     th.LowOccupancyPct,
+			"window_days":       th.WindowDays,
+			"route_code":        o.RouteCode,
 		}
-		prefill := BuildSimulationPrefill("merge", []uuid.UUID{o.RouteID})
-		ctx := BuildContext(metrics, th, prefill, nil)
+		ctx := BuildContext(metrics, th, nil)
 		title := fmt.Sprintf("Rota %s com baixa ocupação (%.0f%%)", o.RouteCode, pct)
 		summary := fmt.Sprintf(
 			"Ocupação atual de %.0f%% (limiar %.0f%%). Considere fundir com rota vizinha.",
@@ -118,16 +117,15 @@ func DetectExcessKm(
 			impact = m.RealKm - mean
 		}
 		metricsMap := map[string]any{
-			"real_km":              m.RealKm,
-			"planned_km":           m.PlannedKm,
-			"fleet_mean_real_km":   mean,
-			"fleet_stddev":         stdDev,
-			"threshold_real_km":    threshold,
-			"planned_ratio_limit":  plannedRatio,
-			"route_code":           m.RouteCode,
+			"real_km":             m.RealKm,
+			"planned_km":          m.PlannedKm,
+			"fleet_mean_real_km":  mean,
+			"fleet_stddev":        stdDev,
+			"threshold_real_km":   threshold,
+			"planned_ratio_limit": plannedRatio,
+			"route_code":          m.RouteCode,
 		}
-		prefill := BuildSimulationPrefill("split", []uuid.UUID{m.RouteID})
-		ctx := BuildContext(metricsMap, th, prefill, nil)
+		ctx := BuildContext(metricsMap, th, nil)
 		title := fmt.Sprintf("Rota %s com deslocamento excessivo", m.RouteCode)
 		summary := fmt.Sprintf(
 			"Km real (%.1f) acima do esperado (planejado %.1f km; média frota %.1f km). Considere dividir ou reorganizar.",
@@ -174,8 +172,7 @@ func DetectGeoOverlap(
 				"route_code_a":        routes[i].RouteCode,
 				"route_code_b":        routes[j].RouteCode,
 			}
-			prefill := BuildSimulationPrefill("merge", routeIDs)
-			ctx := BuildContext(metricsMap, th, prefill, []uuid.UUID{routes[i].RouteID, routes[j].RouteID})
+			ctx := BuildContext(metricsMap, th, []uuid.UUID{routes[i].RouteID, routes[j].RouteID})
 			title := fmt.Sprintf("Sobreposição geográfica: %s e %s", routes[i].RouteCode, routes[j].RouteCode)
 			summary := fmt.Sprintf(
 				"%d pontos de coleta a menos de %.0fm entre rotas com horários compatíveis.",
@@ -214,14 +211,13 @@ func DetectOversizedVehicle(
 			continue
 		}
 		metricsMap := map[string]any{
-			"active_passengers": o.ActivePassengers,
-			"vehicle_capacity":  o.VehicleCapacity,
-			"spare_capacity_pct": sparePct,
+			"active_passengers":   o.ActivePassengers,
+			"vehicle_capacity":    o.VehicleCapacity,
+			"spare_capacity_pct":  sparePct,
 			"threshold_spare_pct": th.OversizedSparePct,
-			"route_code":        o.RouteCode,
+			"route_code":          o.RouteCode,
 		}
-		prefill := BuildSimulationPrefill("vehicle_change", []uuid.UUID{o.RouteID})
-		ctx := BuildContext(metricsMap, th, prefill, nil)
+		ctx := BuildContext(metricsMap, th, nil)
 		title := fmt.Sprintf("Veículo superdimensionado na rota %s", o.RouteCode)
 		summary := fmt.Sprintf(
 			"Capacidade ociosa de %.0f%% (%d/%d lugares). Considere veículo menor.",

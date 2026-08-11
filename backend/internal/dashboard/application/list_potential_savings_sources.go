@@ -9,7 +9,7 @@ import (
 	dashdomain "github.com/FlavioVilaca/tracking/internal/dashboard/domain"
 )
 
-// ListPotentialSavingsSourcesUseCase returns paginated simulation savings sources.
+// ListPotentialSavingsSourcesUseCase returns paginated optimization-study savings sources.
 type ListPotentialSavingsSourcesUseCase struct {
 	repo dashdomain.DashboardRepository
 }

@@ -17,9 +17,9 @@ import (
 )
 
 var (
-	tenantCNPJCounter int64
-	tenantSlugCounter int64
-	plateCounter      int32
+	tenantCNPJCounter  int64
+	tenantSlugCounter  int64
+	plateCounter       int32
 	carrierCNPJCounter int64
 )
 
@@ -55,11 +55,14 @@ func FreshPlate(prefix string) string {
 	return fmt.Sprintf("%s%04d", prefix, n%10000)
 }
 
-// MigrationPathsRelative returns migration paths relative to internal/routeexecution/* packages.
+// MigrationPathsRelative returns migration paths resolved from this source file.
+// Integration suites live both under internal/ and Tests/, so process-relative
+// paths would make their migration baseline depend on the invoking package.
 func MigrationPathsRelative() []string {
+	dir := migrationsDirectory()
 	out := make([]string, len(migrationFiles))
 	for i, name := range migrationFiles {
-		out[i] = "../../../db/migrations/" + name
+		out[i] = filepath.Join(dir, name)
 	}
 	return out
 }
@@ -206,10 +209,12 @@ func SeedCarrier(t *testing.T, pool *pgxpool.Pool, tenantID uuid.UUID, name, cnp
 	_, err := pool.Exec(context.Background(),
 		`INSERT INTO carriers (
 			id, tenant_id, name, legal_name, document, contact_name, phone,
+			base_address, base_lat, base_lng,
 			contracted_vehicles, seats_per_vehicle, contract_routes_count,
 			contract_closed_value, currency, status
 		) VALUES (
 			$1, $2, $3, $3, $4, 'Contato', '5511999999999',
+			'Distrito Industrial, Manaus, AM', -3.118, -60.020,
 			2, 44, 10, 150000.00, 'BRL', 'active'
 		)`,
 		id, tenantID, name, cnpj,

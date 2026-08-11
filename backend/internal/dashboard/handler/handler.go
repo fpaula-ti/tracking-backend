@@ -15,11 +15,11 @@ import (
 )
 
 const (
-	summaryType           = "executive_dashboard_summary"
-	topRouteType          = "dashboard_top_route"
-	recommendationsType   = "dashboard_recommendations_snapshot"
-	savingsSourceType     = "dashboard_delta_km_source"
-	routeKmDeviationType  = "dashboard_route_km_deviation"
+	summaryType          = "executive_dashboard_summary"
+	topRouteType         = "dashboard_top_route"
+	recommendationsType  = "dashboard_recommendations_snapshot"
+	savingsSourceType    = "dashboard_delta_km_source"
+	routeKmDeviationType = "dashboard_route_km_deviation"
 )
 
 // Handler exposes operational `/dashboard/*` read APIs (module 19).
@@ -326,7 +326,7 @@ func (h *Handler) getPotentialSavingsSources(w http.ResponseWriter, r *http.Requ
 	items := make([]map[string]any, 0, len(pageResult.Items))
 	for _, item := range pageResult.Items {
 		attrs := map[string]any{
-			"simulation_id":   item.SimulationID.String(),
+			"study_id":        item.StudyID.String(),
 			"title":           item.Title,
 			"created_at":      item.CreatedAt.UTC().Format(time.RFC3339),
 			"assumptions_ref": item.AssumptionsRef,

@@ -40,13 +40,34 @@ func (r *Repository) CreateStudy(ctx context.Context, tenantID, userID uuid.UUID
 		return nil, fmt.Errorf("insert optimization study: %w", err)
 	}
 	study := &Study{ID: uuid.New(), TenantID: tenantID, RequestedBy: userID, Name: name, ArrivalDeadline: deadline, Status: StatusQueued}
-	err = tx.QueryRow(ctx, `INSERT INTO route_optimization_studies (id, tenant_id, requested_by, name, arrival_deadline, profile_snapshot, input_snapshot)
-		VALUES ($1::uuid,$2::uuid,$3::uuid,$4::text,$5::time,$6::jsonb,$7::jsonb) RETURNING created_at, updated_at`, study.ID, tenantID, userID, name, deadline, string(profileJSON), string(inputJSON)).Scan(&study.CreatedAt, &study.UpdatedAt)
+	var baselineJSON []byte
+	err = tx.QueryRow(ctx, `SELECT jsonb_build_object(
+		'vehicle_count', count(*),
+		'distance_meters', COALESCE(sum(round(COALESCE(r.estimated_distance_km, 0) * 1000))::bigint, 0),
+		'duration_seconds', COALESCE(sum(COALESCE(r.estimated_travel_duration_min, 0) * 60)::bigint, 0)
+	) FROM routes r
+	WHERE r.tenant_id=$1 AND r.status='published' AND r.operational_status='active'`, tenantID).Scan(&baselineJSON)
+	if err != nil {
+		return nil, fmt.Errorf("snapshot route baseline metrics: %w", err)
+	}
+	err = tx.QueryRow(ctx, `INSERT INTO route_optimization_studies (id, tenant_id, requested_by, name, arrival_deadline, profile_snapshot, input_snapshot, baseline_metrics)
+		VALUES ($1::uuid,$2::uuid,$3::uuid,$4::text,$5::time,$6::jsonb,$7::jsonb,$8::jsonb) RETURNING created_at, updated_at`, study.ID, tenantID, userID, name, deadline, string(profileJSON), string(inputJSON), string(baselineJSON)).Scan(&study.CreatedAt, &study.UpdatedAt)
 	if err != nil {
 		return nil, fmt.Errorf("insert optimization study: %w", err)
 	}
 	if _, err = tx.Exec(ctx, `INSERT INTO route_optimization_input_snapshots (study_id, entity_type, entity_id, payload) VALUES ($1,'profile',$2,$3::jsonb),($1,'tenant',$2,$4::jsonb)`, study.ID, tenantID, string(profileJSON), string(inputJSON)); err != nil {
 		return nil, fmt.Errorf("insert study snapshots: %w", err)
+	}
+	if _, err = tx.Exec(ctx, `INSERT INTO route_optimization_input_snapshots (study_id, entity_type, entity_id, payload)
+		SELECT $1, 'route', r.id, jsonb_build_object(
+			'route_id', r.id, 'code', r.code, 'name', r.name, 'vehicle_id', r.vehicle_id,
+			'passenger_count', (SELECT count(*) FROM passengers p WHERE p.tenant_id=r.tenant_id AND p.route_id=r.id AND p.status='active'),
+			'distance_meters', round(COALESCE(r.estimated_distance_km, 0) * 1000)::bigint,
+			'duration_seconds', COALESCE(r.estimated_travel_duration_min, 0) * 60,
+			'encoded_polyline', r.encoded_polyline
+		) FROM routes r
+		WHERE r.tenant_id=$2 AND r.status='published' AND r.operational_status='active'`, study.ID, tenantID); err != nil {
+		return nil, fmt.Errorf("snapshot baseline routes: %w", err)
 	}
 	if _, err = tx.Exec(ctx, `INSERT INTO route_optimization_jobs (study_id) VALUES ($1)`, study.ID); err != nil {
 		return nil, fmt.Errorf("queue optimization job: %w", err)
@@ -74,7 +95,38 @@ func (r *Repository) GetStudyDetail(ctx context.Context, tenantID, id uuid.UUID)
 	if err != nil {
 		return nil, err
 	}
-	out := &StudyDetail{Study: *study, Routes: []ProposedRouteSummary{}, Unassigned: []UnassignedPassenger{}}
+	out := &StudyDetail{Study: *study, Baseline: BaselineSummary{Routes: []BaselineRouteSummary{}}, Routes: []ProposedRouteSummary{}, Unassigned: []UnassignedPassenger{}}
+	var baselineJSON []byte
+	if err := r.pool.QueryRow(ctx, `SELECT baseline_metrics FROM route_optimization_studies WHERE id=$1`, id).Scan(&baselineJSON); err != nil {
+		return nil, err
+	}
+	if len(baselineJSON) > 0 {
+		if err := json.Unmarshal(baselineJSON, &out.Baseline.Metrics); err != nil {
+			return nil, fmt.Errorf("decode baseline metrics: %w", err)
+		}
+	}
+	baselineRoutes, err := r.pool.Query(ctx, `SELECT
+		(payload->>'route_id')::uuid, payload->>'code', payload->>'name', (payload->>'vehicle_id')::uuid,
+		COALESCE((payload->>'passenger_count')::int, 0), COALESCE((payload->>'distance_meters')::bigint, 0),
+		COALESCE((payload->>'duration_seconds')::bigint, 0), payload->>'encoded_polyline'
+		FROM route_optimization_input_snapshots
+		WHERE study_id=$1 AND entity_type='route' ORDER BY payload->>'code', entity_id`, id)
+	if err != nil {
+		return nil, err
+	}
+	for baselineRoutes.Next() {
+		var route BaselineRouteSummary
+		if err := baselineRoutes.Scan(&route.RouteID, &route.Code, &route.Name, &route.VehicleID, &route.PassengerCount, &route.DistanceMeters, &route.DurationSeconds, &route.EncodedPolyline); err != nil {
+			baselineRoutes.Close()
+			return nil, err
+		}
+		out.Baseline.Routes = append(out.Baseline.Routes, route)
+	}
+	if err := baselineRoutes.Err(); err != nil {
+		baselineRoutes.Close()
+		return nil, err
+	}
+	baselineRoutes.Close()
 	var result ResultSummary
 	err = r.pool.QueryRow(ctx, `SELECT proposed_vehicle_count, proposed_distance_meters, proposed_duration_seconds FROM route_optimization_results WHERE study_id=$1`, id).Scan(&result.VehicleCount, &result.DistanceMeters, &result.DurationSeconds)
 	if err != nil && err != pgx.ErrNoRows {
@@ -355,65 +407,84 @@ func (r *Repository) Approve(ctx context.Context, tenantID, studyID, approvedBy 
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	var created []uuid.UUID
+	type proposedRoute struct {
+		id       uuid.UUID
+		vehicle  uuid.UUID
+		carrier  uuid.UUID
+		order    int
+		polyline *string
+		distance int64
+		duration int64
+	}
+	var proposals []proposedRoute
 	for rows.Next() {
-		var proposedID, vehicleID, carrierID uuid.UUID
-		var order int
-		var polyline *string
-		var distance, duration int64
-		if err = rows.Scan(&proposedID, &vehicleID, &carrierID, &order, &polyline, &distance, &duration); err != nil {
+		var proposal proposedRoute
+		if err = rows.Scan(&proposal.id, &proposal.vehicle, &proposal.carrier, &proposal.order, &proposal.polyline, &proposal.distance, &proposal.duration); err != nil {
+			rows.Close()
 			return nil, err
 		}
+		proposals = append(proposals, proposal)
+	}
+	if err = rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	rows.Close()
+
+	var created []uuid.UUID
+	for _, proposal := range proposals {
 		var driverID uuid.UUID
-		err = tx.QueryRow(ctx, `SELECT driver_id FROM routes WHERE tenant_id=$1 AND vehicle_id=$2 ORDER BY updated_at DESC LIMIT 1`, tenantID, vehicleID).Scan(&driverID)
+		err = tx.QueryRow(ctx, `SELECT driver_id FROM routes WHERE tenant_id=$1 AND vehicle_id=$2 ORDER BY updated_at DESC LIMIT 1`, tenantID, proposal.vehicle).Scan(&driverID)
 		if err == pgx.ErrNoRows {
 			err = tx.QueryRow(ctx, `SELECT id FROM drivers WHERE tenant_id=$1 AND status='active' ORDER BY created_at LIMIT 1`, tenantID).Scan(&driverID)
 		}
 		if err != nil {
-			return nil, fmt.Errorf("draft route %d requires an active driver: %w", order, err)
+			return nil, fmt.Errorf("draft route %d requires an active driver: %w", proposal.order, err)
 		}
 		var routeID uuid.UUID
-		code := fmt.Sprintf("OPT-%s-%02d", studyID.String()[:8], order)
-		internalCode := fmt.Sprintf("OPT-%s-%02d", studyID.String()[:8], order)
+		code := fmt.Sprintf("OPT-%s-%02d", studyID.String()[:8], proposal.order)
+		internalCode := fmt.Sprintf("OPT-%s-%02d", studyID.String()[:8], proposal.order)
 		err = tx.QueryRow(ctx, `INSERT INTO routes (tenant_id,carrier_id,vehicle_id,driver_id,internal_code,code,name,arrival_deadline,status,operational_status,approval_status,encoded_polyline,estimated_distance_km,estimated_travel_duration_min,parameters_snapshot)
-			SELECT $1,$2,$3,$4,$5,$6,$7,s.arrival_deadline,'draft','inactive','approved',$8,$9,$10,jsonb_build_object('optimization_study_id',$11)
-			FROM route_optimization_studies s WHERE s.id=$11 RETURNING id`, tenantID, carrierID, vehicleID, driverID, internalCode, code, "Otimização "+strconv.Itoa(order), polyline, float64(distance)/1000, int(duration/60), studyID).Scan(&routeID)
+			SELECT $1,$2,$3,$4,$5,$6,$7,s.arrival_deadline,'draft','inactive','approved',$8,$9,$10,jsonb_build_object('optimization_study_id',$11::uuid)
+			FROM route_optimization_studies s WHERE s.id=$11::uuid RETURNING id`, tenantID, proposal.carrier, proposal.vehicle, driverID, internalCode, code, "Otimização "+strconv.Itoa(proposal.order), proposal.polyline, float64(proposal.distance)/1000, int(proposal.duration/60), studyID).Scan(&routeID)
 		if err != nil {
 			return nil, err
 		}
 		stopRows, err := tx.Query(ctx, `SELECT ps.id, ps.sequence_order, ps.lat::float8, ps.lng::float8, ps.passenger_count
-			FROM route_optimization_proposed_stops ps WHERE ps.proposed_route_id=$1 ORDER BY ps.sequence_order`, proposedID)
+			FROM route_optimization_proposed_stops ps WHERE ps.proposed_route_id=$1 ORDER BY ps.sequence_order`, proposal.id)
 		if err != nil {
 			return nil, err
 		}
+		type proposedStop struct {
+			id             uuid.UUID
+			sequence       int
+			lat, lng       float64
+			passengerCount int
+		}
+		var stops []proposedStop
 		for stopRows.Next() {
-			var proposedStopID uuid.UUID
-			var sequence, passengerCount int
-			var lat, lng float64
-			if err = stopRows.Scan(&proposedStopID, &sequence, &lat, &lng, &passengerCount); err != nil {
+			var stop proposedStop
+			if err = stopRows.Scan(&stop.id, &stop.sequence, &stop.lat, &stop.lng, &stop.passengerCount); err != nil {
 				stopRows.Close()
 				return nil, err
 			}
-			var pickupID uuid.UUID
-			if err = tx.QueryRow(ctx, `INSERT INTO pickup_points (tenant_id,route_id,sequence_order,reference_name,lat,lng) VALUES($1,$2,$3,$4,$5,$6) RETURNING id`, tenantID, routeID, sequence, fmt.Sprintf("Parada otimizada %d", sequence), lat, lng).Scan(&pickupID); err != nil {
-				stopRows.Close()
-				return nil, err
-			}
-			if _, err = tx.Exec(ctx, `UPDATE passengers SET route_id=$1,pickup_point_id=$2,updated_at=now() WHERE id IN (SELECT passenger_id FROM route_optimization_stop_passengers WHERE proposed_stop_id=$3)`, routeID, pickupID, proposedStopID); err != nil {
-				stopRows.Close()
-				return nil, err
-			}
+			stops = append(stops, stop)
 		}
 		if err = stopRows.Err(); err != nil {
 			stopRows.Close()
 			return nil, err
 		}
 		stopRows.Close()
+		for _, stop := range stops {
+			var pickupID uuid.UUID
+			if err = tx.QueryRow(ctx, `INSERT INTO pickup_points (tenant_id,route_id,sequence_order,reference_name,lat,lng) VALUES($1,$2,$3,$4,$5,$6) RETURNING id`, tenantID, routeID, stop.sequence, fmt.Sprintf("Parada otimizada %d", stop.sequence), stop.lat, stop.lng).Scan(&pickupID); err != nil {
+				return nil, err
+			}
+			if _, err = tx.Exec(ctx, `UPDATE passengers SET route_id=$1,pickup_point_id=$2,updated_at=now() WHERE id IN (SELECT passenger_id FROM route_optimization_stop_passengers WHERE proposed_stop_id=$3)`, routeID, pickupID, stop.id); err != nil {
+				return nil, err
+			}
+		}
 		created = append(created, routeID)
-	}
-	if err = rows.Err(); err != nil {
-		return nil, err
 	}
 	if _, err = tx.Exec(ctx, `UPDATE route_optimization_studies SET status='approved', approved_by=$2, approved_at=now(), updated_at=now() WHERE id=$1`, studyID, approvedBy); err != nil {
 		return nil, err

@@ -98,3 +98,11 @@ func (e *OSRMRoutingEngine) Route(ctx context.Context, points []domain.LatLng) (
 }
 
 var _ domain.RoutingEngine = (*OSRMRoutingEngine)(nil)
+
+func truncateOSRM(body []byte, limit int) string {
+	text := string(body)
+	if len(text) > limit {
+		return text[:limit]
+	}
+	return text
+}

@@ -29,14 +29,7 @@ type RouteHandler struct {
 	approveDurationUC *application.ApproveDurationOverrideUseCase
 	publishUC         *application.PublishRouteUseCase
 
-	generateRoutesUC   *application.GenerateRoutesUseCase
-	assignPassengersUC *application.AssignPassengersUseCase
-	listExecUC         *application.ListRouteGenerationExecutionsUseCase
-	getExecUC          *application.GetRouteGenerationExecutionUseCase
-	approveProposalUC  *application.ApproveRouteProposalUseCase
-	rejectProposalUC   *application.RejectRouteProposalUseCase
-	bulkProposalsUC    *application.BulkRouteProposalsUseCase
-	reorderStopsUC     *application.ReorderRouteStopsUseCase
+	reorderStopsUC *application.ReorderRouteStopsUseCase
 
 	permCache middleware.PermissionCache
 }
@@ -51,13 +44,6 @@ func New(
 	calcGeomUC *application.CalculateGeometryUseCase,
 	approveDurationUC *application.ApproveDurationOverrideUseCase,
 	publishUC *application.PublishRouteUseCase,
-	generateRoutesUC *application.GenerateRoutesUseCase,
-	assignPassengersUC *application.AssignPassengersUseCase,
-	listExecUC *application.ListRouteGenerationExecutionsUseCase,
-	getExecUC *application.GetRouteGenerationExecutionUseCase,
-	approveProposalUC *application.ApproveRouteProposalUseCase,
-	rejectProposalUC *application.RejectRouteProposalUseCase,
-	bulkProposalsUC *application.BulkRouteProposalsUseCase,
 	reorderStopsUC *application.ReorderRouteStopsUseCase,
 	permCache middleware.PermissionCache,
 ) *RouteHandler {
@@ -71,14 +57,7 @@ func New(
 		approveDurationUC: approveDurationUC,
 		publishUC:         publishUC,
 
-		generateRoutesUC:   generateRoutesUC,
-		assignPassengersUC: assignPassengersUC,
-		listExecUC:         listExecUC,
-		getExecUC:          getExecUC,
-		approveProposalUC:  approveProposalUC,
-		rejectProposalUC:   rejectProposalUC,
-		bulkProposalsUC:    bulkProposalsUC,
-		reorderStopsUC:     reorderStopsUC,
+		reorderStopsUC: reorderStopsUC,
 
 		permCache: permCache,
 	}
@@ -737,61 +716,6 @@ func (h *RouteHandler) handleErr(w http.ResponseWriter, err error) {
 	var rno *domain.RouteNotOperableError
 	if errors.As(err, &rno) {
 		writeRouteErr(w, http.StatusUnprocessableEntity, "ROUTE_NOT_OPERABLE", rno.Error())
-		return
-	}
-	var bag *domain.BagEmptyError
-	if errors.As(err, &bag) {
-		writeRouteErr(w, http.StatusUnprocessableEntity, "BAG_EMPTY", bag.Error())
-		return
-	}
-	var nps *domain.NoPassengersSelectedError
-	if errors.As(err, &nps) {
-		apierror.BadRequestWithCode(w, "NO_PASSENGERS_SELECTED", nps.Error(), nil)
-		return
-	}
-	var ngp *domain.NoGeocodedPassengersError
-	if errors.As(err, &ngp) {
-		writeRouteErr(w, http.StatusUnprocessableEntity, "NO_GEOCODED_PASSENGERS", ngp.Error())
-		return
-	}
-	var ru *domain.RoutingUnavailableError
-	if errors.As(err, &ru) {
-		apierror.ServiceUnavailableWithCode(w, "ROUTING_UNAVAILABLE", ru.Error())
-		return
-	}
-	var cdf *domain.CreateDisabledContractFullError
-	if errors.As(err, &cdf) {
-		writeRouteErr(w, http.StatusUnprocessableEntity, "CREATE_DISABLED_CONTRACT_FULL", cdf.Error())
-		return
-	}
-	var rnr *domain.RedistributeNoRoutesError
-	if errors.As(err, &rnr) {
-		writeRouteErr(w, http.StatusUnprocessableEntity, "REDISTRIBUTE_NO_ROUTES", rnr.Error())
-		return
-	}
-	var cec *domain.CapacityExceededClosedContractError
-	if errors.As(err, &cec) {
-		writeRouteErr(w, http.StatusUnprocessableEntity, "CAPACITY_EXCEEDED_CLOSED_CONTRACT", cec.Error())
-		return
-	}
-	var vna *domain.VehicleTypeNotAllowedError
-	if errors.As(err, &vna) {
-		writeRouteErr(w, http.StatusUnprocessableEntity, "VEHICLE_TYPE_NOT_ALLOWED", vna.Error())
-		return
-	}
-	var ntr *domain.NoTemplateRouteError
-	if errors.As(err, &ntr) {
-		apierror.BadRequest(w, ntr.Error(), nil)
-		return
-	}
-	var genNf *domain.RouteGenerationExecutionNotFoundError
-	if errors.As(err, &genNf) {
-		apierror.NotFound(w, genNf.Error())
-		return
-	}
-	var rps *domain.RouteProposalStateError
-	if errors.As(err, &rps) {
-		writeRouteErr(w, http.StatusConflict, "ROUTE_PROPOSAL_STATE", rps.Error())
 		return
 	}
 	var re *domain.RoutingEngineUnavailableError

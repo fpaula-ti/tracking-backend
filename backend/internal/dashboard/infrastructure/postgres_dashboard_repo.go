@@ -202,13 +202,12 @@ func (r *PostgresDashboardRepository) GetPotentialSavingsSources(
 	var total int64
 	if err := pool.QueryRow(ctx, `
 		SELECT count(*)::bigint
-		FROM route_simulations rs
-		INNER JOIN route_simulation_results rsr
-			ON rsr.simulation_id = rs.id AND rsr.tenant_id = rs.tenant_id
-		WHERE rs.tenant_id = $1
-		  AND rs.status IN ('proposed', 'pending_factory_approval', 'approved', 'scheduled', 'implemented')
-		  AND rs.created_at::date >= $2::date
-		  AND rs.created_at::date <= $3::date
+		FROM route_optimization_studies s
+		INNER JOIN route_optimization_results r ON r.study_id = s.id
+		WHERE s.tenant_id = $1
+		  AND s.status IN ('completed', 'approved')
+		  AND s.created_at::date >= $2::date
+		  AND s.created_at::date <= $3::date
 	`, tenantID, from, to).Scan(&total); err != nil {
 		return dashdomain.SavingsSourcesPage{}, err
 	}
@@ -222,15 +221,18 @@ func (r *PostgresDashboardRepository) GetPotentialSavingsSources(
 	}
 
 	rows, err := pool.Query(ctx, `
-		SELECT rs.id, rs.name, rs.created_at, rsr.delta_km::text, rsr.km_before::text, rsr.km_after::text, rs.algorithm_version
-		FROM route_simulations rs
-		INNER JOIN route_simulation_results rsr
-			ON rsr.simulation_id = rs.id AND rsr.tenant_id = rs.tenant_id
-		WHERE rs.tenant_id = $1
-		  AND rs.status IN ('proposed', 'pending_factory_approval', 'approved', 'scheduled', 'implemented')
-		  AND rs.created_at::date >= $2::date
-		  AND rs.created_at::date <= $3::date
-		ORDER BY rs.created_at DESC
+		SELECT s.id, s.name, s.created_at,
+			((NULLIF(s.baseline_metrics->>'distance_meters', '')::numeric - r.proposed_distance_meters::numeric) / 1000)::text,
+			(NULLIF(s.baseline_metrics->>'distance_meters', '')::numeric / 1000)::text,
+			(r.proposed_distance_meters::numeric / 1000)::text,
+			COALESCE(s.solver_version, 'vroom')
+		FROM route_optimization_studies s
+		INNER JOIN route_optimization_results r ON r.study_id = s.id
+		WHERE s.tenant_id = $1
+		  AND s.status IN ('completed', 'approved')
+		  AND s.created_at::date >= $2::date
+		  AND s.created_at::date <= $3::date
+		ORDER BY s.created_at DESC
 		LIMIT $4 OFFSET $5
 	`, tenantID, from, to, limit, offset)
 	if err != nil {
@@ -242,7 +244,7 @@ func (r *PostgresDashboardRepository) GetPotentialSavingsSources(
 		var item dashdomain.SavingsSource
 		var deltaKmStr, kmBeforeStr, kmAfterStr *string
 		var algo string
-		if err := rows.Scan(&item.SimulationID, &item.Title, &item.CreatedAt, &deltaKmStr, &kmBeforeStr, &kmAfterStr, &algo); err != nil {
+		if err := rows.Scan(&item.StudyID, &item.Title, &item.CreatedAt, &deltaKmStr, &kmBeforeStr, &kmAfterStr, &algo); err != nil {
 			return dashdomain.SavingsSourcesPage{}, err
 		}
 		if deltaKmStr != nil && *deltaKmStr != "" {
@@ -252,7 +254,7 @@ func (r *PostgresDashboardRepository) GetPotentialSavingsSources(
 			delta := parseDec(kmBeforeStr) - parseDec(kmAfterStr)
 			item.DeltaKm = &delta
 		}
-		item.AssumptionsRef = fmt.Sprintf("simulation:%s;algorithm:%s", item.SimulationID, algo)
+		item.AssumptionsRef = fmt.Sprintf("route_optimization_study:%s;solver:%s", item.StudyID, algo)
 		items = append(items, item)
 	}
 	if err := rows.Err(); err != nil {

@@ -57,6 +57,9 @@ func TestRepository_CRUD(t *testing.T) {
 		Document:            cnpj,
 		ContactName:         "Ana",
 		Phone:               "5511987654321",
+		BaseAddress:         "Distrito Industrial, Manaus, AM",
+		BaseLat:             -3.118,
+		BaseLng:             -60.020,
 		ContractedVehicles:  1,
 		SeatsPerVehicle:     40,
 		ContractRoutesCount: 5,
@@ -89,6 +92,7 @@ func TestRepository_CRUD(t *testing.T) {
 	dup := &domain.Carrier{
 		ID: uuid.New(), TenantID: tenantID, Name: "Dup", LegalName: "Dup LTDA",
 		Document: cnpj, ContactName: "X", Phone: "5511999999999",
+		BaseAddress: "Distrito Industrial, Manaus, AM", BaseLat: -3.118, BaseLng: -60.020,
 		ContractedVehicles: 1, SeatsPerVehicle: 40, ContractRoutesCount: 1,
 		ContractClosedValue: "1.00", Currency: "BRL", Status: domain.CarrierStatusActive,
 	}

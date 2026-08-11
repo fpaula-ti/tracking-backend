@@ -74,7 +74,9 @@ func (opViewRouteRepo) UpdateStatus(context.Context, uuid.UUID, uuid.UUID, route
 func (opViewRouteRepo) ApproveDurationOverride(context.Context, uuid.UUID, uuid.UUID, uuid.UUID) error {
 	panic("ni")
 }
-func (opViewRouteRepo) Publish(context.Context, uuid.UUID, uuid.UUID, json.RawMessage) error { panic("ni") }
+func (opViewRouteRepo) Publish(context.Context, uuid.UUID, uuid.UUID, json.RawMessage) error {
+	panic("ni")
+}
 func (opViewRouteRepo) HasActiveExecutions(context.Context, uuid.UUID, uuid.UUID) (bool, error) {
 	panic("ni")
 }
@@ -88,10 +90,6 @@ func (opViewRouteRepo) NextInternalCodeSequence(context.Context, uuid.UUID, uuid
 	panic("ni")
 }
 func (opViewRouteRepo) SetApprovalStatus(context.Context, uuid.UUID, uuid.UUID, routedomain.ApprovalStatus) error {
-	panic("ni")
-}
-func (opViewRouteRepo) HardDeleteProposalRoute(context.Context, uuid.UUID, uuid.UUID) error { panic("ni") }
-func (opViewRouteRepo) GetLatestRouteVehicleDriverDeadline(context.Context, uuid.UUID) (uuid.UUID, uuid.UUID, string, error) {
 	panic("ni")
 }
 

@@ -235,5 +235,5 @@ func TestInsightContextFromGeneration(t *testing.T) {
 	var ctx domain.InsightContext
 	require.NoError(t, json.Unmarshal(insights[0].Context, &ctx))
 	assert.NotEmpty(t, ctx.Metrics)
-	assert.NotNil(t, ctx.SimulationPrefill)
+	assert.NotEmpty(t, ctx.ThresholdsUsed)
 }

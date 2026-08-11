@@ -10,15 +10,15 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
-	tdomain "github.com/FlavioVilaca/tracking/internal/telemetry/domain"
 	"github.com/FlavioVilaca/tracking/internal/routeexecution/testfixtures"
+	tdomain "github.com/FlavioVilaca/tracking/internal/telemetry/domain"
 )
 
 func TestPostgresTrailQueryReader_ListTrailPoints(t *testing.T) {
 	pool := requireSharedPool(t)
 	ctx := context.Background()
 	tenantID, vehicleID, journeyID := uuid.New(), uuid.New(), uuid.New()
-	t0 := time.Date(2026, 7, 1, 10, 0, 0, 0, time.UTC)
+	t0 := time.Now().UTC().Add(-10 * time.Minute).Truncate(time.Second)
 	t1 := t0.Add(5 * time.Minute)
 
 	trail := NewPostgresTelemetryTrailStore(pool)
@@ -147,7 +147,7 @@ func TestPostgresTrailGapReader_lastRecordedAt(t *testing.T) {
 	pool := requireSharedPool(t)
 	ctx := context.Background()
 	tenantID, vehicleID, journeyID := uuid.New(), uuid.New(), uuid.New()
-	ts := time.Date(2026, 7, 10, 14, 0, 0, 0, time.UTC)
+	ts := time.Now().UTC().Add(-10 * time.Minute).Truncate(time.Second)
 
 	gapReader := NewPostgresTrailGapReader(pool)
 	none, err := gapReader.LastTrailRecordedAt(ctx, tenantID, vehicleID)
@@ -202,7 +202,7 @@ func TestPostgresTelemetryTrailStore_withRouteExecutionID(t *testing.T) {
 	pool := requireSharedPool(t)
 	ctx := context.Background()
 	tenantID, vehicleID, journeyID, execID := uuid.New(), uuid.New(), uuid.New(), uuid.New()
-	ts := time.Date(2026, 7, 12, 11, 0, 0, 0, time.UTC)
+	ts := time.Now().UTC().Add(-10 * time.Minute).Truncate(time.Second)
 
 	trail := NewPostgresTelemetryTrailStore(pool)
 	require.NoError(t, trail.AppendBatch(ctx, tenantID, vehicleID, journeyID, []tdomain.TelemetryPoint{

@@ -25,10 +25,10 @@ import (
 	passengerdomain "github.com/FlavioVilaca/tracking/internal/passenger/domain"
 	passengerinfra "github.com/FlavioVilaca/tracking/internal/passenger/infrastructure"
 	platformintegrationtest "github.com/FlavioVilaca/tracking/internal/platform/integrationtest"
-	"github.com/FlavioVilaca/tracking/internal/routeexecution/testfixtures"
 	platformmw "github.com/FlavioVilaca/tracking/internal/platform/middleware"
 	routeapp "github.com/FlavioVilaca/tracking/internal/route/application"
 	routeinfra "github.com/FlavioVilaca/tracking/internal/route/infrastructure"
+	"github.com/FlavioVilaca/tracking/internal/routeexecution/testfixtures"
 	vehicleapp "github.com/FlavioVilaca/tracking/internal/vehicle/application"
 	vehicleinfra "github.com/FlavioVilaca/tracking/internal/vehicle/infrastructure"
 	"github.com/go-chi/chi/v5"
@@ -323,7 +323,7 @@ func TestImportPreview_TooManyRows_BadRequest(t *testing.T) {
 			"residential_state":  "SP",
 		}
 	}
-	body := map[string]any{ "rows": rows}
+	body := map[string]any{"rows": rows}
 	raw, _ := json.Marshal(body)
 	req, _ := http.NewRequest(http.MethodPost, baseURL+"/api/v1/imports/passengers/preview", bytes.NewReader(raw))
 	req.Header.Set("Content-Type", "application/json")
@@ -340,7 +340,7 @@ func TestVehicleImportExecute_UpsertSmoke(t *testing.T) {
 	body := map[string]any{
 		"rows": []map[string]any{
 			{
-				"carrier_document":     cnpj,
+				"carrier_document":   cnpj,
 				"license_plate":      "ABC-1234",
 				"description":        "Van A",
 				"passenger_capacity": 18,
@@ -578,7 +578,7 @@ func TestRBAC_Viewer_ImportPreview_Forbidden(t *testing.T) {
 	defer cleanup()
 	resp := postJSON(t, baseURL+"/api/v1/imports/passengers/preview", map[string]any{
 
-		"rows":      []map[string]any{{"name": "X", "residential_street": "R", "residential_city": "C", "residential_state": "SP"}},
+		"rows": []map[string]any{{"name": "X", "residential_street": "R", "residential_city": "C", "residential_state": "SP"}},
 	})
 	defer resp.Body.Close()
 	require.Equal(t, http.StatusForbidden, resp.StatusCode)
@@ -704,7 +704,10 @@ func TestCarrierImportPreviewAndExecute_Smoke(t *testing.T) {
 			"document":              cnpj,
 			"contact_name":          "Contato",
 			"phone":                 "5511999999999",
-			"contracted_vehicles": 2,
+			"base_address":          "Distrito Industrial, Manaus, AM",
+			"base_lat":              -3.118,
+			"base_lng":              -60.020,
+			"contracted_vehicles":   2,
 			"seats_per_vehicle":     44,
 			"contract_routes_count": 10,
 			"contract_closed_value": "150000",

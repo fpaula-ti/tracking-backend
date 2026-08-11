@@ -301,33 +301,3 @@ func (r *PassengerReaderPostgres) ListActiveBagPassengerIDsByTenant(ctx context.
 	}
 	return out, rows.Err()
 }
-
-// ListMotorEligiblePassengers returns geocoded bag passengers from the given ids.
-func (r *PassengerReaderPostgres) ListMotorEligiblePassengers(ctx context.Context, tenantID uuid.UUID, passengerIDs []uuid.UUID) ([]domain.MotorPassenger, error) {
-	if len(passengerIDs) == 0 {
-		return nil, nil
-	}
-	const q = `
-		SELECT id, residential_lat::float8, residential_lng::float8
-		FROM passengers
-		WHERE tenant_id = $1 AND status = 'active'
-		  AND route_id IS NULL
-		  AND geocode_quality = 'ok'
-		  AND residential_lat IS NOT NULL AND residential_lng IS NOT NULL
-		  AND id = ANY($2::uuid[])
-		ORDER BY name ASC, id ASC`
-	rows, err := r.db.Query(ctx, q, tenantID, passengerIDs)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []domain.MotorPassenger
-	for rows.Next() {
-		var m domain.MotorPassenger
-		if err := rows.Scan(&m.ID, &m.Lat, &m.Lng); err != nil {
-			return nil, err
-		}
-		out = append(out, m)
-	}
-	return out, rows.Err()
-}

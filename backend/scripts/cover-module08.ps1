@@ -35,10 +35,9 @@ Write-Host ""
 Write-Host "=== Integration - CRUD infrastructure (per file) ===" -ForegroundColor Cyan
 $infraCrudFiles = @(
     "repository.go",
-    "route_generation_store.go",
-    "contract_motor_reader.go",
-    "route_motor_reader.go",
-    "route_execution_reader.go"
+    "readers.go",
+    "route_execution_reader.go",
+    "routing_osrm.go"
 )
 foreach ($f in $infraCrudFiles) {
     Assert-MinFileBlockCoverage "M08 infra" $p2 $f $minPct | Out-Null
@@ -46,4 +45,4 @@ foreach ($f in $infraCrudFiles) {
 
 Write-Host ""
 Write-Host "M08 coverage OK (application, domain, handler, CRUD infrastructure >= $minPct%)." -ForegroundColor Green
-Write-Host "Motor/routing infra: also run cover-module08-motor.ps1 and cover-module08-geometry.ps1." -ForegroundColor DarkGray
+Write-Host "A geometria operacional é validada pelo E2E manual do motor de otimização." -ForegroundColor DarkGray

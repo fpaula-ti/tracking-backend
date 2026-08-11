@@ -11,10 +11,10 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
-	"github.com/testcontainers/testcontainers-go/modules/postgres"
 
 	identitydomain "github.com/FlavioVilaca/tracking/internal/identity/domain"
 	identityinfra "github.com/FlavioVilaca/tracking/internal/identity/infrastructure"
+	platformintegrationtest "github.com/FlavioVilaca/tracking/internal/platform/integrationtest"
 	notifdomain "github.com/FlavioVilaca/tracking/internal/platform/notification/domain"
 	notifinfra "github.com/FlavioVilaca/tracking/internal/platform/notification/infrastructure"
 	"github.com/FlavioVilaca/tracking/internal/routeexecution/testfixtures"
@@ -32,28 +32,8 @@ func (r *recordingMessaging) SendEachForMulticast(_ context.Context, message *me
 func setupPushIntegrationPool(t *testing.T) (*pgxpool.Pool, uuid.UUID, uuid.UUID, func()) {
 	t.Helper()
 	ctx := context.Background()
-	pgContainer, err := postgres.Run(ctx,
-		"postgres:16-alpine",
-		postgres.WithDatabase("tracking_test"),
-		postgres.WithUsername("tracking"),
-		postgres.WithPassword("tracking"),
-	)
+	pool, pgContainer, err := platformintegrationtest.StartPostgresContainer(ctx)
 	require.NoError(t, err)
-
-	connStr, err := pgContainer.ConnectionString(ctx, "sslmode=disable")
-	require.NoError(t, err)
-
-	pool, err := pgxpool.New(ctx, connStr)
-	require.NoError(t, err)
-
-	var pingErr error
-	for i := 0; i < 15; i++ {
-		if pingErr = pool.Ping(ctx); pingErr == nil {
-			break
-		}
-		time.Sleep(500 * time.Millisecond)
-	}
-	require.NoError(t, pingErr)
 
 	require.NoError(t, testfixtures.ApplyTrackingMigrations(ctx, pool))
 

@@ -6,7 +6,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// RouteChangeParams holds template inputs for simulation-style route change pushes (RN-14.12, RN-21.13).
+// RouteChangeParams holds template inputs for operational route change pushes.
 type RouteChangeParams struct {
 	EffectiveDate    time.Time
 	RouteName        string

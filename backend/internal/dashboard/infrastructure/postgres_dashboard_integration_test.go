@@ -121,27 +121,27 @@ func TestPostgresDashboardRepository_GetPotentialSavingsSources(t *testing.T) {
 
 	tenantID := testfixtures.SeedTenant(t, pool, "DashSave", testfixtures.FreshTenantCNPJ())
 	userID := testfixtures.SeedUser(t, pool, tenantID)
-	simID := uuid.New()
+	studyID := uuid.New()
 	ps := time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC)
 	pe := time.Date(2026, 5, 31, 0, 0, 0, 0, time.UTC)
 
 	_, err := pool.Exec(ctx, `
-		INSERT INTO route_simulations (
-			id, tenant_id, name, simulation_type, input_route_ids, status, algorithm_version, created_by, created_at
-		) VALUES ($1,$2,'Merge test','merge',$3::uuid[],'proposed','1.0.0',$4, '2026-05-10'::timestamptz)
-	`, simID, tenantID, []uuid.UUID{uuid.New()}, userID)
+		INSERT INTO route_optimization_studies (
+			id, tenant_id, requested_by, name, arrival_deadline, status, profile_snapshot, input_snapshot, baseline_metrics, created_at
+		) VALUES ($1,$2,$3,'Estudo de otimização','08:00','completed','{}'::jsonb,'{}'::jsonb,'{"distance_meters":120000}'::jsonb,'2026-05-10'::timestamptz)
+	`, studyID, tenantID, userID)
 	require.NoError(t, err)
 	_, err = pool.Exec(ctx, `
-		INSERT INTO route_simulation_results (
-			id, tenant_id, simulation_id, km_before, km_after, delta_km, proposed_routes, disclaimers
-		) VALUES ($1,$2,$3, 120, 80, 40, '[]'::jsonb, '["estimativa"]'::jsonb)
-	`, uuid.New(), tenantID, simID)
+		INSERT INTO route_optimization_results (
+			study_id, solver_response, proposed_vehicle_count, proposed_distance_meters, proposed_duration_seconds
+		) VALUES ($1, '{}'::jsonb, 2, 80000, 7200)
+	`, studyID)
 	require.NoError(t, err)
 
 	page, err := repo.GetPotentialSavingsSources(ctx, tenantID, ps, pe, 25, 0)
 	require.NoError(t, err)
 	require.Len(t, page.Items, 1)
-	require.Contains(t, page.Items[0].AssumptionsRef, "simulation:")
+	require.Contains(t, page.Items[0].AssumptionsRef, "route_optimization_study:")
 	require.NotNil(t, page.Items[0].DeltaKm)
 	require.InDelta(t, 40.0, *page.Items[0].DeltaKm, 0.01)
 }
@@ -266,26 +266,26 @@ func TestPostgresDashboardRepository_GetPotentialSavingsSources_emptyAndPaginate
 	ps2 := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
 	pe2 := time.Date(2026, 10, 31, 0, 0, 0, 0, time.UTC)
 
-	insertSim := func(name string, day int) uuid.UUID {
+	insertStudy := func(name string, day int) uuid.UUID {
 		t.Helper()
-		simID := uuid.New()
+		studyID := uuid.New()
 		_, err := pool.Exec(ctx, `
-			INSERT INTO route_simulations (
-				id, tenant_id, name, simulation_type, input_route_ids, status, algorithm_version, created_by, created_at
-			) VALUES ($1,$2,$3,'merge',$4::uuid[],'proposed','1.0.0',$5,$6::timestamptz)
-		`, simID, tenantID, name, []uuid.UUID{uuid.New()}, userID,
+			INSERT INTO route_optimization_studies (
+				id, tenant_id, requested_by, name, arrival_deadline, status, profile_snapshot, input_snapshot, baseline_metrics, created_at
+			) VALUES ($1,$2,$3,$4,'08:00','completed','{}'::jsonb,'{}'::jsonb,'{"distance_meters":20000}'::jsonb,$5::timestamptz)
+		`, studyID, tenantID, userID, name,
 			time.Date(2026, 10, day, 12, 0, 0, 0, time.UTC).Format(time.RFC3339))
 		require.NoError(t, err)
 		_, err = pool.Exec(ctx, `
-			INSERT INTO route_simulation_results (
-				id, tenant_id, simulation_id, delta_km, proposed_routes, disclaimers
-			) VALUES ($1,$2,$3, 10, '[]'::jsonb, '[]'::jsonb)
-		`, uuid.New(), tenantID, simID)
+			INSERT INTO route_optimization_results (
+				study_id, solver_response, proposed_vehicle_count, proposed_distance_meters, proposed_duration_seconds
+			) VALUES ($1, '{}'::jsonb, 1, 10000, 600)
+		`, studyID)
 		require.NoError(t, err)
-		return simID
+		return studyID
 	}
-	insertSim("Sim A", 5)
-	insertSim("Sim B", 15)
+	insertStudy("Estudo A", 5)
+	insertStudy("Estudo B", 15)
 
 	page1, err := repo.GetPotentialSavingsSources(ctx, tenantID, ps2, pe2, 1, 0)
 	require.NoError(t, err)

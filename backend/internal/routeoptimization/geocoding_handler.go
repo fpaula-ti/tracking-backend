@@ -18,7 +18,7 @@ type GeocodingHandler struct {
 func NewGeocodingHandler(photon *PhotonClient, perm middleware.PermissionCache) *GeocodingHandler {
 	return &GeocodingHandler{photon: photon, perm: perm}
 }
-func (h *GeocodingHandler) Routes() http.Handler {
+func (h *GeocodingHandler) GeocodingRoutes() http.Handler {
 	r := chi.NewRouter()
 	p := middleware.RequirePermission("tenant.read", h.perm)
 	r.With(p).Get("/search", h.search)

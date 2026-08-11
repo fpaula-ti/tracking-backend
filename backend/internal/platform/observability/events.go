@@ -31,8 +31,6 @@ const (
 	EventConsolidationCompleted = "consolidation.completed"
 	EventConsolidationFailed    = "consolidation.failed"
 
-	EventSimulationImplemented = "simulation.implemented"
-
 	EventHTTPRequestCompleted = "http.request.completed"
 )
 

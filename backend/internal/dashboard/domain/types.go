@@ -10,17 +10,17 @@ const CurrencyBRL = "BRL"
 
 // ExecutiveSummary aggregates operational KPIs for a period.
 type ExecutiveSummary struct {
-	PeriodStart               time.Time
-	PeriodEnd                 time.Time
-	IncludeLowReliability     bool
-	TotalKm                   float64
-	AvgKmPerRoute             float64
-	FleetAvgOccupancyPct      *float64
+	PeriodStart           time.Time
+	PeriodEnd             time.Time
+	IncludeLowReliability bool
+	TotalKm               float64
+	AvgKmPerRoute         float64
+	FleetAvgOccupancyPct  *float64
 	// Deprecated: kept for backward-compatible repo scans during migration.
-	TotalCost                 float64
-	AvgCostPerKm              float64
-	ConsolidationSnapshotID   *uuid.UUID
-	Currency                  string
+	TotalCost               float64
+	AvgCostPerKm            float64
+	ConsolidationSnapshotID *uuid.UUID
+	Currency                string
 }
 
 // RouteRanking is one row in the top routes by km widget.
@@ -38,9 +38,9 @@ type RecommendationCounts struct {
 	OpenBySeverity map[string]int
 }
 
-// SavingsSource documents a simulation-based potential fuel savings estimate (RN-19.1).
+// SavingsSource documents a route-optimization study's potential distance saving.
 type SavingsSource struct {
-	SimulationID         uuid.UUID
+	StudyID              uuid.UUID
 	Title                string
 	CreatedAt            time.Time
 	EstimatedLitersSaved *float64
@@ -74,12 +74,12 @@ type FuelEfficiencyRouteDeviation struct {
 
 // FuelEfficiencySnapshot aggregates fuel balance KPIs from the latest consolidation in period.
 type FuelEfficiencySnapshot struct {
-	PeriodStart               time.Time
-	PeriodEnd                 time.Time
-	IncludeLowReliability     bool
-	ConsolidationSnapshotID   *uuid.UUID
-	FleetAvgKmPerLiter        float64
-	TotalLitersAllocated      float64
-	TotalUsefulKm             float64
-	TopDeviationRoutes        []FuelEfficiencyRouteDeviation
+	PeriodStart             time.Time
+	PeriodEnd               time.Time
+	IncludeLowReliability   bool
+	ConsolidationSnapshotID *uuid.UUID
+	FleetAvgKmPerLiter      float64
+	TotalLitersAllocated    float64
+	TotalUsefulKm           float64
+	TopDeviationRoutes      []FuelEfficiencyRouteDeviation
 }

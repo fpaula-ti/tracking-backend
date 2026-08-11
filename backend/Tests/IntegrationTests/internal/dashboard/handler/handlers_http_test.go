@@ -235,11 +235,11 @@ func TestDashboardHandler_PotentialSavingsSources_ok(t *testing.T) {
 	delta := 12.5
 	repo := &stubDashboardRepo{savingsPage: dashdomain.SavingsSourcesPage{
 		Items: []dashdomain.SavingsSource{{
-			SimulationID:   uuid.New(),
-			Title:          "Sim A",
+			StudyID:        uuid.New(),
+			Title:          "Estudo A",
 			CreatedAt:      time.Now().UTC(),
 			DeltaKm:        &delta,
-			AssumptionsRef: "simulation:x",
+			AssumptionsRef: "route_optimization_study:x",
 		}},
 		Pagination: dashdomain.PaginationResult{Page: 1, PerPage: 25, Total: 1, TotalPages: 1},
 	}}

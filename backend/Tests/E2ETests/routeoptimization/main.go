@@ -92,6 +92,13 @@ func main() {
 		if row.Status != optimization.StatusCompleted || row.Optimized.Unassigned != 0 {
 			panic("E2E must produce a complete, approvable study; got " + string(row.Status))
 		}
+		created, err := repo.Approve(ctx, tenantID, study.ID, userID)
+		if err != nil {
+			panic("E2E approval must materialize route drafts: " + err.Error())
+		}
+		if len(created) != len(detail.Routes) {
+			panic("E2E approval created an unexpected number of route drafts")
+		}
 		report = append(report, row)
 	}
 	if err = rows.Err(); err != nil {
@@ -119,7 +126,7 @@ func main() {
 	}
 	html += "</table><h2>Gráficos</h2><p>As barras representam veículos, distância (km), duração (minutos) e não atendidos.</p>"
 	for _, row := range report {
-		html += fmt.Sprintf("<h3>%s</h3><div class=bar style='width:%dpx'>km baseline: %.1f</div><div class=bar style='width:%dpx'>km otimizado: %.1f</div><div class=bar style='width:%dpx'>veículos baseline/otimizado: %d / %d</div>", row.Tenant, int(row.Baseline.DistanceKM/3), row.Baseline.DistanceKM, int(row.Optimized.DistanceKM/3), row.Optimized.DistanceKM, row.Baseline.Vehicles, row.Optimized.Vehicles)
+		html += fmt.Sprintf("<h3>%s</h3><div class=bar style='width:%dpx'>km baseline: %.1f</div><div class=bar style='width:%dpx'>km otimizado: %.1f</div><div class=bar style='width:%dpx'>veículos baseline/otimizado: %d / %d</div>", row.Tenant, int(row.Baseline.DistanceKM/3), row.Baseline.DistanceKM, int(row.Optimized.DistanceKM/3), row.Optimized.DistanceKM, max(40, row.Baseline.Vehicles*12), row.Baseline.Vehicles, row.Optimized.Vehicles)
 	}
 	html += "</table>"
 	if err = os.WriteFile(filepath.Join(dir, "report.html"), []byte(html), 0644); err != nil {
